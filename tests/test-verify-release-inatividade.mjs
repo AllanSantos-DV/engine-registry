@@ -22,6 +22,14 @@ const body = randomBytes(1024 * 1024);
 const PEDACO = 64 * 1024;
 const server = createServer(async (req, res) => {
   if (req.url === "/404") { res.statusCode = 404; res.end(); return; }
+  if (req.url === "/cai" || req.url === "/cai-sem-range") {
+    const ini = +(/bytes=(\d+)-/.exec(req.headers.range ?? "")?.[1] ?? 0);
+    if (ini && req.url === "/cai-sem-range") { res.writeHead(200, { "content-length": body.length }); res.end(body); return; }
+    res.writeHead(ini ? 206 : 200, { "content-length": body.length - ini });
+    res.write(body.subarray(ini, ini ? body.length : body.length / 2));
+    if (ini) { res.end(); } else { setTimeout(() => res.destroy(), 50); }
+    return;
+  }
   res.writeHead(200, { "content-length": body.length });
   const ate = req.url === "/trava" ? body.length / 2 : body.length;
   for (let i = 0; i < ate; i += PEDACO) { res.write(body.subarray(i, i + PEDACO)); await pausa(req.url === "/lento" ? 50 : 5); }
@@ -46,6 +54,13 @@ check("a falha também vai para o log", logs.some((m) => /download interrompido/
 
 const teto = await anonymousGet(`${base}/lento`, { idleMs: 5000, maxMs: 300 }).then(() => null, (e) => e);
 check("o teto absoluto aborta mesmo com bytes chegando", /teto de/.test(teto?.message ?? ""), teto?.message);
+
+const logsRetomada = [];
+const retomado = await anonymousGet(`${base}/cai`, { log: (m) => logsRetomada.push(m) });
+check("conexão que cai no meio é retomada com Range e o arquivo sai íntegro", retomado.equals(body), `${retomado.length} bytes`);
+check("a retomada aparece no log", logsRetomada.some((m) => /retomando \(1\/10\)/.test(m)), logsRetomada[0]);
+const semRange = await anonymousGet(`${base}/cai-sem-range`).then(() => null, (e) => e);
+check("servidor que não retoma: falha alto, sem arquivo remendado", /não retomou/.test(semRange?.message ?? ""), semRange?.message);
 
 const http = await anonymousGet(`${base}/404`).then(() => null, (e) => e);
 check("HTTP 404 falha", /HTTP 404/.test(http?.message ?? ""), http?.message);

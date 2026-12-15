@@ -50,24 +50,35 @@ export function appAssetUrls(app) {
 /**
  * GET anônimo de um asset, usado pelo `verifyAppRelease` e pelo `verify-release`.
  * O prazo é por INATIVIDADE (`idleMs` sem nenhum byte): um link lento que segue recebendo não expira, até o teto
- * absoluto `maxMs`. Registra o progresso a cada `progressMs` e, na falha, o motivo e a próxima ação.
+ * absoluto `maxMs`. Conexão que cai no meio do fluxo é retomada com `Range` do ponto recebido, até `retries` vezes;
+ * o digest e a assinatura seguem conferidos sobre o arquivo inteiro. Registra o progresso a cada `progressMs` e, na
+ * falha, o motivo e a próxima ação.
  * Technical doc: docs/scope/technical/kit.md#kit/app-release.mjs::callback@4
  */
-export async function anonymousGet(url, { idleMs = 120000, maxMs = 6 * 3600000, progressMs = 15000, log = () => {} } = {}) {
+export async function anonymousGet(url, { idleMs = 120000, maxMs = 6 * 3600000, progressMs = 15000, retries = 10, log = () => {} } = {}) {
   const ac = new AbortController(), chunks = [];
-  let why, got = 0, next = Date.now() + progressMs, idle;
+  let why, got = 0, next = Date.now() + progressMs, idle, total = 0;
   const stop = (m) => { why ??= m; ac.abort(); };
   const arm = () => { clearTimeout(idle); idle = setTimeout(stop, idleMs, `${idleMs / 1000} s sem receber nenhum byte`); };
   const hard = setTimeout(stop, maxMs, `teto de ${maxMs / 60000} min atingido`);
   try {
-    arm();
-    // Sem Authorization de propósito: a promessa do registry é download SEM login.
-    const res = await fetch(url, { signal: ac.signal });
-    if (!res.ok) { throw new Error(`HTTP ${res.status} em ${url}`); }
-    const total = +res.headers.get("content-length");
-    for await (const c of res.body) {
-      arm(); chunks.push(c); got += c.length;
-      if (Date.now() >= next) { next = Date.now() + progressMs; log(`baixando ${url.split("/").pop()}: ${(got / 2 ** 20).toFixed(1)}${total ? ` de ${(total / 2 ** 20).toFixed(1)}` : ""} MiB`); }
+    for (let tentativa = 0; ; tentativa++) {
+      try {
+        arm();
+        // Sem Authorization de propósito: a promessa do registry é download SEM login.
+        const res = await fetch(url, { signal: ac.signal, headers: got ? { range: `bytes=${got}-` } : {} });
+        if (!res.ok) { throw new Error(`HTTP ${res.status} em ${url}`); }
+        if (got && res.status !== 206) { throw new Error(`o servidor não retomou o download de ${url} (HTTP ${res.status} ao pedir bytes=${got}-)`); }
+        total ||= got + +res.headers.get("content-length");
+        for await (const c of res.body) {
+          arm(); chunks.push(c); got += c.length;
+          if (Date.now() >= next) { next = Date.now() + progressMs; log(`baixando ${url.split("/").pop()}: ${(got / 2 ** 20).toFixed(1)}${total > got ? ` de ${(total / 2 ** 20).toFixed(1)}` : ""} MiB`); }
+        }
+        break;
+      } catch (e) {
+        if (why || !got || tentativa >= retries || /^HTTP|não retomou/.test(e.message)) { throw e; }
+        log(`conexão caiu em ${(got / 2 ** 20).toFixed(1)} MiB (${e.message}); retomando (${tentativa + 1}/${retries})`);
+      }
     }
     return Buffer.concat(chunks, got);
   } catch (e) {
