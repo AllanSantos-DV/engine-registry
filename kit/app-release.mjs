@@ -47,12 +47,35 @@ export function appAssetUrls(app) {
   };
 }
 
-/** GET anônimo de um asset, com o prazo de 5 min; usado pelo `verifyAppRelease` e pelo `verify-release`. */
-export async function anonymousGet(url) {
-  // Sem Authorization de propósito: a promessa do registry é download SEM login.
-  const res = await fetch(url, { signal: AbortSignal.timeout(300000) });
-  if (!res.ok) { throw new Error(`HTTP ${res.status} em ${url}`); }
-  return Buffer.from(await res.arrayBuffer());
+/**
+ * GET anônimo de um asset, usado pelo `verifyAppRelease` e pelo `verify-release`.
+ * O prazo é por INATIVIDADE (`idleMs` sem nenhum byte): um link lento que segue recebendo não expira, até o teto
+ * absoluto `maxMs`. Registra o progresso a cada `progressMs` e, na falha, o motivo e a próxima ação.
+ * Technical doc: docs/scope/technical/kit.md#kit/app-release.mjs::callback@4
+ */
+export async function anonymousGet(url, { idleMs = 120000, maxMs = 6 * 3600000, progressMs = 15000, log = () => {} } = {}) {
+  const ac = new AbortController(), chunks = [];
+  let why, got = 0, next = Date.now() + progressMs, idle;
+  const stop = (m) => { why ??= m; ac.abort(); };
+  const arm = () => { clearTimeout(idle); idle = setTimeout(stop, idleMs, `${idleMs / 1000} s sem receber nenhum byte`); };
+  const hard = setTimeout(stop, maxMs, `teto de ${maxMs / 60000} min atingido`);
+  try {
+    arm();
+    // Sem Authorization de propósito: a promessa do registry é download SEM login.
+    const res = await fetch(url, { signal: ac.signal });
+    if (!res.ok) { throw new Error(`HTTP ${res.status} em ${url}`); }
+    const total = +res.headers.get("content-length");
+    for await (const c of res.body) {
+      arm(); chunks.push(c); got += c.length;
+      if (Date.now() >= next) { next = Date.now() + progressMs; log(`baixando ${url.split("/").pop()}: ${(got / 2 ** 20).toFixed(1)}${total ? ` de ${(total / 2 ** 20).toFixed(1)}` : ""} MiB`); }
+    }
+    return Buffer.concat(chunks, got);
+  } catch (e) {
+    if (!why) { throw e; }
+    const err = new Error(`download interrompido (${why}) após ${(got / 2 ** 20).toFixed(1)} MiB de ${url}; próxima ação: confira a rede e rode o verify-release de novo`);
+    log(err.message);
+    throw err;
+  } finally { clearTimeout(idle); clearTimeout(hard); }
 }
 
 /**

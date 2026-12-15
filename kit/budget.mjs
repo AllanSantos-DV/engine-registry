@@ -213,10 +213,11 @@ const ROOT = resolvePath(KIT, "..");
 //   anúncio sem pid não encerra ninguém e a razão diz isso; o fim do `boot.log` omite qualquer sequência de 24+ caracteres `[A-Za-z0-9_-]` e fica em 5 linhas e 400 caracteres. O `versaoDivergente` do fetch recusa versão que não é semver antes de extrair ou apagar.
 //   Runtime 38982 → 38941 de 39000 (a cifra de 39 KB da vitrine segue): o `fetchArtifact` passou a recusar `assetName` fora de /^[A-Za-z0-9][w.+-]*$/ ou com nome de dispositivo do Windows e `version` que não casa com `SEMVER` (+0.2 KB), antes de baixar, gravar ou apagar;
 //   pagos juntando em linha única blocos curtos de `kit/lifecycle.mjs`, `kit/trust.mjs`, `kit/index.mjs`, `kit/resolve.mjs` e `kit/provision.mjs`, sem mudar comportamento. Cliente 10685/10700 não mudou.
+//   2026-12-14 tooling 141700 → 142900: o download do `verify-release` (`anonymousGet`) passou do prazo total fixo de 5 min a prazo por INATIVIDADE com teto absoluto, progresso e razão da falha com a próxima ação; o asset de 870 MB da casa-de-embeddings estourava os 5 min num link de 0.84 MB/s e o manifest nunca era publicado. +1.2 KB medidos, 141628 → 142865 (kit/app-release.mjs, kit/verify-release.mjs). Ferramental de autor: o caminho do `import "engine-kit"` não mudou.
 const BUDGETS = {
   runtime: { codeBytes: 39000, baseline: 24519, loc: 900 },
   client: { codeBytes: 10700, baseline: 8500, loc: 230 },
-  tooling: { codeBytes: 141700, baseline: 16420, loc: 1050 },
+  tooling: { codeBytes: 142900, baseline: 16420, loc: 1050 },
   adapter: { codeBytes: 7500, baseline: 1859, loc: 150 },
 };
 

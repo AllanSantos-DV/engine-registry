@@ -20,7 +20,7 @@ import { fileURLToPath } from "node:url";
 import { versaoDivergente, verifyRoot } from "./fetch.mjs";
 import { resolve } from "./resolve.mjs";
 import { verifyBlob, DEFAULT_ALGORITHM } from "./signature.mjs";
-import { findApp, appAssetUrls, verifyAppRelease, anonymousGet as grab } from "./app-release.mjs";
+import { findApp, appAssetUrls, verifyAppRelease, anonymousGet } from "./app-release.mjs";
 import { publishArgs, die } from "./publish-args.mjs";
 import { verificarTodos } from "./verify-all.mjs";
 
@@ -46,7 +46,7 @@ if (appName) {
   console.log(`app            : ${f.app.name} v${f.app.version}`);
   console.log(`release        : ${f.app.release.repo} @ ${tag}`);
   if (!f.app.release.publicKey) { console.warn("AVISO: app sem publicKey — integridade será verificada, AUTENTICIDADE não."); }
-  const r = await verifyAppRelease(f.app, { log: (m) => console.log(`  OK  ${m}`) });
+  const r = await verifyAppRelease(f.app, { log: (m) => console.log(`  OK  ${m}`), get: (url) => anonymousGet(url, { log: (m) => console.log(`  ${m}`) }) });
   if (!r.ok) { die(r.reason); }
   console.log(`\nOK: os ${r.assets.length} assets de ${f.app.name} v${f.app.version} baixam sem login e conferem.`);
   process.exit(0);
@@ -60,6 +60,7 @@ console.log(`motor          : ${engine.name} v${engine.version}`);
 console.log(`origem         : ${engine.install.repo}`);
 console.log(`asset          : ${engine.assetUrl}`);
 
+const grab = (url) => anonymousGet(url, { log: (m) => console.log(`  ${m}`) });
 let asset, sha, sig;
 try { asset = await grab(engine.assetUrl); } catch (e) { die(`asset não baixou — ${e.message}`); }
 try { sha = String(await grab(engine.checksumUrl)).trim().split(/\s+/)[0].toLowerCase(); }

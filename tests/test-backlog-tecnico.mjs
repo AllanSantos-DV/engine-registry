@@ -142,7 +142,7 @@ globalThis.fetch = async (u) => {
   const m = JSON.parse(readFileSync(${JSON.stringify(mapFile)}, "utf8"));
   if (!(u in m)) { return { ok: false, status: 404 }; }
   const b = Buffer.from(m[u], "base64");
-  return { ok: true, status: 200, arrayBuffer: async () => b };
+  return { ok: true, status: 200, headers: new Headers(), body: [b] };
 };\n`);
   const publicar = (version, corpo) => {
     const a = assetsOf("1.2.3", corpo ?? tgzOf(version));
