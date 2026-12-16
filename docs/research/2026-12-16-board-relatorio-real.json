@@ -97,7 +97,7 @@
             "1.3.25",
             "1.3.25",
             "1.3.25",
-            "não conferido"
+            "1.3.25"
           ]
         },
         {
@@ -106,7 +106,7 @@
             "0.33.8",
             "0.33.8 (corrigido hoje)",
             "0.33.8 (corrigido hoje)",
-            "atualiza pelo próprio instalador"
+            "0.33.8 (rodando)"
           ]
         }
       ],
@@ -140,8 +140,8 @@
       "type": "callout",
       "tone": "warn",
       "title": "Limites",
-      "body": "<p><b>Pronto:</b> catálogo do Vox 0.33.8 no ar (main e develop em 655c1bf) com portão que impede o atraso de voltar; engine-kit 0.2.22 commitado (4f2f090), suíte verde, sem tag, com três tools novas de leitura no MCP (plano dos instalados, plano de importação, verificação da release); a publicação aguarda o portão de release do orquestrador.</p><p>Segunda decisão, que depende desta: o trust.json guardar a chave por registry e por motor (recomendo, esforço médio, migração do arquivo); só entra depois da escolha acima e não é perguntada agora.</p><p>Reclamação 1, processos Node: o engine-kit é um comando, sem processo residente; os daemons que ele serve são dos projetos deles e não foram tocados. Reclamação 2, memória de commit depois do C# nativo: o registry não passou por essa migração, então não existe antes e depois aqui; só medi o kit.</p><p>Não conferi a versão instalada do Agent Launcher. O verify-release do Vox 0.33.8 passou antes da correção do catálogo. O portão de publicação ainda reprova dois itens que são de outros projetos: cinco arquivos em três repositórios que apontam para a URL antiga do marketplace, e a chave privada do Vox que não está nesta máquina. A seguir, com o portão de release liberado, publico o kit 0.2.22 e instalo uma vez na máquina real.</p><p>A atualização automática do kit já vem ligada, com aviso visível e opção ENGINE_KIT_NO_AUTO_UPDATE, e é coberta por testes dentro do npm test verde.</p>",
-      "say": "O que ficou pronto. O catálogo do Vox já está no ar. O kit zero dois vinte e dois, com três ferramentas novas de leitura no servidor MCP, está commitado e com a suíte verde, mas ainda não tem tag nem foi ao npm: isso depende do portão de release do orquestrador. Até lá, o que você enxerga de novo é só o catálogo corrigido. Os limites. Há uma segunda decisão, onde o trust ponto json guarda a chave, que depende desta e não é perguntada agora. Sobre as reclamações: o kit não deixa processo Node residente; e o registry não passou pela migração para C#, então não há antes e depois, só medi o kit. Não conferi o Agent Launcher instalado nem o verify-release do Vox. Nada foi alterado neste relatório. O catálogo do Vox já foi corrigido por mim, sem precisar de você; falta só publicar o kit novo."
+      "body": "<p><b>Pronto:</b> catálogo do Vox 0.33.8 no ar (main e develop em 655c1bf) com portão que impede o atraso de voltar; engine-kit 0.2.22 commitado (4f2f090), suíte verde, sem tag, com três tools novas de leitura no MCP (plano dos instalados, plano de importação, verificação da release); a publicação aguarda o portão de release do orquestrador.</p><p>Segunda decisão, que depende desta: o trust.json guardar a chave por registry e por motor (recomendo, esforço médio, migração do arquivo); só entra depois da escolha acima e não é perguntada agora.</p><p>Reclamação 1, processos Node: o engine-kit é um comando, sem processo residente; os daemons que ele serve são dos projetos deles e não foram tocados. Reclamação 2, memória de commit depois do C# nativo: o registry não passou por essa migração, então não existe antes e depois aqui; só medi o kit.</p><p>Conferido agora: o Agent Launcher instalado é o 1.3.25 (lido de version.py na pasta de instalação), o Vox Engine em execução é o 0.33.8 (resposta do próprio motor) e o verify-release do Vox 0.33.8 passou (sha256, versão no pacote e assinatura Ed25519). O portão de publicação ainda reprova dois itens que são de outros projetos: cinco arquivos em três repositórios que apontam para a URL antiga do marketplace, e a chave privada do Vox que não está nesta máquina. A seguir, com o portão de release liberado, publico o kit 0.2.22 e instalo uma vez na máquina real.</p><p>A atualização automática do kit já vem ligada, com aviso visível e opção ENGINE_KIT_NO_AUTO_UPDATE, e é coberta por testes dentro do npm test verde.</p>",
+      "say": "O que ficou pronto. O catálogo do Vox já está no ar. O kit zero dois vinte e dois, com três ferramentas novas de leitura no servidor MCP, está commitado e com a suíte verde, mas ainda não tem tag nem foi ao npm: isso depende do portão de release do orquestrador. Até lá, o que você enxerga de novo é só o catálogo corrigido. Os limites. Há uma segunda decisão, onde o trust ponto json guarda a chave, que depende desta e não é perguntada agora. Sobre as reclamações: o kit não deixa processo Node residente; e o registry não passou pela migração para C#, então não há antes e depois, só medi o kit. Conferi também as versões instaladas do Agent Launcher e do Vox, e o verify-release do Vox passou. O catálogo do Vox já foi corrigido por mim, sem precisar de você; falta só publicar o kit novo."
     },
     {
       "type": "table",
@@ -160,6 +160,11 @@
         [
           "Releases e datas dos produtos",
           "gh release list e gh release view (AllanSantos-DV/engine-registry)",
+          "2026-12-16"
+        ],
+        [
+          "Versões instaladas",
+          "version.py do Agent Launcher em AppData/Local/Programs; vox_info do motor em execução; node kit/verify-release.mjs vox-engine",
           "2026-12-16"
         ],
         [
@@ -182,8 +187,7 @@
           "Backlog técnico e verify-release (12/11), rotação e diagnóstico (13/11), memória de commit do Boss (14/12), Smart Tool sozinho (15/11)",
           "2026-12-16"
         ]
-      ],
-      "say": "As fontes estão na tela, só texto."
+      ]
     }
   ]
 }
