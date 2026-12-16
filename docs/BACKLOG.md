@@ -10,10 +10,7 @@ Nenhum item aberto.
 
 Cada item muda o uso do produto. O candidato (k) traz ganho, esforço (pequeno, médio ou grande, sem prazo), reuso e recomendação.
 
-- **Decidido (Jarvis, 12/11): segue do dono.** **(k) `trust.json` guarda chave e `maxVersion` por motor, não por registry.** Um registry próprio com chave própria faz o público abortar, e
-  o contrário. Ganho: quem opera um registry próprio convive com o público. Esforço: médio (migração do arquivo de confiança). Reuso:
-  `updateEntry` e a chave de cache por `registryUrl` que já existe em `kit/resolve.mjs`. Recomendação: construir por registry e nome, com
-  migração; é decisão do esquema de confiança (esquema D decidido em 16/12; o `trust.json` por registry continua aguardando o dono).
+Nenhum item aguarda o dono.
 
 ## Decidido
 

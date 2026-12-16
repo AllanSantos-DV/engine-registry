@@ -120,7 +120,7 @@
       "ditos": [
         "O embed-house serve os vetores de busca",
         "O neural-link devolve uma decisão única",
-        "O skill-engine só ativa as skills",
+        "só ativa as skills",
         "E o client-harness faz o agente respeitar"
       ],
       "fala": "O embed-house serve os vetores de busca sem repetir o modelo em cada sessão. O neural-link devolve uma decisão única para cada evento de hook. O skill-engine só ativa as skills de terceiros que saem limpas. E o client-harness faz o agente respeitar os padrões do cliente."

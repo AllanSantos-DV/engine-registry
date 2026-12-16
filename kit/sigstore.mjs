@@ -6,18 +6,18 @@ const MEDIA = {
   "application/vnd.dev.sigstore.bundle.v0.3+json": (m) => m.certificate?.rawBytes,
 };
 const FULCIO = "1.3.6.1.4.1.57264.1.";
-const ALG_POR_TAMANHO = { 64: "sha256", 128: "sha512" };
 
 /** Interrompe a verificação com um motivo (a única exceção que vira `reason` sem prefixo). */
 const recusa = (motivo) => { throw Object.assign(new Error(motivo), { recusa: true }); };
 const sha256 = (b) => createHash("sha256").update(b);
 
-/** Lê um TLV DER em `o`: `{ tag, v (conteúdo), fim }`. */
+/** Lê um TLV DER em `o`: `{ tag, v (conteúdo), fim }`; recusa comprimento ausente, indefinido ou além do buffer. */
 function tlv(b, o) {
-  let n = b[o + 1];
+  const l = b[o + 1];
+  let n = l;
   let i = o + 2;
   if (n > 127) { const k = n & 127; n = 0; for (let j = 0; j < k; j++) { n = n * 256 + b[i++]; } }
-  if (i + n > b.length) { throw new Error("DER truncado"); }
+  if (l === 128 || !(i + n <= b.length)) { recusa("DER: comprimento inválido"); }
   return { tag: b[o], v: b.subarray(i, i + n), fim: i + n };
 }
 
@@ -28,34 +28,36 @@ function filhos(b) {
   return r;
 }
 
-/** OID em notação pontuada. */
+/** OID em notação pontuada; recusa o primeiro subidentificador que não cabe em 1.x ou 2.0 a 2.39 (byte de 120 em diante). */
 function oid(b) {
+  if (b[0] > 119) { recusa("DER: OID inválido"); }
   const p = [Math.floor(b[0] / 40), b[0] % 40];
   for (let i = 1, n = 0; i < b.length; i++) { n = n * 128 + (b[i] & 127); if (!(b[i] & 128)) { p.push(n); n = 0; } }
   return p.join(".");
 }
 
-/** Extensões X.509 do DER: mapa OID → conteúdo do OCTET STRING. */
+/** Extensões X.509 do DER: mapa OID → conteúdo do OCTET STRING; recusa OID repetido. */
 function extensoes(der) {
   const campos = filhos(filhos(tlv(der, 0).v)[0].v);
   const ext = campos.find((c) => c.tag === 0xa3);
   const mapa = new Map();
   for (const e of ext ? filhos(filhos(ext.v)[0].v) : []) {
     const [o, ...resto] = filhos(e.v);
-    mapa.set(oid(o.v), resto.at(-1).v);
+    const id = oid(o.v);
+    if (mapa.has(id)) { recusa(`cadeia: extensão ${id} duplicada`); }
+    mapa.set(id, resto.at(-1).v);
   }
   return mapa;
 }
 
 /** Texto de uma extensão da Fulcio: UTF8String DER nas novas (.8 em diante), bytes crus nas antigas (.1 a .7). */
 function texto(octetos) {
-  if (octetos[0] === 0x0c) { const t = tlv(octetos, 0); if (t.fim === octetos.length) { return t.v.toString("utf8"); } }
-  return octetos.toString("utf8");
+  const t = octetos[0] === 0x0c ? tlv(octetos, 0) : undefined;
+  return (t?.fim === octetos.length ? t.v : octetos).toString("utf8");
 }
 
 /** `t` está em [de, ate]; `ate` vazio é aberto. */
 const dentro = (t, de, ate) => t >= new Date(de) && (!ate || t <= new Date(ate));
-const vigente = (c, t) => dentro(t, c.validFrom, c.validTo);
 /** `c` nomeia o emissor e foi assinado pela chave dele. */
 const assinadoPor = (c, emissor) => c.checkIssued(emissor) && c.verify(emissor.publicKey);
 
@@ -66,30 +68,29 @@ function cadeiasDaFolha(folha, raiz) {
 }
 
 /** Confere a identidade do certificado contra a política e devolve a identidade. */
-function identidadeDe(der, politica) {
-  const ext = extensoes(der);
+function identidadeDe(ext, politica) {
+  const { repositorio, workflow, refs } = politica ?? {};
   const val = (n) => (ext.has(FULCIO + n) ? texto(ext.get(FULCIO + n)) : undefined);
   const san = ext.has("2.5.29.17") ? filhos(tlv(ext.get("2.5.29.17"), 0).v).filter((g) => g.tag === 0x86).map((g) => g.v.toString("utf8")) : [];
   const emissor = val(1) ?? val(8);
   const repoUrl = val(12);
   const ref = val(14);
-  if (!politica?.emissor || !politica?.repositorio || !politica?.workflow || !Array.isArray(politica?.refs) || !politica.refs.length) {
+  if (!politica?.emissor || !repositorio || !workflow || !Array.isArray(refs) || !refs.length) {
     recusa("identidade: política precisa de emissor, repositório, workflow e refs (lista)");
   }
   if (!ref) { recusa("identidade: o certificado não traz o ref da execução"); }
   if (emissor !== politica.emissor) { recusa(`identidade: emissor OIDC ${emissor} difere do exigido ${politica.emissor}`); }
-  if (repoUrl !== `https://github.com/${politica.repositorio}`) { recusa(`identidade: repositório ${repoUrl} difere do exigido ${politica.repositorio}`); }
-  const prefixo = `https://github.com/${politica.repositorio}/.github/workflows/`;
-  if (san.length !== 1 || san[0] !== `${prefixo}${politica.workflow}@${ref}`) {
-    recusa(`identidade: workflow ${san[0]} difere do exigido ${politica.workflow}@${ref}`);
+  const url = `https://github.com/${repositorio}`;
+  if (repoUrl !== url) { recusa(`identidade: repositório ${repoUrl} difere do exigido ${repositorio}`); }
+  if (san.length !== 1 || san[0] !== `${url}/.github/workflows/${workflow}@${ref}`) {
+    recusa(`identidade: workflow ${san[0]} difere do exigido ${workflow}@${ref}`);
   }
-  if (!politica.refs.includes(ref)) { recusa(`identidade: ref ${ref} fora da lista exigida (${politica.refs.join(", ")})`); }
-  return { emissor, repositorio: politica.repositorio, workflow: politica.workflow, ref, sha: val(13), runner: val(11) };
+  if (!refs.includes(ref)) { recusa(`identidade: ref ${ref} fora da lista exigida (${refs.join(", ")})`); }
+  return { emissor, repositorio, workflow, ref, sha: val(13), runner: val(11) };
 }
 
 /** A folha não é CA e tem os usos digitalSignature e codeSigning (o `ca` do Node ignora cA=true sem keyCertSign). */
-function conferirUsos(der) {
-  const ext = extensoes(der);
+function conferirUsos(ext) {
   const ku = ext.get("2.5.29.15");
   const eku = ext.get("2.5.29.37");
   const bc = ext.has("2.5.29.19") ? filhos(tlv(ext.get("2.5.29.19"), 0).v)[0] : undefined;
@@ -114,19 +115,16 @@ function conferirRekor(te, raiz, agora) {
   return t;
 }
 
-/** O corpo do log precisa descrever o envelope do bundle (dsse: hash do envelope; intoto: hash do payload). */
+/** O corpo do log (dsse ou intoto) precisa trazer o hash do envelope do bundle; o intoto traz também o hash do payload. */
 function conferirCorpo(te, env, payload) {
-  const corpo = JSON.parse(Buffer.from(te.canonicalizedBody, "base64"));
+  const { kind, spec = {} } = JSON.parse(Buffer.from(te.canonicalizedBody, "base64"));
   const igual = (h, hex) => h?.algorithm === "sha256" && h.value === hex;
-  if (corpo.kind === "dsse") {
-    const assinaturas = env.signatures.map((s) => (s.keyid ? { keyid: s.keyid, sig: s.sig } : { sig: s.sig }));
-    const hash = sha256(JSON.stringify({ payload: env.payload, payloadType: env.payloadType, signatures: assinaturas })).digest("hex");
-    if (!igual(corpo.spec?.envelopeHash, hash)) { recusa("rekor: o hash do envelope da entrada difere do envelope do bundle"); }
-  } else if (corpo.kind === "intoto") {
-    if (!igual(corpo.spec?.content?.payloadHash, sha256(payload).digest("hex"))) { recusa("rekor: o hash do payload da entrada difere do payload do bundle"); }
-  } else {
-    recusa(`rekor: kind ${corpo.kind} da entrada não é dsse nem intoto`);
-  }
+  const dsse = kind === "dsse";
+  if (!dsse && kind !== "intoto") { recusa(`rekor: kind ${kind} da entrada não é dsse nem intoto`); }
+  const assinaturas = env.signatures.map((s) => (s.keyid ? { keyid: s.keyid, sig: s.sig } : { sig: s.sig }));
+  const hash = sha256(JSON.stringify({ payload: env.payload, payloadType: env.payloadType, signatures: assinaturas })).digest("hex");
+  if (!igual(dsse ? spec.envelopeHash : spec.content?.hash, hash)) { recusa("rekor: o hash do envelope da entrada difere do envelope do bundle"); }
+  if (!dsse && !igual(spec.content?.payloadHash, sha256(payload).digest("hex"))) { recusa("rekor: o hash do payload da entrada difere do payload do bundle"); }
 }
 
 /** As etapas de `verificarAtestado`, na ordem; cada falha lança uma recusa com o motivo. */
@@ -144,10 +142,11 @@ function conferir({ bundle, digestHex, politica, raiz, agora }) {
 
   const cadeias = cadeiasDaFolha(folha, raiz);
   if (!cadeias.length) { recusa("cadeia: o certificado da folha não encadeia a nenhuma CA da Fulcio da raiz"); }
-  conferirUsos(der);
+  const ext = extensoes(der);
+  conferirUsos(ext);
 
   const t = conferirRekor(te, raiz, agora);
-  if (!cadeias.some(({ ca, certs }) => dentro(t, ca.validoDe, ca.validoAte) && certs.every((c) => vigente(c, t)))) {
+  if (!cadeias.some(({ ca, certs }) => dentro(t, ca.validoDe, ca.validoAte) && certs.every((c) => dentro(t, c.validFrom, c.validTo)))) {
     recusa(`rekor: integratedTime ${t.toISOString()} fora da validade do certificado da folha ou da cadeia`);
   }
 
@@ -161,16 +160,17 @@ function conferir({ bundle, digestHex, politica, raiz, agora }) {
     recusa("dsse: a assinatura do envelope não confere com a chave do certificado");
   }
 
-  const alg = ALG_POR_TAMANHO[String(digestHex).length];
+  const alg = { 64: "sha256", 128: "sha512" }[String(digestHex).length];
   if (!alg) { recusa("sujeito: digestHex precisa ter 64 (sha256) ou 128 (sha512) caracteres hexadecimais"); }
   const declaracao = JSON.parse(payload);
-  if (!String(declaracao._type).startsWith("https://in-toto.io/Statement/")) { recusa(`sujeito: declaração ${declaracao._type} não é in-toto`); }
+  if (declaracao._type !== "https://in-toto.io/Statement/v1" || declaracao.predicateType !== "https://slsa.dev/provenance/v1") {
+    recusa(`sujeito: declaração ${declaracao._type} (${declaracao.predicateType}) não é in-toto v1 com SLSA v1`);
+  }
   if (!declaracao.subject?.some((s) => (typeof s?.digest?.[alg] === "string" ? s.digest[alg] : "").toLowerCase() === digestHex.toLowerCase())) {
     recusa(`sujeito: nenhum subject da declaração tem ${alg} ${digestHex}`);
   }
 
-  const identidade = identidadeDe(der, politica);
-  return { ok: true, identidade, integradoEm: t, logIndex: Number(te.logIndex) };
+  return { ok: true, identidade: identidadeDe(ext, politica), integradoEm: t, logIndex: Number(te.logIndex) };
 }
 
 /**
@@ -192,6 +192,6 @@ export function verificarAtestado(entrada) {
     if (!raiz?.fulcio || !raiz?.rekor) { recusa("configuração: raiz de confiança ausente ou incompleta"); }
     return conferir({ bundle, digestHex, politica, raiz, agora });
   } catch (e) {
-    return { ok: false, reason: e.recusa ? e.message : `atestado ilegível ou entrada inválida (${e.message})` };
+    return { ok: false, reason: (e.recusa ? e.message : `atestado ilegível ou entrada inválida (${e.message})`).replace(/[\p{C}\u2028\u2029]/gu, "?") };
   }
 }

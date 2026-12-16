@@ -15,7 +15,7 @@ import { createHash, createPublicKey, randomBytes, X509Certificate } from "node:
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { EMISSOR, ID, T0, atestado, b64, novaPki, par, sha256hex } from "./_sigstore-sintetico.mjs";
+import { EMISSOR, FUL, ID, T0, atestado, b64, der, ext, novaPki, par, sha256hex, utf8 } from "./_sigstore-sintetico.mjs";
 
 const RUN = mkdtempSync(join(tmpdir(), "ee-sigs-"));
 Object.assign(process.env, { HOME: RUN, USERPROFILE: RUN });
@@ -50,10 +50,15 @@ const real = (over = {}) => verificarAtestado({ bundle: REAL, digestHex: DIGEST,
   check("digest em maiúsculas casa", real({ digestHex: DIGEST.toUpperCase() }).ok);
   recusado("política sem workflow ou sem refs é recusada (política frouxa não vale)", real({ politica: { emissor: EMISSOR, repositorio: POLITICA.repositorio } }), /identidade: política precisa/);
   recusado("política com refs como texto é recusada (nada de casamento por substring)", real({ politica: { ...POLITICA, refs: "refs/heads/main" } }), /identidade: política precisa/);
-  recusado("verificarAtestado(null) devolve ok:false sem lançar", verificarAtestado(null), /./);
+  recusado("verificarAtestado(null) devolve ok:false sem lançar", verificarAtestado(null), /^configuração: raiz de confiança/);
   recusado("raiz ausente é erro de configuração, não atestado ilegível", real({ raiz: undefined }), /configuração: raiz de confiança/);
   recusado("mediaType da cadeia de protótipos (__proto__) é recusado como desconhecido", real({ bundle: { ...clone(REAL), mediaType: "__proto__" } }), /mediaType desconhecido/);
-  check("a validade dos certificados é a do log, não a do relógio: com o relógio de hoje o bundle de 10 min segue aceito", verificarAtestado({ bundle: REAL, digestHex: DIGEST, politica: POLITICA, raiz: RAIZ }).ok);
+  check("a validade dos certificados é a do log, não a do relógio: anos depois da folha de 10 min vencer, o bundle segue aceito", real({ agora: new Date("2030-01-01T00:00:00Z") }).ok);
+
+  const esc = real({ bundle: { ...clone(REAL), mediaType: "\u001b[31mvermelho\u202e" } });
+  check("motivo que ecoa campo do bundle sai sem caracteres de controle (ESC, bidi)", esc.ok === false && /mediaType desconhecido/.test(esc.reason) && !/\p{C}/u.test(esc.reason), JSON.stringify(esc.reason));
+  const jsonEsc = real({ bundle: "{\u001b[31m" });
+  check("motivo de erro interno que ecoa a entrada (JSON malformado) também sai limpo", jsonEsc.ok === false && /ilegível ou entrada inválida/.test(jsonEsc.reason) && !/\p{C}/u.test(jsonEsc.reason), JSON.stringify(jsonEsc.reason));
 }
 
 // ── mutações do bundle real ───────────────────────────────────────────────────────────────────────
@@ -164,6 +169,7 @@ const real = (over = {}) => verificarAtestado({ bundle: REAL, digestHex: DIGEST,
 
 // ── PKI sintética (tests/_sigstore-sintetico.mjs) ─────────────────────────────────────────────────
 const POL = { emissor: ID.emissor, repositorio: ID.repo, workflow: ID.workflow, refs: [ID.ref] };
+const FORA_DA_CADEIA = /^rekor: integratedTime \S+ fora da validade do certificado da folha ou da cadeia$/;
 const sint = (pki, bundle, over = {}) => verificarAtestado({ bundle, digestHex: sha256hex("artefato"), politica: POL, raiz: pki.raiz, agora: new Date("2026-06-02T00:00:00Z"), ...over });
 
 // ── caminho feliz sintético ───────────────────────────────────────────────────────────────────────
@@ -185,8 +191,8 @@ const sint = (pki, bundle, over = {}) => verificarAtestado({ bundle, digestHex: 
   recusado("workflow com @ extra no SAN não passa por prefixo (igualdade exata)", sint(pki, atestado(pki, { id: { ...ID, workflow: ID.workflow + "@hack" } })), /identidade: workflow/);
   recusado("assinatura DSSE de outra chave (com o log consistente) é recusada", sint(pki, atestado(pki, { assinarCom: par().privateKey })), /dsse: a assinatura do envelope/);
   recusado("payload adulterado depois de assinado (com o log consistente) é recusado pela assinatura DSSE", sint(pki, atestado(pki, { adulterarPayload: true })), /dsse: a assinatura do envelope/);
-  recusado("integratedTime depois do fim da validade do certificado da folha é recusado", sint(pki, atestado(pki, { folhaAte: new Date(T0.getTime() - 1000) })), /rekor: integratedTime .* fora da validade/);
-  recusado("integratedTime antes do início da validade do certificado da folha é recusado", sint(pki, atestado(pki, { folhaDe: new Date(T0.getTime() + 1000), folhaAte: new Date(T0.getTime() + 600000) })), /rekor: integratedTime .* fora da validade/);
+  recusado("integratedTime depois do fim da validade do certificado da folha é recusado", sint(pki, atestado(pki, { folhaAte: new Date(T0.getTime() - 1000) })), FORA_DA_CADEIA);
+  recusado("integratedTime antes do início da validade do certificado da folha é recusado", sint(pki, atestado(pki, { folhaDe: new Date(T0.getTime() + 1000), folhaAte: new Date(T0.getTime() + 600000) })), FORA_DA_CADEIA);
   recusado("kind do log que não é dsse nem intoto é recusado com o motivo", sint(pki, atestado(pki, { kind: "hashedrekord" })), /rekor: kind hashedrekord/);
   recusado("folha sem as extensões de uso é recusada", sint(pki, atestado(pki, { usos: false })), /cadeia: o certificado da folha não tem o uso/);
   recusado("folha sem o uso digitalSignature é recusada", sint(pki, atestado(pki, { usos: "semAssinatura" })), /uso digitalSignature/);
@@ -196,10 +202,27 @@ const sint = (pki, bundle, over = {}) => verificarAtestado({ bundle, digestHex: 
   recusado("chave da folha que não é ECDSA P-256 é recusada", sint(pki, atestado(pki, { curva: "secp384r1" })), /dsse: a chave do certificado não é ECDSA P-256/);
   recusado("payloadType que não é in-toto é recusado (com assinatura e log consistentes)", sint(pki, atestado(pki, { tipo: "text/plain" })), /dsse: payloadType/);
   recusado("declaração que não é in-toto é recusada (com assinatura e log consistentes)", sint(pki, atestado(pki, { tipoDeclaracao: "https://exemplo.com/Outra/v1" })), /sujeito: declaração/);
+  recusado("declaração com _type de outra versão do in-toto é recusada (igualdade exata, não prefixo)", sint(pki, atestado(pki, { tipoDeclaracao: "https://in-toto.io/Statement/v0.1" })), /sujeito: declaração/);
+  recusado("declaração com _type que só começa como o do in-toto é recusada", sint(pki, atestado(pki, { tipoDeclaracao: "https://in-toto.io/Statement/v1/falso" })), /sujeito: declaração/);
+  recusado("predicateType que não é SLSA provenance v1 é recusado (com assinatura e log consistentes)", sint(pki, atestado(pki, { tipoPredicado: "https://exemplo.com/predicado/v1" })), /sujeito: declaração \S+ \(https:\/\/exemplo\.com\/predicado\/v1\) não é in-toto v1 com SLSA v1/);
   recusado("entrada intoto cujo hash do payload não é o do bundle é recusada", sint(pki, atestado(pki, { kind: "intoto", hashDoPayloadNoLog: "0".repeat(64) })), /rekor: o hash do payload/);
+  recusado("entrada intoto cujo content.hash não é o do envelope do bundle é recusada", sint(pki, atestado(pki, { kind: "intoto", hashDoEnvelopeNoLog: "0".repeat(64) })), /rekor: o hash do envelope/);
+  recusado("digest do sujeito em array (e não texto) não casa", sint(pki, atestado(pki, { digest: { sha256: [sha256hex("artefato")] } })), /sujeito: nenhum subject/);
+  const SAN_OUTRO_REPO = `https://github.com/invasor/repo/.github/workflows/${ID.workflow}@${ID.ref}`;
+  recusado("SAN de outro repositório (com o resto da identidade certo) é recusado", sint(pki, atestado(pki, { san: SAN_OUTRO_REPO })), /identidade: workflow/);
+  recusado("certificado sem a extensão .14 (ref) é recusado", sint(pki, atestado(pki, { semRef: true })), /identidade: o certificado não traz o ref/);
+  recusado("certificado com a extensão .14 duplicada, mesmo com o mesmo valor, é recusado", sint(pki, atestado(pki, { extsExtra: [ext(`${FUL}14`, utf8(ID.ref))] })), /extensão 1\.3\.6\.1\.4\.1\.57264\.1\.14 duplicada/);
+  recusado("certificado com a extensão .12 (repositório) duplicada com outro valor é recusado como duplicado, não como repositório", sint(pki, atestado(pki, { extsExtra: [ext(`${FUL}12`, utf8("https://github.com/invasor/repo"))] })), /extensão 1\.3\.6\.1\.4\.1\.57264\.1\.12 duplicada/);
+  recusado("DER com TLV sem o byte de comprimento é recusado", sint(pki, atestado(pki, { runnerDer: Buffer.from([0x0c]) })), /^DER: comprimento inválido$/);
+  recusado("DER com comprimento indefinido (0x80) é recusado", sint(pki, atestado(pki, { runnerDer: Buffer.from([0x0c, 0x80]) })), /^DER: comprimento inválido$/);
+  recusado("DER com o comprimento longo cortado é recusado", sint(pki, atestado(pki, { runnerDer: Buffer.from([0x0c, 0x82, 0x01]) })), /^DER: comprimento inválido$/);
+  recusado("OID com primeiro subidentificador multi-byte (2.999) é recusado, não decodificado errado", sint(pki, atestado(pki, { ekuExtra: der(0x06, Buffer.from([0x88, 0x37])) })), /DER: OID/);
+  recusado("OID com primeiro subidentificador 120 ou mais em um byte é recusado", sint(pki, atestado(pki, { ekuExtra: der(0x06, Buffer.from([120])) })), /DER: OID/);
+  const tipoEsc = sint(pki, atestado(pki, { tipo: "\u001b[31mx" }));
+  check("motivo com o payloadType do bundle sai sem caracteres de controle", tipoEsc.ok === false && /dsse: payloadType/.test(tipoEsc.reason) && !/\p{C}/u.test(tipoEsc.reason), JSON.stringify(tipoEsc.reason));
 
   const velha = novaPki({ intermediariaAte: new Date("2026-01-01T00:00:00Z") });
-  recusado("intermediária vencida na hora do log é recusada mesmo com a folha vigente", sint(velha, atestado(velha)), /rekor: integratedTime .* fora da validade/);
+  recusado("intermediária vencida na hora do log é recusada mesmo com a folha vigente", sint(velha, atestado(velha)), FORA_DA_CADEIA);
 
   const outro = novaPki();
   recusado("certificado de outra cadeia (CA falsa, mesmas extensões) é recusado na cadeia", sint(pki, atestado(outro)), /cadeia: o certificado da folha não encadeia/);
@@ -210,10 +233,10 @@ const sint = (pki, bundle, over = {}) => verificarAtestado({ bundle, digestHex: 
   recusado("folha de CA falsa enxertada no bundle real, com as extensões do real, é recusada contra a raiz embutida", real({ bundle: enxerto }), /cadeia: o certificado da folha não encadeia/);
 
   const raizOutraCa = { ...pki.raiz, fulcio: [{ ...pki.raiz.fulcio[0], validoDe: "2027-01-01T00:00:00Z" }] };
-  recusado("CA cujo período não cobre a hora do log é recusada", sint(pki, atestado(pki), { raiz: raizOutraCa }), /rekor: integratedTime .* fora da validade/);
+  recusado("CA cujo período não cobre a hora do log é recusada", sint(pki, atestado(pki), { raiz: raizOutraCa }), FORA_DA_CADEIA);
 
   recusado("chave do Rekor de outro log é recusada pelo logId", sint(pki, atestado(pki), { raiz: { ...pki.raiz, rekor: { ...pki.raiz.rekor, chavePublica: par().publicKey.export({ type: "spki", format: "pem" }) } } }), /rekor: o logId/);
-  recusado("chave do Rekor vencida na hora do log é recusada", sint(pki, atestado(pki), { raiz: { ...pki.raiz, rekor: { ...pki.raiz.rekor, validoAte: "2026-05-01T00:00:00Z" } } }), /fora da validade da chave do Rekor/);
+  recusado("chave do Rekor vencida na hora do log é recusada", sint(pki, atestado(pki), { raiz: { ...pki.raiz, rekor: { ...pki.raiz.rekor, validoAte: "2026-05-01T00:00:00Z" } } }), /^rekor: integratedTime \S+ fora da validade da chave do Rekor$/);
 
   const doutroDigest = atestado(pki, { digest: { sha256: sha256hex("outro artefato") } });
   recusado("sujeito de outro artefato, com tudo o mais válido, é recusado", sint(pki, doutroDigest), /sujeito: nenhum subject/);

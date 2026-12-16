@@ -1,32 +1,32 @@
 {
   "origem": "vox-engine",
-  "voz": "pt-BR-Chirp3-HD-Iapetus",
+  "voz": "vits-piper-pt_BR-faber-medium",
   "motor": "0.33.8",
-  "padraoDoMotor": "pt-BR-Chirp3-HD-Iapetus",
+  "padraoDoMotor": "vits-piper-pt_BR-faber-medium",
   "pedidaPeloDono": false,
   "formato": "opus",
   "velocidade": 1,
   "sincronia": {
     "limiteMs": 120,
-    "maxMs": 40,
+    "maxMs": 96,
     "cenas": [
       {
         "id": 4,
         "derivasMs": [
-          -19,
+          -39,
           -20,
-          -20,
-          -19
+          -31,
+          -30
         ],
-        "maxMs": 20,
+        "maxMs": 39,
         "ok": true
       },
       {
         "id": 5,
         "derivasMs": [
-          -20,
-          -20,
           -40,
+          -20,
+          -20,
           -20
         ],
         "maxMs": 40,
@@ -35,16 +35,16 @@
       {
         "id": 6,
         "derivasMs": [
-          -20,
+          -96,
           -20
         ],
-        "maxMs": 20,
+        "maxMs": 96,
         "ok": true
       }
     ]
   },
   "falas": 8,
-  "audioSeg": 113.53,
-  "videoSeg": 124.8,
-  "geradoEm": "2026-11-24T12:33:11.210Z"
+  "audioSeg": 91.65,
+  "videoSeg": 103.2,
+  "geradoEm": "2026-12-16T23:20:39.050Z"
 }

@@ -40,16 +40,17 @@ export const CA_EXTS = [ext("2.5.29.19", der(0x30, der(0x01, Buffer.from([0xff])
 export const ID = { emissor: EMISSOR, repo: "dono/repo", workflow: "publish.yml", ref: "refs/tags/v1", sha: "a".repeat(40), runner: "github-hosted" };
 export const T0 = new Date("2026-06-01T12:00:00Z");
 
-export function extsDaFolha({ id = ID, usos = true, soEmissorV2 = false, folhaCa = false } = {}) {
+export function extsDaFolha({ id = ID, usos = true, soEmissorV2 = false, folhaCa = false, san, semRef = false, extsExtra = [], ekuExtra, runnerDer } = {}) {
   const url = `https://github.com/${id.repo}`;
   const ku = usos === "semAssinatura" ? [0x05, 0x20] : [0x07, 0x80];
   const eku = usos === "semCodeSigning" ? "1.3.6.1.5.5.7.3.2" : "1.3.6.1.5.5.7.3.3";
   return [
     ...(folhaCa ? [ext("2.5.29.19", der(0x30, der(0x01, Buffer.from([0xff]))), true)] : []),
-    ...(usos ? [ext("2.5.29.15", der(0x03, Buffer.from(ku)), true), ext("2.5.29.37", der(0x30, oidDer(eku)))] : []),
-    ext("2.5.29.17", der(0x30, der(0x86, Buffer.from(`${url}/.github/workflows/${id.workflow}@${id.ref}`))), true),
+    ...(usos ? [ext("2.5.29.15", der(0x03, Buffer.from(ku)), true), ext("2.5.29.37", der(0x30, ...(ekuExtra ? [ekuExtra] : []), oidDer(eku)))] : []),
+    ext("2.5.29.17", der(0x30, der(0x86, Buffer.from(san ?? `${url}/.github/workflows/${id.workflow}@${id.ref}`))), true),
     ...(soEmissorV2 ? [] : [ext(`${FUL}1`, Buffer.from(id.emissor))]),
-    ext(`${FUL}8`, utf8(id.emissor)), ext(`${FUL}11`, utf8(id.runner)), ext(`${FUL}12`, utf8(url)), ext(`${FUL}13`, utf8(id.sha)), ext(`${FUL}14`, utf8(id.ref)),
+    ext(`${FUL}8`, utf8(id.emissor)), ext(`${FUL}11`, runnerDer ?? utf8(id.runner)), ext(`${FUL}12`, utf8(url)), ext(`${FUL}13`, utf8(id.sha)), ...(semRef ? [] : [ext(`${FUL}14`, utf8(id.ref))]),
+    ...extsExtra,
   ];
 }
 
@@ -75,12 +76,13 @@ export function novaPki({ intermediariaAte = new Date("2036-01-01T00:00:00Z") } 
 export function atestado(pki, {
   integrado = T0, digest = { sha256: sha256hex("artefato") }, v02 = false, kind = "dsse", id = ID, usos = true, soEmissorV2 = false,
   assinarCom, adulterarPayload = false, folhaDe, folhaAte, folhaCa = false, emissorDaFolha, curva = "prime256v1", tipo = "application/vnd.in-toto+json",
-  tipoDeclaracao = "https://in-toto.io/Statement/v1", hashDoPayloadNoLog,
+  tipoDeclaracao = "https://in-toto.io/Statement/v1", hashDoPayloadNoLog, hashDoEnvelopeNoLog, tipoPredicado = "https://slsa.dev/provenance/v1",
+  san, semRef, extsExtra, ekuExtra, runnerDer,
 } = {}) {
   const chave = generateKeyPairSync("ec", { namedCurve: curva });
-  const exts = extsDaFolha({ id, usos, soEmissorV2, folhaCa });
+  const exts = extsDaFolha({ id, usos, soEmissorV2, folhaCa, san, semRef, extsExtra, ekuExtra, runnerDer });
   const folhaDer = pki.folha({ exts, de: folhaDe ?? new Date(integrado.getTime() - 60000), ate: folhaAte ?? new Date(integrado.getTime() + 540000), chave, emissorCn: emissorDaFolha });
-  const declaracao = { _type: tipoDeclaracao, subject: [{ name: "artefato", digest }], predicateType: "https://slsa.dev/provenance/v1", predicate: {} };
+  const declaracao = { _type: tipoDeclaracao, subject: [{ name: "artefato", digest }], predicateType: tipoPredicado, predicate: {} };
   const original = Buffer.from(JSON.stringify(declaracao));
   const pae = (p) => Buffer.concat([Buffer.from(`DSSEv1 ${tipo.length} ${tipo} ${p.length} `), p]);
   const assinatura = sign("sha256", pae(original), assinarCom ?? chave.privateKey);
@@ -90,7 +92,7 @@ export function atestado(pki, {
   const corpo = kind === "dsse"
     ? { apiVersion: "0.0.1", kind, spec: { envelopeHash: { algorithm: "sha256", value: hashEnvelope }, payloadHash: { algorithm: "sha256", value: sha256hex(payload) } } }
     : kind === "intoto"
-      ? { apiVersion: "0.0.2", kind, spec: { content: { hash: { algorithm: "sha256", value: hashEnvelope }, payloadHash: { algorithm: "sha256", value: hashDoPayloadNoLog ?? sha256hex(payload) } } } }
+      ? { apiVersion: "0.0.2", kind, spec: { content: { hash: { algorithm: "sha256", value: hashDoEnvelopeNoLog ?? hashEnvelope }, payloadHash: { algorithm: "sha256", value: hashDoPayloadNoLog ?? sha256hex(payload) } } } }
       : { apiVersion: "0.0.1", kind, spec: {} };
   const corpoB64 = b64(JSON.stringify(corpo));
   const segundos = Math.floor(integrado.getTime() / 1000);
