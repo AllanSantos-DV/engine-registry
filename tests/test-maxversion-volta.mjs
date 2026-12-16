@@ -25,7 +25,7 @@ const maxDe = (m) => readTrust()[m]?.maxVersion;
 noteVersion("mv-volta", "1.0.0");
 noteVersion("mv-volta", "1.1.0");
 recordSwap("mv-volta", "1.0.0", "1.1.0", "auto-update");
-check("a versão nova instalada vira a maior vista", maxDe("mv-volta") === "1.1.0", String(maxDe("mv-volta")));
+check("noteVersion grava a maior vista", maxDe("mv-volta") === "1.1.0", String(maxDe("mv-volta")));
 
 recordSwap("mv-volta", "1.1.0", "1.0.0", "rollback");
 check("depois da volta, a maior vista é a versão para a qual voltou", maxDe("mv-volta") === "1.0.0", String(maxDe("mv-volta")));
@@ -37,6 +37,16 @@ recordSwap("mv-outra", "2.0.0", "1.0.0", "version");
 check("troca por --version não baixa a maior vista (downgrade explícito)", maxDe("mv-outra") === "2.0.0", String(maxDe("mv-outra")));
 recordSwap("mv-outra", null, "2.0.0", "ensure");
 check("ensure não mexe na maior vista", maxDe("mv-outra") === "2.0.0");
+
+noteVersion("mv-janela", "1.5.0");
+recordSwap("mv-janela", null, "1.5.0", "ensure");
+recordSwap("mv-janela", "1.5.0", "1.2.0", "version");
+noteVersion("mv-janela", "1.6.0");
+recordSwap("mv-janela", "1.2.0", "1.6.0", "auto-update");
+recordSwap("mv-janela", "1.6.0", "1.2.0", "rollback");
+check("depois de um downgrade explícito e de uma volta, a maior vista é a versão instalada", maxDe("mv-janela") === "1.2.0", String(maxDe("mv-janela")));
+check("abaixo da versão instalada continua recusada", Boolean(rollbackReason("mv-janela", "1.1.0")));
+check("acima da instalada é aceita (é subida, não rollback)", !rollbackReason("mv-janela", "1.4.0"));
 
 console.log(failures ? `\n== ${failures} FALHA(S) ==` : "\n== TUDO VERDE ==");
 process.exit(failures ? 1 : 0);

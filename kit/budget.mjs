@@ -220,7 +220,7 @@ const ROOT = resolvePath(KIT, "..");
 const BUDGETS = {
   runtime: { codeBytes: 39000, baseline: 24519, loc: 900 },
   client: { codeBytes: 10700, baseline: 8500, loc: 230 },
-  tooling: { codeBytes: 158000, baseline: 16420, loc: 1050 },
+  tooling: { codeBytes: 158500, baseline: 16420, loc: 1050 },
   adapter: { codeBytes: 7500, baseline: 1859, loc: 150 },
 };
 

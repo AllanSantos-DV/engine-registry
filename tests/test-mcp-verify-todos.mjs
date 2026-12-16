@@ -129,7 +129,7 @@ console.log("\n== job com progresso parcial ==");
   check("concluído: estado concluido, 3 de 3, nenhum pendente, resultados na ordem dos motores", feito.estado === "concluido" && feito.feitos === 3 && feito.total === 3 && feito.pendentes?.length === 0 && feito.resultados?.map((x) => x.engine).join() === j.engines.join(), JSON.stringify(feito));
   const porNome = Object.fromEntries((feito.resultados ?? []).map((x) => [x.engine, x]));
   check("a falha de um motor aparece com o motivo e não esconde os outros", porNome["vr-b"]?.ok === false && /SHA256 divergente/.test(porNome["vr-b"].reason) && !("versao" in porNome["vr-b"]) && porNome["vr-a"]?.ok === true && porNome["vr-c"]?.ok === true, JSON.stringify(feito.resultados));
-  check("o job em si é ok:true mesmo com motor reprovado (o progresso não é o veredito)", feito.ok === true, JSON.stringify(feito));
+  check("com um motor reprovado o job concluído é ok:false e diz quantos reprovaram", feito.ok === false && /1 de 3/.test(feito.reason ?? ""), JSON.stringify(feito));
   check("nunca duas conferências ao mesmo tempo", pico === 1, `pico de ${pico}`);
   const js = json(solto);
   check("a forma de um motor só segue idêntica: { ok, engine, versao, detail } sem job", aceitou(solto) && Object.keys(js).sort().join() === "detail,engine,ok,versao" && js.engine === "vr-solto" && js.versao === "1.0.0", corpo(solto));
@@ -151,12 +151,27 @@ console.log("\n== só os 20 jobs mais recentes ficam guardados ==");
 {
   const o = { ...injetado, verificarRelease: async (n) => ({ ok: true, saida: BOA(n) }) };
   const ids = [];
-  for (let i = 0; i < 21; i++) { ids.push(json(await chama("engine_verify_release", { todos: true }, o)).job); }
-  const ultimo = await ateConcluir(ids.at(-1));
+  for (let i = 0; i < 21; i++) { const id = json(await chama("engine_verify_release", { todos: true }, o)).job; ids.push(id); await ateConcluir(id); }
+  const ultimo = await progresso(ids.at(-1));
   const primeiro = await chama("engine_verify_release_job", { job: ids[0] }, o);
   const segundo = await progresso(ids[1]);
   check("21 ids distintos, o mais recente concluído e o segundo ainda guardado", new Set(ids).size === 21 && ultimo.estado === "concluido" && segundo.ok === true, ids.join());
   check("o mais antigo foi esquecido: job desconhecido", recusou(primeiro) && /desconhecido/.test(corpo(primeiro)), corpo(primeiro));
+}
+
+console.log("\n== uma conferência de todos por vez ==");
+{
+  let solta;
+  const portao = new Promise((r) => { solta = r; });
+  const o = { ...injetado, verificarRelease: async (n) => { await portao; return { ok: true, saida: BOA(n) }; } };
+  const primeira = json(await chama("engine_verify_release", { todos: true }, o));
+  const segunda = await chama("engine_verify_release", { todos: true }, o);
+  check("com um job rodando, outro de todos é recusado e cita o job em andamento", recusou(segunda) && corpo(segunda).includes(primeira.job), corpo(segunda));
+  solta();
+  const feita = await ateConcluir(primeira.job);
+  const terceira = await chama("engine_verify_release", { todos: true }, o);
+  check("depois de concluído, um novo job de todos é aceito", feita.estado === "concluido" && !recusou(terceira), corpo(terceira));
+  await ateConcluir(json(terceira).job);
 }
 
 console.log("\n== o estado não vai para o disco ==");

@@ -115,6 +115,8 @@ const iniciarConferenciaDeTodos = (o) => {
   const lista = instaladosAtualizaveis({ bundled: o.bundled });
   if (!lista.ok) { return lista; }
   if (lista.names.length === 0) { return { ok: false, reason: "nenhum motor instalado que o kit conheça: nada a conferir" }; }
+  const emAndamento = [...jobsDeConferencia].find(([, j]) => !j.concluido);
+  if (emAndamento) { return { ok: false, reason: `já há uma conferência de todos em andamento (job ${emAndamento[0]}): espere ela terminar ou consulte-a com engine_verify_release_job` }; }
   const id = randomBytes(4).toString("hex");
   const job = { engines: lista.names, resultados: [], concluido: false };
   jobsDeConferencia.set(id, job);
@@ -133,7 +135,9 @@ const progressoDoJob = (id) => {
   const job = jobsDeConferencia.get(id);
   if (!job) { return { ok: false, reason: `job desconhecido: ${id}` }; }
   const feitos = new Set(job.resultados.map((r) => r.engine));
-  return { ok: true, job: id, estado: job.concluido ? "concluido" : "rodando", total: job.engines.length, feitos: job.resultados.length, resultados: job.resultados, pendentes: job.engines.filter((e) => !feitos.has(e)) };
+  const reprovados = job.resultados.filter((r) => !r.ok).length;
+  const base = { job: id, estado: job.concluido ? "concluido" : "rodando", total: job.engines.length, feitos: job.resultados.length, resultados: job.resultados, pendentes: job.engines.filter((e) => !feitos.has(e)) };
+  return job.concluido && reprovados ? { ok: false, reason: `${reprovados} de ${job.engines.length} conferências reprovadas`, ...base } : { ok: true, ...base };
 };
 
 const reply = (id, result) => ({ jsonrpc: "2.0", id, result });

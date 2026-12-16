@@ -118,13 +118,13 @@ export const historyPath = () => join(trustDir(), "history.jsonl");
  * @param {string} engine motor.
  * @param {string|null} from versão que estava instalada (null na primeira instalação).
  * @param {string} to versão agora instalada.
- * @param {string} via ensure, auto-update, version ou rollback.
+ * @param {string} via ensure, auto-update, version ou rollback. Na volta, a maior vista passa a ser a versão que voltou, a que está instalada.
  */
 export function recordSwap(engine, from, to, via) {
   if (from === to) return;
   try { appendFileSync(historyPath(), `${JSON.stringify({ ts: new Date().toISOString(), engine, from, to, via })}\n`); }
   catch (e) { console.warn(`[engine-kit] ${engine}: histórico não gravado em ${historyPath()} (${e.message})`); }
-  if (via === "rollback") { noteVersion(engine, to, true); }
+  if (via === "rollback") noteVersion(engine, to, true);
 }
 
 /** Versões do motor que não subiram aqui: o `from` de cada volta (via rollback) do histórico, salvo se a versão subiu de novo depois. Linha ilegível não conta. */
