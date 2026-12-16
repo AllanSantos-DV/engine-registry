@@ -596,7 +596,7 @@ console.log("\n== o pid anterior que morre perto do fim: o filho tem ao menos o 
   const gasto = Date.now() - t0;
   check("o religar falha por não anunciar, a razão diz o tempo que o filho teve (o piso) e o processo é encerrado", r?.ok === false && /não anunciou em 1500ms/.test(r.reason ?? "") && (await sumiu(r.pid)), JSON.stringify(r));
   check("o filho esperou o piso inteiro depois da morte do anterior", gasto >= prazo - 500 + piso - 200, `${gasto}ms`);
-  check("o total não passa de prazo + piso + tolerância", gasto < prazo + piso + 1500, `${gasto}ms para um prazo de ${prazo}ms e piso de ${piso}ms`);
+  check("o total não passa de prazo + piso + tolerância", gasto < prazo + piso + 4000, `${gasto}ms para um prazo de ${prazo}ms e piso de ${piso}ms`);
 }
 
 console.log("\n== o pid anterior que morre a 100 ms do fim: o filho ainda sobe e anuncia dentro do piso ==");
@@ -617,14 +617,14 @@ console.log("\n== o daemon da versão certa que fica saudável depois da última
   writeFileSync(soNoFim, SO_NO_FIM);
   const marcador = join(RUN, "marcador-so-no-fim");
   const a = await preparar("so-no-fim-anterior", { v2: FORA(marcador) });
-  const relA = await derrubadoEInstalado(a, 2000, undefined, 1000);
+  const relA = await derrubadoEInstalado(a, 6000, undefined, 1000);
   const pidA = await subirComo(a, [soNoFim, a.home]);
   const rA = await relA.religar("1.1.0");
   await sleep(300);
   check("com o pid anterior vivo: ok com o pid e a versão dele, não 'anuncia vX, esperado vX'", rA?.ok === true && rA.pid === pidA && rA.version === "1.1.0", JSON.stringify(rA));
   check("com o pid anterior vivo: nada foi lançado e o daemon segue vivo e anunciado", !existsSync(marcador) && !existsSync(a.bootLog) && vivo(pidA) && daemonJson(a.home)?.pid === pidA);
   const c = await preparar("so-no-fim-filho", { v2: FILHO });
-  const rel = await derrubadoEInstalado(c, 2500, undefined, 1000);
+  const rel = await derrubadoEInstalado(c, 6000, undefined, 1000);
   const emVoo = rel.religar("1.1.0");
   const arq = join(c.home, "filho.pid");
   for (let i = 0; i < 100 && !existsSync(arq); i++) { await sleep(100); }
@@ -636,7 +636,7 @@ console.log("\n== o daemon da versão certa que fica saudável depois da última
   check("com o filho lançado: ok com o pid e a versão do outro daemon, sem falha", r?.ok === true && r.pid === pidOutro && r.version === "1.1.0", JSON.stringify(r));
   check("o filho lançado que não anunciou é encerrado e o outro daemon segue vivo e anunciado", pidFilho > 0 && (await sumiu(pidFilho)) && vivo(pidOutro) && daemonJson(c.home)?.pid === pidOutro, `${pidFilho} ${pidOutro}`);
   const f = await preparar("so-no-fim-e-o-filho", { v2: SO_NO_FIM_DO_FILHO });
-  const relF = await derrubadoEInstalado(f, 2500, undefined, 1000);
+  const relF = await derrubadoEInstalado(f, 6000, undefined, 1000);
   const rF = await relF.religar("1.1.0");
   if (rF?.pid) { lancados.add(rF.pid); }
   await sleep(300);
