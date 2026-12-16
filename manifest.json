@@ -10,7 +10,7 @@
   "apps": [
     {
       "name": "agent-launcher",
-      "version": "1.3.24",
+      "version": "1.3.25",
       "summary": "Abre Claude Code, Codex, Copilot CLI, VS Code e o Copilot app nos seus projetos por qualquer host de modelos. Leva só o launcher; cada ferramenta se instala pelo cartão dela. Windows.",
       "homepage": "https://allansantos-dv.github.io/agent-launcher/",
       "license": "MIT",
@@ -307,7 +307,7 @@
     },
     {
       "name": "casa-de-embeddings",
-      "version": "0.3.12",
+      "version": "0.3.13",
       "kind": "cli",
       "summary": "Casa local de embeddings: um daemon por máquina que serve /embed, /similarity e /rerank, dono do modelo e da identidade do espaço vetorial (space_id). Nenhum produto carrega o próprio modelo.",
       "pagesPendente": "a casa ainda não tem página de produto própria; a página nasce do repositório da casa, e a release assinada já está publicada",
