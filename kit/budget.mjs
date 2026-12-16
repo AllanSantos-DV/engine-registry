@@ -215,10 +215,12 @@ const ROOT = resolvePath(KIT, "..");
 //   pagos juntando em linha única blocos curtos de `kit/lifecycle.mjs`, `kit/trust.mjs`, `kit/index.mjs`, `kit/resolve.mjs` e `kit/provision.mjs`, sem mudar comportamento. Cliente 10685/10700 não mudou.
 //   2026-12-14 tooling 141700 → 143500: o download do `verify-release` (`anonymousGet`) passou do prazo total fixo de 5 min a prazo por INATIVIDADE com teto absoluto, progresso e razão da falha com a próxima ação; o asset de 870 MB da casa-de-embeddings estourava os 5 min num link de 0.84 MB/s e o manifest nunca era publicado. a conexão que cai no meio do fluxo é retomada com `Range` (a prova real de 870 MB terminou com `terminated`). +1.8 KB medidos, 141628 → 143461 (kit/app-release.mjs, kit/verify-release.mjs). Ferramental de autor: o caminho do `import "engine-kit"` não mudou.
 //   2026-12-16 tooling 143500 → 148200: três tools de leitura no `engine-kit mcp` (kit/mcp.mjs): o modo `instalados` do `engine_plan` (o `ensure --instalados --dry-run`), `engine_import_plan` (o `import --dry-run` de um documento do `export`) e `engine_verify_release` (o `verify-release` de um motor, sem refatorar o script). Só reaproveitam `instaladosAtualizaveis`, `importCommand`, `planoEm` e o script; +4.7 KB medidos, 143461 → 148146 (as descrições das tools, que o agente lê, e as guardas da `engine_verify_release` e da `engine_import_plan`: assinatura obrigatória, uma conferência por vez, só arquivo comum de até 1 MiB). Ferramental de autor: o `import "engine-kit"` não mudou (runtime 38941/39000, cliente 10685/10700).
+//   2026-12-16 tooling 148200 → 155500: os planos `--dry-run` aditivos de `doctor --fix`, `stop`, `unpin` e `trust --restaurar`, mais o argumento `plano` da tool `engine_doctor`, +7.26 KB medidos, 148146 → 155407 (kit/cli.mjs +3.06, kit/ensure.mjs +1.28, kit/diagnose.mjs +1.24, kit/doctor.mjs +0.91, kit/mcp.mjs +0.44, kit/inspect.mjs +0.33).
+//   `decisaoDoFix` e `planoDoFix` (diagnose.mjs) são a decisão que o `doctor --fix` aplica e o `--dry-run` mostra, sem cópia; `stopCommand`, `unpinCommand` e `trustRestoreCommand` ganharam `dryRun` (a validação do `.bak` foi extraída em `copiaRestauravel`, sem duplicar); o texto do uso, as recusas das combinações inválidas e as descrições da tool MCP são boa parte dos bytes. Só leitura nos planos: o runtime do consumidor não mudou (38941/39000) e o cliente segue em 10685/10700.
 const BUDGETS = {
   runtime: { codeBytes: 39000, baseline: 24519, loc: 900 },
   client: { codeBytes: 10700, baseline: 8500, loc: 230 },
-  tooling: { codeBytes: 148200, baseline: 16420, loc: 1050 },
+  tooling: { codeBytes: 155500, baseline: 16420, loc: 1050 },
   adapter: { codeBytes: 7500, baseline: 1859, loc: 150 },
 };
 

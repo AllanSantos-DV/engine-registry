@@ -138,8 +138,8 @@ console.log("\n== pelo CLI ==");
   const cli = (...a) => spawnSync(process.execPath, ["kit/cli.mjs", ...a], { cwd: new URL("..", import.meta.url), env, encoding: "utf8", windowsHide: true });
   const reg = cli("ensure", "neural-link", "--dry-run", "--register");
   check("--dry-run com --register é recusado (exit 1)", reg.status === 1 && /--dry-run/.test(reg.stderr) && /--register/.test(reg.stderr), reg.stderr);
-  const stop = cli("stop", "vxk", "--dry-run");
-  check("--dry-run não vale para os verbos que não têm plano (stop)", stop.status === 1 && /--dry-run não vale/.test(stop.stderr), stop.stderr);
+  const semPlano = cli("list", "--dry-run");
+  check("--dry-run não vale para os verbos que não têm plano (list)", semPlano.status === 1 && /--dry-run não vale/.test(semPlano.stderr), semPlano.stderr);
   check("o uso documenta a flag", /--dry-run/.test(cli("--help").stdout));
 }
 

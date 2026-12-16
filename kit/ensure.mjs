@@ -14,11 +14,11 @@ import { join } from "node:path";
 import { resolve, fill, target, expandHome, platformReason } from "./resolve.mjs";
 export { platformReason };
 import { provision, installedVersion, satisfiesPin } from "./provision.mjs";
-import { shutdown, stopEngine } from "./lifecycle.mjs";
+import { shutdown, stopEngine, readRuntime, readFreshRuntime } from "./lifecycle.mjs";
 import { pinOf, setPin, rollbackReason } from "./trust.mjs";
 export { firstContactKeys } from "./trust.mjs";
-import { pointerOf, quarantineOf, quarantineWarn } from "./diagnose.mjs";
-import { checkCommand, historyCommand } from "./inspect.mjs";
+import { pointerOf, quarantineOf, quarantineWarn, alive } from "./diagnose.mjs";
+import { checkCommand, historyCommand, urlCommand } from "./inspect.mjs";
 import { religador, vivoParaReligar, aposReligar } from "./religar.mjs";
 
 const BUNDLED_MANIFEST = new URL("../manifest.json", import.meta.url);
@@ -43,10 +43,11 @@ const instalacaoDe = (e, platform) => {
 
 /**
  * Pin do motor ou, sem ele, o de outro nome da mesma instalação (o do sufixo `-<plataforma>`); nada é gravado. Lança se o `trust.json` é ilegível.
+ * `semProprio` ignora o pin do próprio nome: o que sobraria depois de soltá-lo (o plano do `unpin`).
  * @returns {{pin?:string, dono?:string}} `dono` = o nome que tem o pin gravado.
  */
-export function pinDaInstalacao(local, name, platform = target()) {
-  const proprio = pinOf(name);
+export function pinDaInstalacao(local, name, platform = target(), { semProprio = false } = {}) {
+  const proprio = semProprio ? undefined : pinOf(name);
   if (proprio) { return { pin: proprio, dono: name }; }
   const todos = local?.engines ?? [], eu = todos.find((e) => e.name === name);
   for (const e of eu ? todos : []) {
@@ -105,10 +106,11 @@ export function listCommand({ bundled, platform = target(), apps = false } = {})
   } catch (e) { return { ok: false, reason: e.message }; }
 }
 
-/** O que o kit faria, em texto, a partir do retorno de `ensure`, `pin` ou `rollback` com `dryRun:true`. */
+/** O que o kit faria, em texto, a partir do retorno de `ensure`, `pin`, `rollback`, `stop` ou `unpin` com `dryRun:true`. */
 export const planoEm = (r) => { const plano = ({
   instalar: `instalaria v${r.version}`, atualizar: `atualizaria v${r.installed} → v${r.version}`, reusar: `reusaria v${r.version}, já em dia`, manter: r.quarantined ? `manteria v${r.version} (v${r.quarantined.version} em quarentena)` : `manteria v${r.version} (v${r.available} disponível; ENGINE_KIT_NO_AUTO_UPDATE ligado)`,
   fixar: `fixaria v${r.version} (já instalada)`, "instalar-e-fixar": `instalaria v${r.version} e fixaria`, "trocar-e-fixar": `trocaria v${r.installed} → v${r.version} e fixaria`, reverter: `reverteria v${r.installed} → v${r.version} e fixaria`,
+  desligar: `desligaria o daemon vivo${r.pid ? ` (pid ${r.pid})` : ""}`, "nada-vivo": "nada vivo para desligar", soltar: `soltaria o pin v${r.was}`, "sem-pin": "nada a soltar: não está fixado",
 })[r.plan]; return plano && plano + (r.religaria ? "; derrubaria e religaria o daemon vivo" : ""); };
 
 /**
@@ -328,13 +330,16 @@ export async function pinCommand(name, { version, ...opts } = {}) {
 
 /**
  * `engine-kit unpin <motor>`: o motor volta a receber atualizações. Nunca lança. Se o pin continua valendo por outro nome que divide a instalação (`pinDaInstalacao`),
- * o resultado segue ok e traz `warns` dizendo quem soltar. Opção de teste: `bundled`, como no `ensureCommand`.
+ * o resultado segue ok e traz `warns` dizendo quem soltar. Com `dryRun` só devolve o plano, sem gravar o `trust.json`: `{ ok:true, dryRun:true, plan, was }` com `plan` = soltar ou sem-pin
+ * e os mesmos `warns`; as recusas são as mesmas. Opção de teste: `bundled`, como no `ensureCommand`.
  */
-export function unpinCommand(name, { bundled } = {}) {
-  const s = setPin(name, null);
+export function unpinCommand(name, { bundled, dryRun = false } = {}) {
+  let s;
+  if (dryRun) { try { s = { ok: true, was: pinOf(name) ?? null }; } catch (e) { return { ok: false, reason: e.message }; } }
+  else { s = setPin(name, null); }
   if (!s.ok) { return s; }
-  const { pin, dono } = pinDaInstalacao(embarcado(bundled).local, name);
-  return { ok: true, was: s.was, ...(pin ? { warns: [`continua fixado em v${pin} por ${dono}, que divide a instalação: engine-kit unpin ${dono}`] } : {}) };
+  const { pin, dono } = pinDaInstalacao(embarcado(bundled).local, name, undefined, { semProprio: dryRun });
+  return { ok: true, was: s.was, ...(dryRun ? { dryRun: true, plan: s.was ? "soltar" : "sem-pin" } : {}), ...(pin ? { warns: [`continua fixado em v${pin} por ${dono}, que divide a instalação: engine-kit unpin ${dono}`] } : {}) };
 }
 
 /**
@@ -362,11 +367,20 @@ export async function rollbackCommand(name, { bundled, ...opts } = {}) {
 /**
  * `engine-kit stop <motor>`: desliga o motor pelo `shutdownPath` que o registry declara, o mesmo pedido que o kit faz antes
  * de trocar a instalação. Motor sem `shutdownPath` é recusado com o motivo: o kit não adivinha como desligar. Nunca lança.
+ * Com `dryRun` resolve o descritor como o stop de verdade e só diz o que faria, sem chamar o shutdown nem levar o token: `{ ok:true, dryRun:true, plan, kind, pid?, version? }`
+ * com `plan` = desligar (daemon vivo, pelo mesmo critério do `shutdown` mais o `/health` do `urlCommand`) ou nada-vivo; as recusas são as mesmas.
  * @returns {Promise<{ok:true, stopped:boolean} | {ok:false, reason:string}>} `stopped:false` = nada vivo para desligar.
  */
-export async function stopCommand(name, { registryUrl, bundled, manifest, log = () => {} } = {}) {
+export async function stopCommand(name, { registryUrl, bundled, manifest, dryRun = false, log = () => {} } = {}) {
   const { local, reason } = embarcado(bundled);
   if (!local) { return { ok: false, reason }; }
   if (!(local.engines ?? []).some((e) => e.name === name)) { return { ok: false, reason: semMotor(local, name, "stop") }; }
-  return stopEngine(name, { registryUrl, manifest, log });
+  if (!dryRun) { return stopEngine(name, { registryUrl, manifest, log }); }
+  const r = await resolve(name, { registryUrl, refresh: true, ...(manifest ? { manifest } : {}) });
+  if (!r.ok) { return r; }
+  const resolvido = { manifest: { engines: [r.engine] } };
+  if (!r.engine.runtime?.shutdownPath) { return stopEngine(name, resolvido); }
+  const rt = readRuntime(r.engine);
+  const u = rt?.port && (rt.pid ? alive(rt.pid) : readFreshRuntime(r.engine)) ? await urlCommand(name, resolvido) : { ok: false };
+  return { ok: true, dryRun: true, plan: u.ok ? "desligar" : "nada-vivo", kind: r.engine.kind, ...(u.ok ? { ...(u.pid ? { pid: u.pid } : {}), ...(u.version ? { version: u.version } : {}) } : {}), ...(r.engine.staleCache ? { staleCache: true } : {}) };
 }

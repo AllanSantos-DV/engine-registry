@@ -1,7 +1,7 @@
 // test-mcp-doctor.mjs — `engine-kit mcp` expõe o diagnóstico estruturado do doctor como tool de leitura (engine_doctor).
 //
 // O que precisa ser verdade:
-//   • engine_doctor aparece no tools/list, com `engine` e `verify` opcionais, e as tools de leitura anteriores continuam todas lá;
+//   • engine_doctor aparece no tools/list, com `engine`, `verify` e `plano` opcionais, e as tools de leitura anteriores continuam todas lá;
 //   • devolve uma linha por motor do manifest (nome, estado, detalhe, avisos, pin) como JSON no texto, a mesma forma do `doctor --json`;
 //   • lê sem rede e sem gravar: nada em ENGINE_KIT_HOME e nenhum token ou chave privada na resposta;
 //   • argumento fora do esquema é recusado.
@@ -24,8 +24,8 @@ const chama = (name, args) => handleMessage({ jsonrpc: "2.0", id: 1, method: "to
 
 const tools = (await handleMessage({ jsonrpc: "2.0", id: 2, method: "tools/list" })).result.tools;
 const doctor = tools.find((t) => t.name === "engine_doctor");
-check("engine_doctor está no tools/list, com `engine` e `verify` opcionais, ao lado das tools de leitura de antes",
-  doctor?.inputSchema?.type === "object" && Object.keys(doctor.inputSchema.properties).join() === "engine,verify" && doctor.inputSchema.required.length === 0 && ["engine_list", "engine_history", "engine_check", "engine_path", "engine_url", "engine_trust", "engine_report"].every((n) => tools.some((t) => t.name === n)),
+check("engine_doctor está no tools/list, com `engine`, `verify` e `plano` opcionais, ao lado das tools de leitura de antes",
+  doctor?.inputSchema?.type === "object" && Object.keys(doctor.inputSchema.properties).join() === "engine,verify,plano" && doctor.inputSchema.required.length === 0 && ["engine_list", "engine_history", "engine_check", "engine_path", "engine_url", "engine_trust", "engine_report"].every((n) => tools.some((t) => t.name === n)),
   tools.map((t) => t.name).join());
 
 const r = await chama("engine_doctor", {});

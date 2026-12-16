@@ -196,8 +196,8 @@ console.log("\n== pelo CLI ==");
   const recusaJson = await cli("pin", "motor-que-nao-existe", "--version", "1.0.0", "--dry-run", "--json");
   const rj = (() => { try { return JSON.parse(recusaJson.stdout); } catch { return null; } })();
   check("a recusa em --json é a linha de erro de sempre", recusaJson.status === 1 && rj?.ok === false && rj.state === "ERRO" && /não está no manifest/.test(rj.detail), recusaJson.stdout + recusaJson.stderr);
-  const stop = await cli("stop", "vxk", "--dry-run");
-  check("--dry-run continua recusado nos outros verbos", stop.status === 1 && /--dry-run não vale/.test(stop.stderr), stop.stderr);
+  const semPlano = await cli("list", "--dry-run");
+  check("--dry-run continua recusado nos outros verbos", semPlano.status === 1 && /--dry-run não vale/.test(semPlano.stderr), semPlano.stderr);
   const uso = (await cli("--help")).stdout;
   check("o uso documenta a flag no pin e no rollback", /pin <motor> --version <x\.y\.z> --dry-run/.test(uso) && /rollback <motor> --dry-run/.test(uso), uso.slice(0, 200));
 }

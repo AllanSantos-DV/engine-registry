@@ -6,7 +6,7 @@ import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative } from "node:path";
 import { readRuntime } from "./lifecycle.mjs";
 import { resolve, platformReason } from "./resolve.mjs";
-import { satisfiesPin, installedVersion, hashTree, FILES_MANIFEST, LOCK_STALE_MS } from "./provision.mjs";
+import { satisfiesPin, installedVersion, hashTree, FILES_MANIFEST, LOCK_STALE_MS, autoUpdateEnabled } from "./provision.mjs";
 import { pinOf, readTrust, firstContactKeys, failedVersions } from "./trust.mjs";
 
 export const alive = (pid) => {
@@ -243,5 +243,37 @@ export async function engineView({ name, state, detail, warns, pin, engine, hook
     ...(engine && engine.status !== "self-managed" ? { life: await lifeOf(engine), pointer: pointerOf(engine), stoppable: Boolean(engine.runtime?.shutdownPath) } : {}),
     ...(hooks ? { hooks } : {}),
     ...(integrity ? { integrity: { state: integrity.state, detail: integrity.detail } } : {}),
+  };
+}
+
+/** Recusa de `--dry-run` fora do `doctor --fix`, a mesma no cli e no doctor. */
+export const DRY_RUN_SEM_FIX = "--dry-run só vale com --fix: engine-kit doctor --fix --dry-run mostra o que o --fix faria, sem alterar nada";
+
+/**
+ * O que o `doctor --fix` faz com uma linha de `diagnoseEngines` que pede ação (`needsWork`): a decisão que o doctor aplica e o `--dry-run` mostra.
+ * `pular` = desatualizado com a atualização automática desligada, ou versão oferecida em quarentena; `falha` marca o pulo que o `--fix` conta como falha
+ * (ADULTERADO em quarentena) e `por` diz qual dos dois pulos foi.
+ * @param {object} row linha de `diagnoseEngines`.
+ * @param {boolean} autoUpdate `autoUpdateEnabled()` (false = `ENGINE_KIT_NO_AUTO_UPDATE`).
+ * @returns {{acao:"instalar"|"atualizar"|"reparar"|"pular", motivo:string, falha?:true, por?:"auto-update"|"quarentena"}}
+ */
+export function decisaoDoFix(row, autoUpdate) {
+  const q = row.quarantined?.version;
+  if (row.state === "DESATUALIZADO" && !autoUpdate) { return { acao: "pular", por: "auto-update", motivo: `ENGINE_KIT_NO_AUTO_UPDATE desliga a troca de versão; engine-kit ensure ${row.name} --version ${row.engine.version} atualiza de propósito` }; }
+  if (q) { return row.state === "ADULTERADO" ? { acao: "pular", por: "quarentena", falha: true, motivo: `ADULTERADO e v${q} em quarentena: nada foi reparado (--version ${q} reinstala)` } : { acao: "pular", por: "quarentena", motivo: `v${q} em quarentena (--version ${q} força)` }; }
+  return { acao: ["ADULTERADO", "ILEGÍVEL"].includes(row.state) ? "reparar" : row.installed ? "atualizar" : "instalar", motivo: row.detail };
+}
+
+/**
+ * O plano do `doctor --fix`, sem executar nada: as sobras que ele apagaria (as `left` de cada motor mais o cache de conferência vencido) e a ação por motor
+ * que pede ação (a de `decisaoDoFix`; motor sem ação e em ERRO ficam de fora). Só lê: não instala, não baixa, não apaga nem derruba daemon.
+ * @param {object[]} rows linhas de `diagnoseEngines`.
+ * @param {{autoUpdate?:boolean}=} opts `autoUpdate` default `autoUpdateEnabled()`.
+ * @returns {{sobras:string[], motores:{name:string, acao:string, motivo:string, falha?:true}[]}}
+ */
+export function planoDoFix(rows, { autoUpdate = autoUpdateEnabled() } = {}) {
+  return {
+    sobras: [...rows.flatMap((r) => r.left ?? []), ...staleVerify()],
+    motores: rows.filter((r) => r.needsWork).map((r) => { const { por, ...d } = decisaoDoFix(r, autoUpdate); return { name: r.name, ...d }; }),
   };
 }

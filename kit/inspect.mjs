@@ -111,21 +111,31 @@ export function trustCommand(name, { bundled } = {}) {
  * `engine-kit trust --restaurar`: devolve o `trust.json` a partir da cópia `.bak` quando o arquivo principal está ilegível. A cópia é validada antes
  * (JSON de objeto) e a troca é atômica (tmp + rename). Recusa se o principal está legível ou ausente (nada a restaurar) e se a cópia também falha.
  * A cópia guarda a última escrita que o kit tentou, mesmo a que chegou ao chamador como falha: confira os motores devolvidos em `restored`.
+ * Com `dryRun` valida do mesmo jeito e só devolve o plano, sem gravar nada: `{ ok:true, dryRun:true, plan:"restaurar", file, backup, restored }`; as recusas são as mesmas.
  * @returns {{ok:true, file:string, restored:string[]} | {ok:false, reason:string}}
  */
-export function trustRestoreCommand() {
-  const file = trustPath(), bak = `${file}.bak`;
-  try { readTrust(); return { ok: false, reason: `${file} está legível ou ausente: nada a restaurar` }; } catch { /* ilegível: segue para a cópia */ }
-  let text, restored;
-  try {
-    text = readFileSync(bak, "utf8");
-    const o = JSON.parse(text);
-    if (!o || typeof o !== "object" || Array.isArray(o)) { throw Error("não é um objeto"); }
-    restored = Object.keys(o);
-  } catch (e) { return { ok: false, reason: `a cópia ${bak} está ausente ou ilegível (${e.message}): nada foi gravado` }; }
+export function trustRestoreCommand({ dryRun = false } = {}) {
+  const c = copiaRestauravel();
+  if (!c.ok) { return c; }
+  const { file, bak, text, restored } = c;
+  if (dryRun) { return { ok: true, dryRun: true, plan: "restaurar", file, backup: bak, restored }; }
   try { writeFileSync(`${file}.tmp`, text); renameSync(`${file}.tmp`, file); }
   catch (e) { return { ok: false, reason: `não consegui gravar ${file}: ${e.message}` }; }
   return { ok: true, file, restored };
+}
+
+/**
+ * A validação do `trust --restaurar`, só leitura: o principal precisa estar ilegível e a cópia `.bak`, legível e um objeto JSON.
+ * @returns {{ok:true, file:string, bak:string, text:string, restored:string[]} | {ok:false, reason:string}} `restored` = os motores da cópia.
+ */
+function copiaRestauravel() {
+  const file = trustPath(), bak = `${file}.bak`;
+  try { readTrust(); return { ok: false, reason: `${file} está legível ou ausente: nada a restaurar` }; } catch { /* ilegível: segue para a cópia */ }
+  try {
+    const text = readFileSync(bak, "utf8"), o = JSON.parse(text);
+    if (!o || typeof o !== "object" || Array.isArray(o)) { throw Error("não é um objeto"); }
+    return { ok: true, file, bak, text, restored: Object.keys(o) };
+  } catch (e) { return { ok: false, reason: `a cópia ${bak} está ausente ou ilegível (${e.message}): nada foi gravado` }; }
 }
 
 /**
@@ -186,10 +196,12 @@ export async function infoCommand(name, { bundled } = {}) {
 
 /**
  * `engine-kit url <motor>`: o endereço do daemon vivo, lido do anúncio dele (`discover`). Só url, versão e pid: o `shutdownToken` do anúncio não sai daqui.
+ * @param {string} name motor.
+ * @param {{manifest?:object}=} opts `manifest` = manifest dos motores no lugar do embarcado (o descritor já resolvido, ou testes).
  * @returns {Promise<{ok:true, name:string, url:string, version:string|null, pid:number|null} | {ok:false, reason:string}>}
  */
-export async function urlCommand(name) {
-  const d = await discover(name);
+export async function urlCommand(name, { manifest } = {}) {
+  const d = await discover(name, manifest ? { manifest } : undefined);
   return d.ok ? { ok: true, name, url: d.url, version: d.version ?? null, pid: d.pid ?? null } : { ok: false, reason: d.reason };
 }
 
