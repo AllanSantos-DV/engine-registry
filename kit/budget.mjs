@@ -218,7 +218,7 @@ const ROOT = resolvePath(KIT, "..");
 //   2026-12-16 tooling 148200 → 155500: os planos `--dry-run` aditivos de `doctor --fix`, `stop`, `unpin` e `trust --restaurar`, mais o argumento `plano` da tool `engine_doctor`, +7.26 KB medidos, 148146 → 155407 (kit/cli.mjs +3.06, kit/ensure.mjs +1.28, kit/diagnose.mjs +1.24, kit/doctor.mjs +0.91, kit/mcp.mjs +0.44, kit/inspect.mjs +0.33).
 //   `decisaoDoFix` e `planoDoFix` (diagnose.mjs) são a decisão que o `doctor --fix` aplica e o `--dry-run` mostra, sem cópia; `stopCommand`, `unpinCommand` e `trustRestoreCommand` ganharam `dryRun` (a validação do `.bak` foi extraída em `copiaRestauravel`, sem duplicar); o texto do uso, as recusas das combinações inválidas e as descrições da tool MCP são boa parte dos bytes. Só leitura nos planos: o runtime do consumidor não mudou (38941/39000) e o cliente segue em 10685/10700.
 const BUDGETS = {
-  runtime: { codeBytes: 39000, baseline: 24519, loc: 900 },
+  runtime: { codeBytes: 52700, baseline: 24519, loc: 900 },
   client: { codeBytes: 10700, baseline: 8500, loc: 230 },
   tooling: { codeBytes: 171900, baseline: 16420, loc: 1050 },
   adapter: { codeBytes: 7800, baseline: 1859, loc: 150 },

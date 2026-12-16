@@ -139,6 +139,9 @@ export function firstContactKeys(name, registryUrl) {
   if (key) return { [name]: key };
 }
 
+/** Política de atestado (`install.attestation`) do motor no manifest embarcado; a que o registry serve nunca vale. Lança se esse manifest for ilegível. */
+export const firstContactPolicy = (name) => embeddedManifest().engines.find((e) => e.name === name)?.install?.attestation;
+
 /** Compara versões `x.y.z` numericamente: negativo, zero ou positivo. */
 export const cmpVer = (a, b) => String(a).localeCompare(String(b), "en", { numeric: true });
 

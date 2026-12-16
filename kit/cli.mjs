@@ -169,7 +169,7 @@ const jsonOf = (verb, name, r) => {
   if (verb === "update") { return { ...base, state: r.state, detail: r.detail, ...(r.current ? { current: r.current } : {}), ...(r.available ? { available: r.available } : {}) }; }
   if (verb === "pin") { return { ...base, state: "FIXADO", detail: `v${r.pinned} fixado`, version: r.version }; }
   const state = r.reused ? "OK" : r.previous ? "ATUALIZADO" : "INSTALADO";
-  return { ...base, state, detail: r.previous ? `v${r.previous} → v${r.version}` : `v${r.version}${r.reused ? " reusado" : ""}`, version: r.version, signed: r.signed ?? null, entryPath: r.entryPath, kind: r.kind, ...(r.previous ? { previous: r.previous } : {}), ...(r.pointer ? { pointer: r.pointer } : {}), ...(r.restarted ? { restarted: r.restarted } : {}), ...(r.quarantined ? { quarantined: r.quarantined } : {}) };
+  return { ...base, state, detail: r.previous ? `v${r.previous} → v${r.version}` : `v${r.version}${r.reused ? " reusado" : ""}`, version: r.version, signed: r.signed ?? null, ...(r.attested ? { attested: true, integradoEm: r.integradoEm } : {}), entryPath: r.entryPath, kind: r.kind, ...(r.previous ? { previous: r.previous } : {}), ...(r.pointer ? { pointer: r.pointer } : {}), ...(r.restarted ? { restarted: r.restarted } : {}), ...(r.quarantined ? { quarantined: r.quarantined } : {}) };
 };
 const done = (verb, r, text) => {
   if (asJson) { console.log(JSON.stringify(jsonOf(verb, name, r), null, 2)); if (!r.ok) { process.exitCode = 1; } return; }
@@ -402,7 +402,7 @@ if (cmd === "--help" || cmd === "-h") {
       if (!alvos.length) { log(doc ? "nenhum motor no documento" : "nenhum motor instalado por este kit para baixar"); }
       const rs = [];
       for (const [m, v] of alvos) { rs.push([m, await fetchCommand(m, v ? { ...pedido, version: v } : pedido)]); }
-      const linhas = (m, r) => { for (const f of r.files) { console.log(`OK ${m} v${r.version} (${f.sidecar ? `${f.sidecar} conferido contra o artefato` : f.signed ? "assinatura Ed25519 conferida" : "SEM assinatura no registry"}), não instalado: ${f.path}`); } avisoCache(r, m); };
+      const linhas = (m, r) => { for (const f of r.files) { console.log(`OK ${m} v${r.version} (${f.sidecar ? `${f.sidecar} conferido contra o artefato` : f.attested ? "atestado Sigstore conferido" : f.signed ? "assinatura Ed25519 conferida" : "SEM assinatura no registry"}), não instalado: ${f.path}`); } avisoCache(r, m); };
       if (!lista && !doc && motores.length < 2) { done("fetch", rs[0][1], () => linhas(name, rs[0][1])); }
       else {
         if (asJson) { console.log(JSON.stringify({ ok: rs.every(([, r]) => r.ok), engines: rs.map(([m, r]) => jsonOf("fetch", m, r)) }, null, 2)); }
@@ -428,7 +428,7 @@ if (cmd === "--help" || cmd === "-h") {
     if (asJson) { done("ensure", r); }
     else if (r.ok && r.dryRun) { console.log(`PLANO ${name}: ${planoEm(r)}`); avisoCache(r); avisosDoPlano(r); }
     else if (r.ok) {
-      const how = r.reused ? "já instalado, reusado" : r.signed ? "assinatura Ed25519 conferida" : "SEM assinatura no registry";
+      const how = r.reused ? "já instalado, reusado" : r.attested ? "atestado Sigstore conferido" : r.signed ? "assinatura Ed25519 conferida" : "SEM assinatura no registry";
       if (r.previous) { console.log(`motor atualizado: ${name} v${r.previous} → v${r.version}`); }
       console.log(`OK ${name} v${r.version} (${how}) em ${r.entryPath}`);
       avisoCache(r);

@@ -14,7 +14,9 @@ import { createHash } from "node:crypto";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { verifyDigest, DEFAULT_ALGORITHM } from "./signature.mjs";
-import { checkTrust, trustPath, cmpVer, rollbackReason, noteVersion, firstContactKeys, recordSwap, dropStaleLock, dropFile } from "./trust.mjs";
+import { checkTrust, trustPath, cmpVer, rollbackReason, noteVersion, firstContactKeys, firstContactPolicy, recordSwap, dropStaleLock, dropFile } from "./trust.mjs";
+import { verificarAtestado } from "./sigstore.mjs";
+import { RAIZ } from "./sigstore-raiz.mjs";
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -189,13 +191,22 @@ export function installedVersion(binDir) {
  *   • `signatureRequired:true` sem `publicKey` → manifesto INCONSISTENTE, aborta (não "passa");
  *   • nenhum dos dois → motor ainda não migrado: instala, mas o log SINALIZA (nunca calado).
  *
- * @param {Buffer} digest sha256 do artefato (o que a assinatura cobre), calculado durante o download.
- * @returns {Promise<{ok:true, signed:boolean} | {ok:false, reason:string}>} nunca lança.
+ * Motor com `install.attestation` no manifest EMBARCADO (registry público) exige o atestado Sigstore no lugar do `.sig`, sem cair para a chave
+ * quando ele falha; o registry que omite a política recusa, e a política que ele serve é ignorada.
+ *
+ * @param {Buffer} digest sha256 do artefato (o que a assinatura e o atestado cobrem), calculado durante o download.
+ * @returns {Promise<{ok:true, signed:boolean, attested?:true, integradoEm?:string} | {ok:false, reason:string}>} nunca lança.
  */
-async function verifyAuthenticity(engine, digest, { log, fetcher, trustedKeys }) {
+async function verifyAuthenticity(engine, digest, { log, fetcher, trustedKeys, sigstoreRaiz = RAIZ }) {
   const publicKey = engine.install?.publicKey;
   const required = engine.install?.signatureRequired === true;
   const algorithm = engine.install?.signatureAlgorithm ?? DEFAULT_ALGORITHM;
+
+  let politica;
+  if (engine.publicRegistry) {
+    try { politica = firstContactPolicy(engine.name); } catch (e) { return refuse(engine, `manifest embarcado ilegível (${e.message})`); }
+    if (politica && !engine.install?.attestation) { return refuse(engine, "registry sem atestado, mas o manifest embarcado deste engine-kit o exige → ABORT (possível comprometimento do registry)"); }
+  }
 
   if (publicKey && engine.publicRegistry && !trustedKeys?.[engine.name]) {
     try { trustedKeys = firstContactKeys(engine.name); } catch (e) { return refuse(engine, `manifest embarcado ilegível (${e.message})`); }
@@ -207,6 +218,7 @@ async function verifyAuthenticity(engine, digest, { log, fetcher, trustedKeys })
     // ser o atalho para instalar sem assinatura.
     if (trustedKeys?.[engine.name]) { return refuse(engine, `o consumidor fixou uma chave mas o registry não declara publicKey → ABORT (registry pode estar comprometido)`); }
     if (required) { return refuse(engine, `registry pede assinatura (signatureRequired) mas não declara publicKey → ABORT (manifesto inconsistente)`); }
+    if (politica) { return verifyAttestation(engine, digest, politica, { log, fetcher, sigstoreRaiz }); }
     say(log, engine, `SEM assinatura no registry — integridade (sha256) verificada, AUTENTICIDADE não`);
     return { ok: true, signed: false };
   }
@@ -222,6 +234,8 @@ async function verifyAuthenticity(engine, digest, { log, fetcher, trustedKeys })
     say(log, engine, `${how} em ${trustPath()} — trocas futuras serão ABORT`);
   }
 
+  if (politica) { return verifyAttestation(engine, digest, politica, { log, fetcher, sigstoreRaiz }); }
+
   let sig;
   try { sig = await fetcher(engine.signatureUrl, 15000); }
   catch (e) { return refuse(engine, `sidecar .sig inacessível (${e.status || e.message}) mas o registry declara publicKey → ABORT (fail-closed)`); }
@@ -231,6 +245,33 @@ async function verifyAuthenticity(engine, digest, { log, fetcher, trustedKeys })
 
   say(log, engine, `assinatura Ed25519 CONFERE (${algorithm})`);
   return { ok: true, signed: true };
+}
+
+/** `attested` e `integradoEm` de um resultado que passou pelo atestado; vazio nos demais. */
+export const atestadoDe = (r) => (r.attested ? { attested: true, integradoEm: r.integradoEm } : {});
+
+/**
+ * Confere o atestado Sigstore do artefato contra a `politica` do manifest embarcado: busca os bundles na API pública de atestados do GitHub
+ * (pelo sha256 do artefato) e aceita o primeiro que `verificarAtestado` confirma. Fail-closed: API inacessível, sem atestado ou nenhum conferindo é recusa.
+ * @returns {Promise<{ok:true, signed:true, attested:true, integradoEm:string} | {ok:false, reason:string}>} nunca lança.
+ */
+async function verifyAttestation(engine, digest, politica, { log, fetcher, sigstoreRaiz }) {
+  const hex = digest.toString("hex");
+  let lista;
+  try { lista = JSON.parse(await fetcher(`https://api.github.com/repos/${politica.repositorio}/attestations/sha256:${hex}`, 15000)).attestations; }
+  catch (e) { return refuse(engine, `o motor exige atestado Sigstore e a API de atestados de ${politica.repositorio} falhou (${e.status || e.message}) → ABORT (fail-closed)`); }
+  if (!Array.isArray(lista) || !lista.length) { return refuse(engine, `o motor exige atestado Sigstore e a API de atestados de ${politica.repositorio} não listou nenhum atestado para sha256:${hex} → ABORT`); }
+
+  let v;
+  for (const a of lista) {
+    v = verificarAtestado({ bundle: a?.bundle, digestHex: hex, politica: { emissor: "https://token.actions.githubusercontent.com", ...politica }, raiz: sigstoreRaiz });
+    if (v.ok) { break; }
+  }
+  if (!v.ok) { return refuse(engine, `nenhum dos ${lista.length} atestado(s) confere com a política de ${politica.repositorio} → ABORT: ${v.reason}`); }
+
+  const integradoEm = v.integradoEm.toISOString();
+  say(log, engine, `atestado Sigstore CONFERE (${v.identidade.repositorio}, ${v.identidade.workflow}, ${v.identidade.ref}, Rekor ${integradoEm})`);
+  return { ok: true, signed: true, attested: true, integradoEm };
 }
 
 /**
@@ -252,9 +293,11 @@ async function verifyAuthenticity(engine, digest, { log, fetcher, trustedKeys })
  * `fetcher(url, timeoutMs, { stream, signal })` devolve Buffer/string (sidecars; por compatibilidade, o artefato também)
  * ou, com `stream:true`, um iterável assíncrono de pedaços.
  *
- * @returns {Promise<{ok:true, path:string, version:string, signed:boolean} | {ok:false, reason:string}>} nunca lança.
+ * `sigstoreRaiz` (default a raiz embutida) é a raiz de confiança do Sigstore; testes injetam uma PKI sintética.
+ *
+ * @returns {Promise<{ok:true, path:string, version:string, signed:boolean, attested?:true, integradoEm?:string} | {ok:false, reason:string}>} nunca lança.
  */
-export async function fetchArtifact(engine, { log = () => {}, destDir: dir = process.cwd(), idleTimeoutMs, downloadTimeoutMs, fetcher = fetchBuf, trustedKeys, intoHome = false } = {}) {
+export async function fetchArtifact(engine, { log = () => {}, destDir: dir = process.cwd(), idleTimeoutMs, downloadTimeoutMs, fetcher = fetchBuf, trustedKeys, intoHome = false, sigstoreRaiz } = {}) {
   const { assetName: a, version: v } = engine;
   const bad = !/^[A-Za-z0-9][\w.+-]*$/.test(a) || /^(con|prn|aux|nul|(com|lpt)[1-9])(\.|$)/i.test(a) ? `asset "${a}" não é um nome de arquivo` : !SEMVER.test(v) && `versão "${v}" não é semver (x.y.z)`;
   if (bad) { return refuse(engine, bad); }
@@ -269,14 +312,14 @@ export async function fetchArtifact(engine, { log = () => {}, destDir: dir = pro
   const part = join(dir, `${a}.part`);
 
   const dl = await downloadChecked(engine, part, { log, fetcher, idleMs: idleTimeoutMs ?? downloadTimeoutMs ?? 60000 });
-  const auth = dl.digest ? await verifyAuthenticity(engine, dl.digest, { log, fetcher, trustedKeys }) : dl;
+  const auth = dl.digest ? await verifyAuthenticity(engine, dl.digest, { log, fetcher, trustedKeys, sigstoreRaiz }) : dl;
   if (!auth.ok) { dropFile(part); return auth; }
 
   const out = join(dir, a);
   try { renameSync(part, out); }
   catch (e) { dropFile(part); return refuse(engine, `não consegui gravar ${out}: ${e?.message || e}`); }
   log(`[engine-kit] ${engine.name} v${engine.version} verificado em ${out}`);
-  return { ok: true, path: out, version: engine.version, signed: auth.signed };
+  return { ok: true, path: out, version: engine.version, signed: auth.signed, ...atestadoDe(auth) };
 }
 
 /**
@@ -284,7 +327,7 @@ export async function fetchArtifact(engine, { log = () => {}, destDir: dir = pro
  * adivinha como derrubar um daemon: quem sabe é o descritor/consumidor).
  * @returns {Promise<{ok:true, entryPath:string, version:string, reused?:boolean, installed?:boolean} | {ok:false, reason:string}>}
  */
-export async function provision(engine, { log = () => {}, allowNetwork = true, onBeforeReplace, idleTimeoutMs, downloadTimeoutMs, fetcher = fetchBuf, trustedKeys, allowDowngrade, exact, keepPrevious, repair, lockStaleMs = LOCK_STALE_MS, lockWaitMs = lockStaleMs, tar } = {}) {
+export async function provision(engine, { log = () => {}, allowNetwork = true, onBeforeReplace, idleTimeoutMs, downloadTimeoutMs, fetcher = fetchBuf, trustedKeys, allowDowngrade, exact, keepPrevious, repair, lockStaleMs = LOCK_STALE_MS, lockWaitMs = lockStaleMs, tar, sigstoreRaiz } = {}) {
   const home = engine.homeDir;
   const binDir = binDirOf(engine);
   const entryPath = join(home, engine.install.entry);
@@ -337,7 +380,7 @@ export async function provision(engine, { log = () => {}, allowNetwork = true, o
   const beat = setInterval(() => { const s = Date.now() / 1000; try { utimesSync(lock, s, s); } catch { /* o lock some ao fim */ } }, lockStaleMs / 3).unref();
   try {
     // 1-3.5) Sidecar SHA256 obrigatório, integridade e AUTENTICIDADE antes de qualquer byte tocar o disco.
-    const auth = await fetchArtifact(engine, { log, destDir: home, intoHome: true, idleTimeoutMs, downloadTimeoutMs, fetcher, trustedKeys });
+    const auth = await fetchArtifact(engine, { log, destDir: home, intoHome: true, idleTimeoutMs, downloadTimeoutMs, fetcher, trustedKeys, sigstoreRaiz });
     if (!auth.ok) { return auth; }
     const tgz = auth.path;
 
@@ -385,7 +428,7 @@ export async function provision(engine, { log = () => {}, allowNetwork = true, o
     noteVersion(engine.name, engine.version);
     recordSwap(engine.name, from, engine.version, exact ? "version" : from ? "auto-update" : "ensure");
     log(`[engine-kit] ${engine.name} instalado em ${binDir} (v${engine.version})`);
-    return { ok: true, entryPath, version: engine.version, installed: true, signed: auth.signed, ...(keepPrevious && aside ? { previousDir: aside } : {}) };
+    return { ok: true, entryPath, version: engine.version, installed: true, signed: auth.signed, ...atestadoDe(auth), ...(keepPrevious && aside ? { previousDir: aside } : {}) };
   } catch (e) {
     return refuse(engine, `provision falhou: ${e?.message || e}`);
   } finally {

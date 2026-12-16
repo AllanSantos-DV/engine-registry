@@ -13,7 +13,7 @@ import { readFileSync, existsSync, createReadStream } from "node:fs";
 import { join } from "node:path";
 import { resolve, fill, target, expandHome, platformReason } from "./resolve.mjs";
 export { platformReason };
-import { provision, installedVersion, satisfiesPin } from "./provision.mjs";
+import { provision, installedVersion, satisfiesPin, atestadoDe } from "./provision.mjs";
 import { shutdown, stopEngine, readRuntime, readFreshRuntime } from "./lifecycle.mjs";
 import { pinOf, setPin, rollbackReason } from "./trust.mjs";
 export { firstContactKeys } from "./trust.mjs";
@@ -171,7 +171,7 @@ export function instaladosAtualizaveis(opts) {
  * @param {number=} opts.religarPrazoMs prazo para o daemon religado anunciar e responder o `/health` (default `PRAZO_RELIGAR_MS`, 60 s).
  * Daemon vivo que o ensure derruba para trocar a instalação é religado com o executável novo (`restarted: {ok:true, pid, version, bootLog}`); se não sobe, o retorno é
  * `{ ok:false, reason, restarted: {ok:false, reason, bootLog, pid?}, version }` (a instalação ficou feita, o daemon NÃO está no ar). Se a troca falha depois de o daemon cair, o retorno é `{ ok:false, reason, restarted }` e `restarted` é o religar da instalação ANTIGA (a razão diz se subiu). Daemon parado antes não é lançado. No `dryRun`, `religaria:true` avisa o que o ensure faria.
- * @returns {Promise<{ok:true, entryPath:string, version:string, kind:string, reused?:boolean, signed?:boolean,
+ * @returns {Promise<{ok:true, entryPath:string, version:string, kind:string, reused?:boolean, signed?:boolean, attested?:true, integradoEm?:string,
  *          previous?:string, available?:string, pinned?:string, quarantined?:{version:string}} | {ok:false, reason:string}>} `previous` = versão
  *          substituída; `pinned` = versão em que o motor está fixado; `quarantined` = versão oferecida que não subiu aqui e ficou de lado.
  */
@@ -243,7 +243,7 @@ export async function ensureCommand(name, { version, registryUrl, bundled, manif
   const base = { entryPath: p.entryPath, version: p.version, kind: engine.kind, ...(p.installed && previous && previous !== p.version ? { previous } : {}), ...(restarted ? { restarted } : {}) };
   if (restarted?.ok === false) { return { ok: false, reason: `${name}: v${p.version} instalada${aposReligar(restarted, true)}`, ...base }; }
   return {
-    ok: true, reused: p.reused === true, signed: p.signed, ...base,
+    ok: true, reused: p.reused === true, signed: p.signed, ...atestadoDe(p), ...base,
     ...(pin ? { pinned: pin } : {}),
     ...(engine.staleCache ? { staleCache: true } : {}),
     ...(engine.kind === "cli" ? { pointer: pointerOf(engine) } : {}),

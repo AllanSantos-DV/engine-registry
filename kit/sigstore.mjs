@@ -72,17 +72,19 @@ function identidadeDe(der, politica) {
   const san = ext.has("2.5.29.17") ? filhos(tlv(ext.get("2.5.29.17"), 0).v).filter((g) => g.tag === 0x86).map((g) => g.v.toString("utf8")) : [];
   const emissor = val(1) ?? val(8);
   const repoUrl = val(12);
-  const ref = val(14) ?? san[0]?.split("@")[1];
-  if (!politica?.emissor || !politica?.repositorio) { recusa("identidade: política sem emissor ou repositório"); }
+  const ref = val(14);
+  if (!politica?.emissor || !politica?.repositorio || !politica?.workflow || !Array.isArray(politica?.refs) || !politica.refs.length) {
+    recusa("identidade: política precisa de emissor, repositório, workflow e refs (lista)");
+  }
+  if (!ref) { recusa("identidade: o certificado não traz o ref da execução"); }
   if (emissor !== politica.emissor) { recusa(`identidade: emissor OIDC ${emissor} difere do exigido ${politica.emissor}`); }
   if (repoUrl !== `https://github.com/${politica.repositorio}`) { recusa(`identidade: repositório ${repoUrl} difere do exigido ${politica.repositorio}`); }
   const prefixo = `https://github.com/${politica.repositorio}/.github/workflows/`;
-  if (politica.workflow && !san.some((u) => u.startsWith(`${prefixo}${politica.workflow}@`))) {
-    recusa(`identidade: workflow ${san[0]} difere do exigido ${politica.workflow}`);
+  if (san.length !== 1 || san[0] !== `${prefixo}${politica.workflow}@${ref}`) {
+    recusa(`identidade: workflow ${san[0]} difere do exigido ${politica.workflow}@${ref}`);
   }
-  if (politica.refs && !politica.refs.includes(ref)) { recusa(`identidade: ref ${ref} fora da lista exigida (${politica.refs.join(", ")})`); }
-  const workflow = san.find((u) => u.startsWith(prefixo))?.slice(prefixo.length).split("@")[0];
-  return { emissor, repositorio: politica.repositorio, workflow, ref, sha: val(13), runner: val(11) };
+  if (!politica.refs.includes(ref)) { recusa(`identidade: ref ${ref} fora da lista exigida (${politica.refs.join(", ")})`); }
+  return { emissor, repositorio: politica.repositorio, workflow: politica.workflow, ref, sha: val(13), runner: val(11) };
 }
 
 /** A folha não é CA e tem os usos digitalSignature e codeSigning (o `ca` do Node ignora cA=true sem keyCertSign). */
@@ -130,7 +132,7 @@ function conferirCorpo(te, env, payload) {
 /** As etapas de `verificarAtestado`, na ordem; cada falha lança uma recusa com o motivo. */
 function conferir({ bundle, digestHex, politica, raiz, agora }) {
   const b = typeof bundle === "string" || Buffer.isBuffer(bundle) ? JSON.parse(bundle) : bundle;
-  const extrair = MEDIA[b?.mediaType];
+  const extrair = Object.hasOwn(MEDIA, b?.mediaType) ? MEDIA[b.mediaType] : undefined;
   if (!extrair) { recusa(`bundle: mediaType desconhecido (${b?.mediaType})`); }
   const vm = b.verificationMaterial ?? {};
   const raw = extrair(vm);
@@ -163,7 +165,7 @@ function conferir({ bundle, digestHex, politica, raiz, agora }) {
   if (!alg) { recusa("sujeito: digestHex precisa ter 64 (sha256) ou 128 (sha512) caracteres hexadecimais"); }
   const declaracao = JSON.parse(payload);
   if (!String(declaracao._type).startsWith("https://in-toto.io/Statement/")) { recusa(`sujeito: declaração ${declaracao._type} não é in-toto`); }
-  if (!declaracao.subject?.some((s) => String(s?.digest?.[alg]).toLowerCase() === digestHex.toLowerCase())) {
+  if (!declaracao.subject?.some((s) => (typeof s?.digest?.[alg] === "string" ? s.digest[alg] : "").toLowerCase() === digestHex.toLowerCase())) {
     recusa(`sujeito: nenhum subject da declaração tem ${alg} ${digestHex}`);
   }
 
@@ -179,13 +181,15 @@ function conferir({ bundle, digestHex, politica, raiz, agora }) {
  * @param {object} p
  * @param {object|string|Buffer} p.bundle bundle Sigstore v0.2 ou v0.3 (objeto ou JSON).
  * @param {string} p.digestHex sha256 (64) ou sha512 (128) do artefato, em hexadecimal.
- * @param {{ emissor: string, repositorio: string, workflow?: string, refs?: string[] }} p.politica identidade exigida.
+ * @param {{ emissor: string, repositorio: string, workflow: string, refs: string[] }} p.politica identidade exigida (todos os campos obrigatórios).
  * @param {object} p.raiz raiz de confiança (formato de `kit/sigstore-raiz.mjs`).
  * @param {Date} [p.agora] relógio injetável.
  * @returns {{ ok: true, identidade: object, integradoEm: Date, logIndex: number } | { ok: false, reason: string }}
  */
-export function verificarAtestado({ bundle, digestHex, politica, raiz, agora = new Date() } = {}) {
+export function verificarAtestado(entrada) {
   try {
+    const { bundle, digestHex, politica, raiz, agora = new Date() } = entrada ?? {};
+    if (!raiz?.fulcio || !raiz?.rekor) { recusa("configuração: raiz de confiança ausente ou incompleta"); }
     return conferir({ bundle, digestHex, politica, raiz, agora });
   } catch (e) {
     return { ok: false, reason: e.recusa ? e.message : `atestado ilegível ou entrada inválida (${e.message})` };

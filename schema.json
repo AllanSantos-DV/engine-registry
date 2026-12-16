@@ -122,6 +122,18 @@
               "default": false,
               "description": "true = recusar instalar sem assinatura válida. Exige 'publicKey' presente; ausente com este flag ligado = manifesto inconsistente e o provision aborta."
             },
+            "attestation": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["repositorio", "workflow", "refs"],
+              "description": "Política de atestado Sigstore do motor. Só vale a do manifest EMBARCADO no kit: com ela o provision exige o atestado do digest do artefato (no lugar do .sig) e recusa se o registry a omitir; a que o registry serve é ignorada.",
+              "properties": {
+                "repositorio": { "type": "string", "pattern": "^[\\w.-]+/[\\w.-]+$", "description": "dono/repo do workflow que atesta; a API de atestados do GitHub é consultada nele." },
+                "workflow": { "type": "string", "pattern": "^[\\w.-]+\\.ya?ml$", "description": "Arquivo do workflow em .github/workflows." },
+                "refs": { "type": "array", "minItems": 1, "items": { "type": "string", "pattern": "^refs/" }, "description": "Refs aceitas (ex.: refs/heads/main)." },
+                "emissor": { "type": "string", "pattern": "^https://", "default": "https://token.actions.githubusercontent.com", "description": "Emissor OIDC do certificado." }
+              }
+            },
             "sdkFlats": {
               "type": "object",
               "description": "Canônico público do SDK do motor (gate anti-drift dos consumidores). Só descritivo: o kit não consome — quem baixa é o publish do consumidor.",
