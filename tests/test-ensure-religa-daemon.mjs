@@ -603,7 +603,7 @@ console.log("\n== o pid anterior que morre a 100 ms do fim: o filho ainda sobe e
 {
   const prazo = 3000;
   const c = await preparar("piso-filho", { v2: `await new Promise((r) => setTimeout(r, 1200));\n${SOBE}` });
-  const rel = await derrubadoEInstalado(c, prazo);
+  const rel = await derrubadoEInstalado(c, prazo, 6000);
   const pidSurdo = await subirComo(c, [surdoDe("piso-filho"), c.home]);
   setTimeout(() => matar(pidSurdo), prazo - 100);
   const r = await rel.religar("1.1.0");
