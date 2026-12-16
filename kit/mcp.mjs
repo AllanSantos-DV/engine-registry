@@ -1,10 +1,11 @@
 // engine-kit/mcp.mjs — `engine-kit mcp`: servidor MCP (stdio, JSON-RPC por linha) com os verbos de LEITURA do kit.
 // Ferramental: nunca importado por consumidor. Nenhuma tool instala, atualiza, fixa, desliga ou reverte: ensure, pin, stop, update, rollback e trust --restaurar ficam de fora.
 // Leem do disco sem gravar. Falam com o registry engine_plan e engine_check com `rede`: a consulta atualiza o cache do descritor em ~/.engine-kit, a única escrita, e nenhum artefato é baixado.
-// A exceção é engine_verify_release: baixa o artefato publicado de UM motor para a pasta de conferência (`verify/` do ENGINE_KIT_HOME), nunca para a instalação, e a descarta ao próximo doctor --fix.
+// A exceção é engine_verify_release: baixa o artefato publicado de UM motor para a pasta de conferência (`verify/` do ENGINE_KIT_HOME), nunca para a instalação, onde fica até o doctor --fix limpar a pasta pela idade.
 import { createInterface } from "node:readline";
 import { execFile } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { statSync } from "node:fs";
 import { listCommand, ensureCommand, planoEm, instaladosAtualizaveis } from "./ensure.mjs";
 import { exportCommand, importCommand } from "./export-import.mjs";
 import { historyCommand, checkCommand, trustCommand, pathCommand, urlCommand, reportCommand, infoCommand } from "./inspect.mjs";
@@ -33,7 +34,7 @@ export const TOOLS = [
     return a.instalados === true ? planoDosInstalados(o) : planoDe(a.engine, o);
   } },
   { name: "engine_import_plan", description: "O que o `import --dry-run` faria com um documento do `export` (arquivo por caminho): instalar, trocar ou fixar cada motor, em ordem. Não instala, não fixa e não baixa artefato; usa a rede só para consultar o registry e atualizar o cache do descritor em ~/.engine-kit. Documento inválido é recusado inteiro.", inputSchema: esquema({ arquivo: str("caminho do documento gerado por engine-kit export (ou pela tool engine_export)") }, ["arquivo"]), run: (a, o) => planoDoDocumento(a.arquivo, o) },
-  { name: "engine_verify_release", description: "Confere a release publicada de um motor como um consumidor faria, igual ao `verify-release`: baixa o artefato do registry (usa a rede) e confere sha256, versão no pacote e assinatura Ed25519, inclusive que um artefato adulterado é recusado. O download vai para a pasta de conferência, nunca para a instalação; pode demorar.", inputSchema: esquema({ engine: str("motor") }, ["engine"]), run: (a, o) => conferirRelease(a.engine, o) },
+  { name: "engine_verify_release", description: "Confere a release publicada de um motor como um consumidor faria, igual ao `verify-release`, na versão que o manifest deste kit anuncia (a resposta diz qual): baixa o artefato (usa a rede) e confere sha256, versão no pacote e assinatura Ed25519, inclusive que um artefato adulterado é recusado; motor sem publicKey no manifest é recusado, nunca aprovado. Uma conferência por vez. O download vai para a pasta de conferência, nunca para a instalação; pode demorar.", inputSchema: esquema({ engine: str("motor") }, ["engine"]), run: (a, o) => conferirRelease(a.engine, o) },
   { name: "engine_export", description: "O documento do `engine-kit export` (formato, kit e, por motor instalado, nome, versão e pin), o mesmo que o `import -` aceita; só devolve, nunca grava arquivo (sem rede).", inputSchema: esquema(), run: (_a, o) => { const r = exportCommand(undefined, { bundled: o.bundled }); return r.ok ? r.doc : r; } },
   { name: "engine_report", description: "Texto de suporte: kit, Node, plataforma, estado de cada motor (sem rede, sem token nem chave).", inputSchema: esquema(), run: () => reportCommand({ local: true }) },
 ];
@@ -51,8 +52,14 @@ const planoDosInstalados = async (o) => {
   return { ok: engines.every((e) => e.ok), engines };
 };
 
+const TAMANHO_MAX_DOCUMENTO = 1048576;
+
 const planoDoDocumento = async (arquivo, o) => {
   if (arquivo === "-") { return { ok: false, reason: "arquivo precisa ser um caminho: a entrada padrão do CLI não existe no servidor MCP" }; }
+  let st;
+  try { st = statSync(arquivo); } catch (e) { return { ok: false, reason: `não consegui ler ${arquivo}: ${e.message}` }; }
+  if (!st.isFile()) { return { ok: false, reason: `${arquivo} não é um arquivo comum` }; }
+  if (st.size > TAMANHO_MAX_DOCUMENTO) { return { ok: false, reason: `${arquivo} passa de ${TAMANHO_MAX_DOCUMENTO} bytes: um documento do export é bem menor` }; }
   const r = await importCommand(arquivo, { bundled: o.bundled, manifest: o.manifest, registryUrl: o.registryUrl, autoUpdate: autoUpdateEnabled(), dryRun: true });
   return r.engines ? { ...r, engines: r.engines.map(([name, e]) => ({ name, ...e, ...(e.ok ? { detail: planoEm(e) } : {}) })) } : r;
 };
@@ -66,11 +73,17 @@ const verificarReleaseDoScript = (engine) => new Promise((resolve) => {
   });
 });
 
+let filaDeConferencias = Promise.resolve();
+const emFila = (tarefa) => { const vez = filaDeConferencias.then(tarefa, tarefa); filaDeConferencias = vez.catch(() => {}); return vez; };
+
 const conferirRelease = async (engine, o) => {
   if (engine.startsWith("-")) { return { ok: false, reason: `engine inválido: ${engine}` }; }
-  const { ok, saida } = await (o.verificarRelease ?? verificarReleaseDoScript)(engine);
+  const { ok, saida } = await emFila(() => (o.verificarRelease ?? verificarReleaseDoScript)(engine));
   const ultima = saida.trim().split(/\r?\n/).filter(Boolean).at(-1) ?? "sem saída";
-  return ok ? { ok: true, engine, detail: ultima } : { ok: false, reason: ultima };
+  if (!ok) { return { ok: false, reason: ultima }; }
+  if (!/^assinatura\s*:.*\bOK\b/m.test(saida)) { return { ok: false, reason: `a assinatura não foi conferida (motor sem publicKey no manifest do kit): ${ultima}` }; }
+  const versao = /^motor\s*:\s*\S+ v(\S+)/m.exec(saida)?.[1];
+  return { ok: true, engine, versao, detail: ultima };
 };
 
 const reply = (id, result) => ({ jsonrpc: "2.0", id, result });
