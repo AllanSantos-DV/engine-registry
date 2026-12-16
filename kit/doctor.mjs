@@ -15,6 +15,7 @@
 //
 // Exit code: 0 = tudo conciliado. 1 = há divergência (e `--fix` não foi passado) ou algo falhou. No `--fix --dry-run`: 0 = o --fix não faria nada, 1 = faria (ou há motor em ERRO).
 // `--dry-run` sem `--fix` é recusado; `--json --fix` só vale com `--dry-run`.
+// `--exit-por-erro`: o exit 1 do diagnóstico e do `--fix --dry-run` só vale para ERRO, ILEGÍVEL e ADULTERADO; motor AUSENTE, desatualizado e sobras saem com 0. No `--fix` de verdade a falha de uma ação segue com 1.
 import { rmSync } from "node:fs";
 import { provision, autoUpdateEnabled } from "./provision.mjs";
 import { religador, aposReligar } from "./religar.mjs";
@@ -28,6 +29,7 @@ const useLocal = args.includes("--local");
 const doFix = args.includes("--fix");
 const dryRun = args.includes("--dry-run");
 if (dryRun && !doFix) { console.error(DRY_RUN_SEM_FIX); process.exit(1); }
+const soPorErro = args.includes("--exit-por-erro");
 const asJson = args.includes("--json") && (!doFix || dryRun);
 const say = (m) => { if (!asJson) console.log(m); };
 const onlyIdx = args.indexOf("--engine");
@@ -43,6 +45,7 @@ say(`== engine-kit doctor ==  (registry: ${useLocal ? "manifest LOCAL" : "public
 const diag = await diagnoseEngines({ only, local: useLocal, verify: args.includes("--verify"), registryUrl });
 if (!diag.ok) { console.error(`FALHOU: ${diag.reason}`); process.exit(1); }
 const { rows } = diag;
+const quebrado = rows.some((r) => ["ERRO", "ILEGÍVEL", "ADULTERADO"].includes(r.state));
 
 if (asJson && !dryRun) { console.log(JSON.stringify(await Promise.all(rows.map(engineView)), null, 2)); }
 const pad = (s, n) => String(s).padEnd(n);
@@ -51,7 +54,7 @@ const pad = (s, n) => String(s).padEnd(n);
  * Imprime o plano do `--fix --dry-run` (texto, ou o JSON do plano no stdout) sem alterar nada. Motor em ERRO vai ao stderr no `--json`: o stdout fica só com o plano.
  * @param {{sobras:string[], motores:object[]}} plano o de `planoDoFix`.
  * @param {object[]} erros linhas em ERRO do diagnóstico.
- * @returns {number} exit code: 1 se o `--fix` agiria (ou falharia) em algum ponto ou há motor em ERRO; 0 caso contrário.
+ * @returns {number} exit code: 1 se o `--fix` agiria (ou falharia) em algum ponto ou há motor em ERRO; 0 caso contrário. Com `--exit-por-erro`, 1 só se há motor em ERRO, ILEGÍVEL ou ADULTERADO.
  */
 function mostrarPlano(plano, erros) {
   const age = plano.sobras.length > 0 || plano.motores.some((m) => m.acao !== "pular" || m.falha);
@@ -65,7 +68,7 @@ function mostrarPlano(plano, erros) {
     for (const p of plano.sobras) { console.log(`PLANO sobras: apagaria ${p}`); }
     console.log(age ? "\n== plano: o --fix agiria nos pontos acima; nada foi alterado ==" : "\n== plano: nada a fazer, o --fix não alteraria nada ==");
   }
-  return age || erros.length ? 1 : 0;
+  return (soPorErro ? quebrado : age || erros.length) ? 1 : 0;
 }
 const w0 = Math.max(12, ...rows.map((r) => r.name.length));
 for (const r of rows) {
@@ -98,7 +101,7 @@ if (dryRun) {
   process.exitCode = erros || sweepFail ? 1 : 0;
 } else if (!doFix) {
   say(`\n${pending.length} motor(es) precisam de ação. Rode com --fix para instalar/atualizar.`);
-  process.exitCode = 1;
+  process.exitCode = soPorErro && !quebrado ? 0 : 1;
 } else {
 console.log("\n-- aplicando (--fix) --");
 let failures = rows.filter((r) => r.state === "ERRO").length;

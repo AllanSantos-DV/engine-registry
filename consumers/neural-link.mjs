@@ -42,7 +42,7 @@ const DEFAULT_PIN = "0.7.16";
  *        neural-link já instalado que satisfaça o pin, reusa sem tocar rede (comportamento do
  *        próprio `provision()` — não há necessidade de um caminho manual separado: o kit já
  *        reusa QUALQUER instalação existente que satisfaça o pin antes de olhar para a rede).
- * @returns {Promise<{available:true, entryPath:string, version:string, registered:object|null, registerError?:string, staleCache?:true}
+ * @returns {Promise<{available:true, entryPath:string, version:string, registered:object|null, registerError?:string, staleCache?:true, registryReason?:string, updateAvailable?:string, quarantined?:{version:string}, rolledBack?:{version:string, reason:string}, trust?:"tofu", trustHint?:string}
  *                  | {available:false, reason:string}>}
  */
 export async function ensureNeuralLink({ version = DEFAULT_PIN, log = () => {}, allowNetwork = true, registryUrl, refresh, fetcher, trustedKeys } = {}) {
@@ -69,5 +69,10 @@ export async function ensureNeuralLink({ version = DEFAULT_PIN, log = () => {}, 
     registered,
     ...(registerError ? { registerError } : {}),
     ...(r.engine?.staleCache ? { staleCache: true } : {}),
+    ...(r.engine?.registryReason ? { registryReason: r.engine.registryReason } : {}),
+    ...(r.engine?.updateAvailable ? { updateAvailable: r.engine.updateAvailable } : {}),
+    ...(r.engine?.quarantined ? { quarantined: r.engine.quarantined } : {}),
+    ...(r.engine?.rolledBack ? { rolledBack: r.engine.rolledBack } : {}),
+    ...(r.engine?.trust ? { trust: r.engine.trust, trustHint: r.engine.trustHint } : {}),
   };
 }

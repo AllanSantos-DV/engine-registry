@@ -1,6 +1,6 @@
 // engine-kit/mcp.mjs — `engine-kit mcp`: servidor MCP (stdio, JSON-RPC por linha) com os verbos de LEITURA do kit.
 // Ferramental: nunca importado por consumidor. Nenhuma tool instala, atualiza, fixa, desliga ou reverte: ensure, pin, stop, update, rollback e trust --restaurar ficam de fora.
-// Leem do disco sem gravar. `engine_doctor` com `plano` só CALCULA o que o `doctor --fix` faria (sobras e ação por motor): nada é apagado, instalado nem religado. Falam com o registry engine_plan e engine_check com `rede`: a consulta atualiza o cache do descritor em ~/.engine-kit, a única escrita, e nenhum artefato é baixado.
+// Leem do disco sem gravar. `engine_doctor` com `plano` só CALCULA o que o `doctor --fix` faria (sobras e ação por motor): nada é apagado, instalado nem religado. Falam com o registry engine_plan (um motor, com `version`; todos os instalados; ou, com `de`, os motores de um manifesto de plugin lido do disco) e engine_check com `rede`: a consulta atualiza o cache do descritor em ~/.engine-kit, a única escrita, e nenhum artefato é baixado.
 // A exceção é engine_verify_release: baixa o artefato publicado de UM motor (ou, com `todos`, de cada motor instalado, como job) para a pasta de conferência (`verify/` do ENGINE_KIT_HOME), nunca para a instalação, onde fica até o doctor --fix limpar a pasta pela idade.
 // O progresso do job (engine_verify_release_job) é só leitura do estado em memória do processo: nada vai para o disco.
 import { createInterface } from "node:readline";
@@ -8,7 +8,7 @@ import { randomBytes } from "node:crypto";
 import { execFile } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { statSync } from "node:fs";
-import { listCommand, ensureCommand, planoEm, instaladosAtualizaveis } from "./ensure.mjs";
+import { listCommand, ensureCommand, ensureDeCommand, planoEm, instaladosAtualizaveis } from "./ensure.mjs";
 import { exportCommand, importCommand } from "./export-import.mjs";
 import { historyCommand, checkCommand, trustCommand, pathCommand, urlCommand, reportCommand, infoCommand } from "./inspect.mjs";
 import { ownVersion, autoUpdateEnabled } from "./update.mjs";
@@ -23,16 +23,16 @@ const esquema = (properties = {}, required = []) => ({ type: "object", propertie
 export const TOOLS = [
   { name: "engine_list", description: "Motores do pacote, plataformas que atendem e o que está instalado aqui (sem rede); com `apps` true acrescenta os apps do manifest.", inputSchema: esquema({ apps: bool("true = acrescenta o campo apps (nome, versão, plataformas e pin de cada app)") }), run: (a, o) => listCommand({ apps: a.apps === true, bundled: o.bundled }) },
   { name: "engine_history", description: "Trocas de versão gravadas nesta máquina, opcionalmente de um motor.", inputSchema: esquema({ engine: str("motor") }), run: (a) => historyCommand(a.engine) },
-  { name: "engine_check", description: "Confere o bloco `engines` de um manifesto de plugin contra o instalado; sem rede, a menos que `rede` seja true.", inputSchema: esquema({ manifest: str("caminho do manifesto do plugin"), rede: bool("true = consulta o registry (usa a rede e atualiza o cache do descritor) e diz se a versão publicada satisfaz a faixa do que falta ou está fora dela") }, ["manifest"]), run: (a, o) => checkCommand(a.manifest, { rede: a.rede === true, manifest: o.manifest, registryUrl: o.registryUrl }) },
+  { name: "engine_check", description: "Confere o bloco `engines` de um manifesto de plugin contra o instalado; sem rede, a menos que `rede` seja true.", inputSchema: esquema({ manifest: str("caminho do manifesto do plugin"), rede: bool("true = consulta o registry (usa a rede e atualiza o cache do descritor) e diz se a versão publicada satisfaz a faixa do que falta ou está fora dela") }, ["manifest"]), run: (a, o) => { const reason = recusaDoArquivo(a.manifest, "um manifesto de plugin"); return reason ? { ok: false, reason } : checkCommand(a.manifest, { rede: a.rede === true, manifest: o.manifest, registryUrl: o.registryUrl }); } },
   { name: "engine_path", description: "Caminho do executável de um motor instalado e o estado do cli.json dele.", inputSchema: esquema({ engine: str("motor") }, ["engine"]), run: (a) => pathCommand(a.engine) },
   { name: "engine_url", description: "Endereço do daemon vivo de um motor (url, versão, pid); nunca o token.", inputSchema: esquema({ engine: str("motor") }, ["engine"]), run: (a) => urlCommand(a.engine) },
   { name: "engine_trust", description: "O que o trust.json guarda por motor (só chave pública), sem gravar.", inputSchema: esquema({ engine: str("motor") }), run: (a) => trustCommand(a.engine) },
   { name: "engine_doctor", description: "Diagnóstico de cada motor do manifest, como o `doctor --json --local`: estado, detalhe, avisos, pin, vida e ponteiro (sem rede); `engine` limita a um motor, `verify` true confere a integridade dos arquivos instalados (ADULTERADO) e `plano` true acrescenta o plano do `doctor --fix --dry-run` (sobras que apagaria e, por motor, instalar, atualizar, reparar ou pular, com o motivo), só calculado: nada é apagado, instalado nem religado.", inputSchema: esquema({ engine: str("só este motor"), verify: bool("true = confere o sha256 dos arquivos instalados contra o registro da extração (só lê)"), plano: bool("true = acrescenta `plano` { sobras, motores }: o que o doctor --fix faria, sem fazer (sem rede, sem gravar)") }), run: async (a, o) => { if (a.engine === "") { return { ok: false, reason: "argumento engine não pode ser vazio" }; } const d = await diagnoseEngines({ local: true, only: a.engine, verify: a.verify === true, manifest: o.manifest }); if (!d.ok) { return d; } const engines = await Promise.all(d.rows.map(engineView)); return a.plano === true ? { ok: true, engines, plano: planoDoFix(d.rows) } : { ok: true, engines }; } },
   { name: "engine_info", description: "Descritor, versão no manifest, versão instalada, estado, pin, plataformas e release de um motor (sem rede).", inputSchema: esquema({ engine: str("motor") }, ["engine"]), run: (a, o) => infoCommand(a.engine, { bundled: o.bundled }) },
-  { name: "engine_plan", description: "O que o `ensure` faria (instalar, atualizar, reusar ou manter), como o `ensure --dry-run`: de um motor (`engine`) ou de todo motor instalado que o ensure atualiza (`instalados` true, como o `ensure --instalados --dry-run`). Usa a rede: consulta o registry e atualiza o cache do descritor em ~/.engine-kit; não baixa artefato, não instala e não grava histórico.", inputSchema: esquema({ engine: str("motor"), instalados: bool("true = o plano de cada motor instalado que o ensure atualiza (não combina com `engine`)") }), run: (a, o) => {
-    const reason = recusaDoModo(a, "instalados");
+  { name: "engine_plan", description: "O que o `ensure` faria (instalar, atualizar, reusar ou manter), como o `ensure --dry-run`: de um motor (`engine`, com `version` para uma versão exata, como o `ensure <motor> --version x --dry-run`), de todo motor instalado que o ensure atualiza (`instalados` true, como o `ensure --instalados --dry-run`) ou dos motores que um manifesto de plugin pede (`de`, como o `ensure --de <manifesto> --dry-run`: por motor, `acao` instalaria, atualizaria, reusado, mantido ou pulado). Usa a rede: consulta o registry e atualiza o cache do descritor em ~/.engine-kit; não baixa artefato, não instala e não grava histórico.", inputSchema: esquema({ engine: str("motor"), instalados: bool("true = o plano de cada motor instalado que o ensure atualiza (não combina com `engine`)"), version: str("versão exata a planejar (só com `engine`)"), de: str("caminho do manifesto de plugin (arquivo comum de até 1 MiB): o plano de cada motor do bloco `engines` dele (não combina com `engine`, `instalados` nem `version`)") }), run: (a, o) => {
+    const reason = recusaDoPlano(a);
     if (reason) { return { ok: false, reason }; }
-    return a.instalados === true ? planoDosInstalados(o) : planoDe(a.engine, o);
+    return a.de !== undefined ? planoDoManifesto(a.de, o) : a.instalados === true ? planoDosInstalados(o) : planoDe(a.engine, o, a.version);
   } },
   { name: "engine_import_plan", description: "O que o `import --dry-run` faria com um documento do `export` (arquivo por caminho): instalar, trocar ou fixar cada motor, em ordem. Não instala, não fixa e não baixa artefato; usa a rede só para consultar o registry e atualizar o cache do descritor em ~/.engine-kit. Documento inválido é recusado inteiro.", inputSchema: esquema({ arquivo: str("caminho do documento gerado por engine-kit export (ou pela tool engine_export)") }, ["arquivo"]), run: (a, o) => planoDoDocumento(a.arquivo, o) },
   { name: "engine_verify_release", description: "Confere a release publicada de um motor (`engine`) como um consumidor faria, igual ao `verify-release`, na versão que o manifest deste kit anuncia (a resposta diz qual): baixa o artefato (usa a rede) e confere sha256, versão no pacote e assinatura Ed25519, inclusive que um artefato adulterado é recusado; motor sem publicKey no manifest é recusado, nunca aprovado. Com `todos` true confere cada motor instalado que o kit conhece, como um JOB: devolve na hora { job, engines, pendentes } e o progresso se lê em engine_verify_release_job. Uma conferência por vez, entre motores e entre chamadas. O download vai para a pasta de conferência, nunca para a instalação; pode demorar (até 10 min por motor).", inputSchema: esquema({ engine: str("motor"), todos: bool("true = confere todo motor instalado, como um job (não combina com `engine`)") }), run: (a, o) => {
@@ -55,8 +55,21 @@ const recusaDoModo = (a, todos) => a.engine !== undefined && a[todos] === true ?
   : a.engine === "" ? "argumento engine não pode ser vazio"
   : a.engine === undefined && a[todos] !== true ? `passe engine (um motor) ou ${todos} true (todo motor instalado)` : undefined;
 
-const planoDe = async (engine, o) => {
-  const r = await ensureCommand(engine, { bundled: o.bundled, manifest: o.manifest, registryUrl: o.registryUrl, autoUpdate: autoUpdateEnabled(), dryRun: true });
+/**
+ * Recusa o pedido do engine_plan que não escolhe um modo válido: `de` sozinho, `version` só com `engine`, ou o que `recusaDoModo` cobre. Texto vazio e valor que começa com `-` também são recusados.
+ * @param {{engine?:string, instalados?:boolean, version?:string, de?:string}} a argumentos da tool.
+ * @returns {string|undefined} o motivo da recusa, ou `undefined` se o pedido é válido.
+ */
+const recusaDoPlano = (a) => {
+  const malformado = (k) => a[k] === "" ? `argumento ${k} não pode ser vazio` : a[k]?.startsWith("-") ? `${k} inválido: ${a[k]}` : undefined;
+  if (a.de !== undefined) {
+    return malformado("de") ?? (a.engine !== undefined || a.instalados === true || a.version !== undefined ? "de não combina com engine, instalados nem version: passe só de" : undefined);
+  }
+  return malformado("version") ?? (a.version !== undefined && a.engine === undefined ? "version só vale junto com engine" : recusaDoModo(a, "instalados"));
+};
+
+const planoDe = async (engine, o, version) => {
+  const r = await ensureCommand(engine, { version, bundled: o.bundled, manifest: o.manifest, registryUrl: o.registryUrl, autoUpdate: autoUpdateEnabled(), dryRun: true });
   return r.ok ? { ...r, detail: planoEm(r) } : r;
 };
 
@@ -70,12 +83,29 @@ const planoDosInstalados = async (o) => {
 
 const TAMANHO_MAX_DOCUMENTO = 1048576;
 
+/**
+ * Recusa o caminho que não é um arquivo comum legível de até 1 MiB: as tools que leem um arquivo do disco passam por aqui antes do verbo.
+ * @param {string} arquivo caminho pedido.
+ * @param {string} esperado o que o arquivo deveria ser, para a mensagem do tamanho.
+ * @returns {string|undefined} o motivo da recusa, ou `undefined` se o arquivo serve.
+ */
+const recusaDoArquivo = (arquivo, esperado) => {
+  let st;
+  try { st = statSync(arquivo); } catch (e) { return `não consegui ler ${arquivo}: ${e.message}`; }
+  if (!st.isFile()) { return `${arquivo} não é um arquivo comum`; }
+  if (st.size > TAMANHO_MAX_DOCUMENTO) { return `${arquivo} passa de ${TAMANHO_MAX_DOCUMENTO} bytes: ${esperado} é bem menor`; }
+};
+
+const planoDoManifesto = async (de, o) => {
+  const reason = recusaDoArquivo(de, "um manifesto de plugin");
+  if (reason) { return { ok: false, reason }; }
+  return ensureDeCommand(de, { bundled: o.bundled, manifest: o.manifest, registryUrl: o.registryUrl, autoUpdate: autoUpdateEnabled(), dryRun: true });
+};
+
 const planoDoDocumento = async (arquivo, o) => {
   if (arquivo === "-") { return { ok: false, reason: "arquivo precisa ser um caminho: a entrada padrão do CLI não existe no servidor MCP" }; }
-  let st;
-  try { st = statSync(arquivo); } catch (e) { return { ok: false, reason: `não consegui ler ${arquivo}: ${e.message}` }; }
-  if (!st.isFile()) { return { ok: false, reason: `${arquivo} não é um arquivo comum` }; }
-  if (st.size > TAMANHO_MAX_DOCUMENTO) { return { ok: false, reason: `${arquivo} passa de ${TAMANHO_MAX_DOCUMENTO} bytes: um documento do export é bem menor` }; }
+  const reason = recusaDoArquivo(arquivo, "um documento do export");
+  if (reason) { return { ok: false, reason }; }
   const r = await importCommand(arquivo, { bundled: o.bundled, manifest: o.manifest, registryUrl: o.registryUrl, autoUpdate: autoUpdateEnabled(), dryRun: true });
   return r.engines ? { ...r, engines: r.engines.map(([name, e]) => ({ name, ...e, ...(e.ok ? { detail: planoEm(e) } : {}) })) } : r;
 };

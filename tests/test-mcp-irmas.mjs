@@ -101,6 +101,8 @@ console.log("\n== engine_import_plan ==");
   check("arquivo ausente: isError:true dizendo que não leu", ausente.result.isError === true && /não consegui ler/.test(corpo(ausente)), corpo(ausente));
   const pasta = await chama("engine_import_plan", { arquivo: RUN }, injetado);
   check("pasta (ou dispositivo) no lugar do arquivo: isError:true dizendo que não é arquivo comum", pasta.result.isError === true && /não é um arquivo comum/.test(corpo(pasta)), corpo(pasta));
+  const checkPasta = await chama("engine_check", { manifest: RUN }, injetado);
+  check("engine_check recusa pasta no lugar do manifesto: isError:true dizendo que não é arquivo comum", checkPasta.result.isError === true && /não é um arquivo comum/.test(corpo(checkPasta)), corpo(checkPasta));
   const grande = join(RUN, "grande.json");
   writeFileSync(grande, " ".repeat(1048577));
   const gigante = await chama("engine_import_plan", { arquivo: grande }, injetado);
