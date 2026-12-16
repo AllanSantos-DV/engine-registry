@@ -62,7 +62,8 @@ const blocks = [
       ['Suíte verde e pico de memória', 'npm test com amostragem de PageFileUsage a cada 0,5 s; engine-kit list com PeakWorkingSet64', '2026-12-16'],
       ['Token do GitHub alcança o código; assinatura sem chave e aprovação 2FA', 'docs/research/2026-11-09-confianca-do-registry-sem-custodia-de-chave.md, citando https://docs.sigstore.dev/cosign/signing/overview/ e https://docs.npmjs.com/staged-publishing/', 'fontes acessadas em 2026-11-09'],
       ['Material anterior aplicado', 'Backlog técnico e verify-release (12/11), rotação e diagnóstico (13/11), memória de commit do Boss (14/12), Smart Tool sozinho (15/11)', '2026-12-16']
-    ] }
+    ],
+    say: 'As fontes estão na tela, só texto.' }
 ];
 
 const spec = {
