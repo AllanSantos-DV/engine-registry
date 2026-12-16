@@ -10,19 +10,14 @@ Nenhum item aberto.
 
 Cada item muda o uso do produto. O candidato (k) traz ganho, esforço (pequeno, médio ou grande, sem prazo), reuso e recomendação.
 
-- **Decidido (Jarvis, 12/11): segue do dono.** **Esquema de confiança do registry: assinatura sem chave e publicação do kit com aprovação.** Pendência aberta 3a178e: muda como o dono
-  publica o kit (um clique de aprovação 2FA por release) e o que ele guarda. Recomendação: esquema D, com os motores assinados sem chave
-  (keyless) no CI hospedado, nos três repositórios pesados (native-java, cerne, vox-engine), e o engine-kit publicado no npm só com a
-  aprovação 2FA do dono. Custos: minutos pagos dos builds hospedados nos repositórios privados e o nome desses repositórios gravado para
-  sempre no log público de transparência. Fontes: `docs/research/2026-11-09-confianca-do-registry-sem-custodia-de-chave.md` e
-  `docs/research/2026-11-09-chaves-contra-runners-sem-acl.md`.
-
 - **Decidido (Jarvis, 12/11): segue do dono.** **(k) `trust.json` guarda chave e `maxVersion` por motor, não por registry.** Um registry próprio com chave própria faz o público abortar, e
   o contrário. Ganho: quem opera um registry próprio convive com o público. Esforço: médio (migração do arquivo de confiança). Reuso:
   `updateEntry` e a chave de cache por `registryUrl` que já existe em `kit/resolve.mjs`. Recomendação: construir por registry e nome, com
-  migração; é decisão do esquema de confiança, então fica atrás da pendência 3a178e.
+  migração; é decisão do esquema de confiança (esquema D decidido em 16/12; o `trust.json` por registry continua aguardando o dono).
 
 ## Decidido
+
+- **Decidido (owner, 16/12): D.** Esquema de confiança do registry: motores assinados sem chave (atestado Sigstore) e kit publicado só com a aprovação 2FA do dono no npm; atraso de 6 h na autoatualização dos motores. Pendência f33bf1. Plano em fases em `docs/ADR-confianca-keyless-esquema-d.md`; fontes em `docs/research/2026-11-09-confianca-do-registry-sem-custodia-de-chave.md`. Fora deste repositório: trocar a dependência `github:` dos consumidores pelo pacote do npm; ajustes de conta do dono (publicador só-estágio no npmjs.com, releases imutáveis).
 
 Seis funções irmãs: **decididas e construídas** (decisão do dono, 2026-11-18: construir as irmãs), na develop, cada uma com teste escrito antes que falha sem o código. Detalhe, decisões e fontes em `docs/research/2026-11-18-seis-funcoes-irmas.md`. Teto do runtime 36800 → 37500 e do ferramental 62100 → 69800, com entrada datada em `kit/budget.mjs`.
 
