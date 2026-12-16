@@ -1,9 +1,12 @@
 // engine-kit/mcp.mjs — `engine-kit mcp`: servidor MCP (stdio, JSON-RPC por linha) com os verbos de LEITURA do kit.
 // Ferramental: nunca importado por consumidor. Nenhuma tool instala, atualiza, fixa, desliga ou reverte: ensure, pin, stop, update, rollback e trust --restaurar ficam de fora.
-// Só leem do disco, sem gravar, e só duas falam com o registry (engine_plan e engine_check com `rede`): a consulta atualiza o cache do descritor em ~/.engine-kit, a única escrita, e nenhum artefato é baixado.
+// Leem do disco sem gravar. Falam com o registry engine_plan e engine_check com `rede`: a consulta atualiza o cache do descritor em ~/.engine-kit, a única escrita, e nenhum artefato é baixado.
+// A exceção é engine_verify_release: baixa o artefato publicado de UM motor para a pasta de conferência (`verify/` do ENGINE_KIT_HOME), nunca para a instalação, e a descarta ao próximo doctor --fix.
 import { createInterface } from "node:readline";
-import { listCommand, ensureCommand, planoEm } from "./ensure.mjs";
-import { exportCommand } from "./export-import.mjs";
+import { execFile } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { listCommand, ensureCommand, planoEm, instaladosAtualizaveis } from "./ensure.mjs";
+import { exportCommand, importCommand } from "./export-import.mjs";
 import { historyCommand, checkCommand, trustCommand, pathCommand, urlCommand, reportCommand, infoCommand } from "./inspect.mjs";
 import { ownVersion, autoUpdateEnabled } from "./update.mjs";
 import { diagnoseEngines, engineView } from "./diagnose.mjs";
@@ -23,10 +26,52 @@ export const TOOLS = [
   { name: "engine_trust", description: "O que o trust.json guarda por motor (só chave pública), sem gravar.", inputSchema: esquema({ engine: str("motor") }), run: (a) => trustCommand(a.engine) },
   { name: "engine_doctor", description: "Diagnóstico de cada motor do manifest, como o `doctor --json --local`: estado, detalhe, avisos, pin, vida e ponteiro (sem rede); `engine` limita a um motor e `verify` true confere a integridade dos arquivos instalados (ADULTERADO).", inputSchema: esquema({ engine: str("só este motor"), verify: bool("true = confere o sha256 dos arquivos instalados contra o registro da extração (só lê)") }), run: async (a, o) => { if (a.engine === "") { return { ok: false, reason: "argumento engine não pode ser vazio" }; } const d = await diagnoseEngines({ local: true, only: a.engine, verify: a.verify === true, manifest: o.manifest }); return d.ok ? { ok: true, engines: await Promise.all(d.rows.map(engineView)) } : d; } },
   { name: "engine_info", description: "Descritor, versão no manifest, versão instalada, estado, pin, plataformas e release de um motor (sem rede).", inputSchema: esquema({ engine: str("motor") }, ["engine"]), run: (a, o) => infoCommand(a.engine, { bundled: o.bundled }) },
-  { name: "engine_plan", description: "O que o `ensure` faria com um motor (instalar, atualizar, reusar ou manter), como o `ensure --dry-run`. Usa a rede: consulta o registry e atualiza o cache do descritor em ~/.engine-kit; não baixa artefato, não instala e não grava histórico.", inputSchema: esquema({ engine: str("motor") }, ["engine"]), run: async (a, o) => { const r = await ensureCommand(a.engine, { bundled: o.bundled, manifest: o.manifest, registryUrl: o.registryUrl, autoUpdate: autoUpdateEnabled(), dryRun: true }); return r.ok ? { ...r, detail: planoEm(r) } : r; } },
+  { name: "engine_plan", description: "O que o `ensure` faria (instalar, atualizar, reusar ou manter), como o `ensure --dry-run`: de um motor (`engine`) ou de todo motor instalado que o ensure atualiza (`instalados` true, como o `ensure --instalados --dry-run`). Usa a rede: consulta o registry e atualiza o cache do descritor em ~/.engine-kit; não baixa artefato, não instala e não grava histórico.", inputSchema: esquema({ engine: str("motor"), instalados: bool("true = o plano de cada motor instalado que o ensure atualiza (não combina com `engine`)") }), run: (a, o) => {
+    if (a.engine !== undefined && a.instalados === true) { return { ok: false, reason: "engine e instalados não combinam: passe um ou outro" }; }
+    if (a.engine === "") { return { ok: false, reason: "argumento engine não pode ser vazio" }; }
+    if (a.engine === undefined && a.instalados !== true) { return { ok: false, reason: "passe engine (um motor) ou instalados true (todo motor instalado)" }; }
+    return a.instalados === true ? planoDosInstalados(o) : planoDe(a.engine, o);
+  } },
+  { name: "engine_import_plan", description: "O que o `import --dry-run` faria com um documento do `export` (arquivo por caminho): instalar, trocar ou fixar cada motor, em ordem. Não instala, não fixa e não baixa artefato; usa a rede só para consultar o registry e atualizar o cache do descritor em ~/.engine-kit. Documento inválido é recusado inteiro.", inputSchema: esquema({ arquivo: str("caminho do documento gerado por engine-kit export (ou pela tool engine_export)") }, ["arquivo"]), run: (a, o) => planoDoDocumento(a.arquivo, o) },
+  { name: "engine_verify_release", description: "Confere a release publicada de um motor como um consumidor faria, igual ao `verify-release`: baixa o artefato do registry (usa a rede) e confere sha256, versão no pacote e assinatura Ed25519, inclusive que um artefato adulterado é recusado. O download vai para a pasta de conferência, nunca para a instalação; pode demorar.", inputSchema: esquema({ engine: str("motor") }, ["engine"]), run: (a, o) => conferirRelease(a.engine, o) },
   { name: "engine_export", description: "O documento do `engine-kit export` (formato, kit e, por motor instalado, nome, versão e pin), o mesmo que o `import -` aceita; só devolve, nunca grava arquivo (sem rede).", inputSchema: esquema(), run: (_a, o) => { const r = exportCommand(undefined, { bundled: o.bundled }); return r.ok ? r.doc : r; } },
   { name: "engine_report", description: "Texto de suporte: kit, Node, plataforma, estado de cada motor (sem rede, sem token nem chave).", inputSchema: esquema(), run: () => reportCommand({ local: true }) },
 ];
+
+const planoDe = async (engine, o) => {
+  const r = await ensureCommand(engine, { bundled: o.bundled, manifest: o.manifest, registryUrl: o.registryUrl, autoUpdate: autoUpdateEnabled(), dryRun: true });
+  return r.ok ? { ...r, detail: planoEm(r) } : r;
+};
+
+const planoDosInstalados = async (o) => {
+  const lista = instaladosAtualizaveis({ bundled: o.bundled });
+  if (!lista.ok) { return lista; }
+  const engines = [];
+  for (const name of lista.names) { engines.push({ name, ...(await planoDe(name, o)) }); }
+  return { ok: engines.every((e) => e.ok), engines };
+};
+
+const planoDoDocumento = async (arquivo, o) => {
+  if (arquivo === "-") { return { ok: false, reason: "arquivo precisa ser um caminho: a entrada padrão do CLI não existe no servidor MCP" }; }
+  const r = await importCommand(arquivo, { bundled: o.bundled, manifest: o.manifest, registryUrl: o.registryUrl, autoUpdate: autoUpdateEnabled(), dryRun: true });
+  return r.engines ? { ...r, engines: r.engines.map(([name, e]) => ({ name, ...e, ...(e.ok ? { detail: planoEm(e) } : {}) })) } : r;
+};
+
+const VERIFY_RELEASE = fileURLToPath(new URL("./verify-release.mjs", import.meta.url));
+const PRAZO_VERIFY_MS = 600000;
+
+const verificarReleaseDoScript = (engine) => new Promise((resolve) => {
+  execFile(process.execPath, [VERIFY_RELEASE, engine], { windowsHide: true, encoding: "utf8", timeout: PRAZO_VERIFY_MS }, (erro, stdout, stderr) => {
+    resolve({ ok: !erro, saida: `${stdout}${stderr}${erro?.killed ? `FALHOU: a conferência passou de ${PRAZO_VERIFY_MS / 60000} min e foi encerrada\n` : ""}` });
+  });
+});
+
+const conferirRelease = async (engine, o) => {
+  if (engine.startsWith("-")) { return { ok: false, reason: `engine inválido: ${engine}` }; }
+  const { ok, saida } = await (o.verificarRelease ?? verificarReleaseDoScript)(engine);
+  const ultima = saida.trim().split(/\r?\n/).filter(Boolean).at(-1) ?? "sem saída";
+  return ok ? { ok: true, engine, detail: ultima } : { ok: false, reason: ultima };
+};
 
 const reply = (id, result) => ({ jsonrpc: "2.0", id, result });
 const fail = (id, code, message) => ({ jsonrpc: "2.0", id, error: { code, message } });

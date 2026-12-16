@@ -55,7 +55,7 @@ console.log("== o que o tools/list mostra ==");
 {
   const tools = (await handleMessage({ jsonrpc: "2.0", id: 2, method: "tools/list" })).result.tools;
   const por = Object.fromEntries(tools.map((t) => [t.name, t]));
-  check("engine_info e engine_plan pedem só o motor", ["engine_info", "engine_plan"].every((n) => por[n]?.inputSchema.required.join() === "engine" && Object.keys(por[n].inputSchema.properties).join() === "engine"), JSON.stringify([por.engine_info, por.engine_plan]));
+  check("engine_info pede só o motor e engine_plan aceita o motor sem exigi-lo (o modo instalados está em test-mcp-irmas)", por.engine_info?.inputSchema.required.join() === "engine" && Object.keys(por.engine_info.inputSchema.properties).join() === "engine" && por.engine_plan?.inputSchema.properties.engine?.type === "string", JSON.stringify([por.engine_info, por.engine_plan]));
   check("engine_check ganhou `rede` booleano e continua exigindo o manifesto", por.engine_check.inputSchema.properties.rede?.type === "boolean" && por.engine_check.inputSchema.required.join() === "manifest", JSON.stringify(por.engine_check.inputSchema));
   check("as oito tools de antes continuam", ["engine_list", "engine_history", "engine_path", "engine_url", "engine_trust", "engine_doctor", "engine_report", "engine_check"].every((n) => por[n]));
   check("a descrição de engine_plan e a de `rede` dizem que usam a rede e gravam o cache do descritor", [por.engine_plan?.description, por.engine_check.inputSchema.properties.rede?.description].every((d) => /rede/i.test(d ?? "") && /cache/i.test(d ?? "")), JSON.stringify([por.engine_plan?.description, por.engine_check.inputSchema.properties.rede]));
