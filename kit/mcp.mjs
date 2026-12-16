@@ -1,8 +1,10 @@
 // engine-kit/mcp.mjs — `engine-kit mcp`: servidor MCP (stdio, JSON-RPC por linha) com os verbos de LEITURA do kit.
 // Ferramental: nunca importado por consumidor. Nenhuma tool instala, atualiza, fixa, desliga ou reverte: ensure, pin, stop, update, rollback e trust --restaurar ficam de fora.
 // Leem do disco sem gravar. `engine_doctor` com `plano` só CALCULA o que o `doctor --fix` faria (sobras e ação por motor): nada é apagado, instalado nem religado. Falam com o registry engine_plan e engine_check com `rede`: a consulta atualiza o cache do descritor em ~/.engine-kit, a única escrita, e nenhum artefato é baixado.
-// A exceção é engine_verify_release: baixa o artefato publicado de UM motor para a pasta de conferência (`verify/` do ENGINE_KIT_HOME), nunca para a instalação, onde fica até o doctor --fix limpar a pasta pela idade.
+// A exceção é engine_verify_release: baixa o artefato publicado de UM motor (ou, com `todos`, de cada motor instalado, como job) para a pasta de conferência (`verify/` do ENGINE_KIT_HOME), nunca para a instalação, onde fica até o doctor --fix limpar a pasta pela idade.
+// O progresso do job (engine_verify_release_job) é só leitura do estado em memória do processo: nada vai para o disco.
 import { createInterface } from "node:readline";
+import { randomBytes } from "node:crypto";
 import { execFile } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { statSync } from "node:fs";
@@ -28,16 +30,30 @@ export const TOOLS = [
   { name: "engine_doctor", description: "Diagnóstico de cada motor do manifest, como o `doctor --json --local`: estado, detalhe, avisos, pin, vida e ponteiro (sem rede); `engine` limita a um motor, `verify` true confere a integridade dos arquivos instalados (ADULTERADO) e `plano` true acrescenta o plano do `doctor --fix --dry-run` (sobras que apagaria e, por motor, instalar, atualizar, reparar ou pular, com o motivo), só calculado: nada é apagado, instalado nem religado.", inputSchema: esquema({ engine: str("só este motor"), verify: bool("true = confere o sha256 dos arquivos instalados contra o registro da extração (só lê)"), plano: bool("true = acrescenta `plano` { sobras, motores }: o que o doctor --fix faria, sem fazer (sem rede, sem gravar)") }), run: async (a, o) => { if (a.engine === "") { return { ok: false, reason: "argumento engine não pode ser vazio" }; } const d = await diagnoseEngines({ local: true, only: a.engine, verify: a.verify === true, manifest: o.manifest }); if (!d.ok) { return d; } const engines = await Promise.all(d.rows.map(engineView)); return a.plano === true ? { ok: true, engines, plano: planoDoFix(d.rows) } : { ok: true, engines }; } },
   { name: "engine_info", description: "Descritor, versão no manifest, versão instalada, estado, pin, plataformas e release de um motor (sem rede).", inputSchema: esquema({ engine: str("motor") }, ["engine"]), run: (a, o) => infoCommand(a.engine, { bundled: o.bundled }) },
   { name: "engine_plan", description: "O que o `ensure` faria (instalar, atualizar, reusar ou manter), como o `ensure --dry-run`: de um motor (`engine`) ou de todo motor instalado que o ensure atualiza (`instalados` true, como o `ensure --instalados --dry-run`). Usa a rede: consulta o registry e atualiza o cache do descritor em ~/.engine-kit; não baixa artefato, não instala e não grava histórico.", inputSchema: esquema({ engine: str("motor"), instalados: bool("true = o plano de cada motor instalado que o ensure atualiza (não combina com `engine`)") }), run: (a, o) => {
-    if (a.engine !== undefined && a.instalados === true) { return { ok: false, reason: "engine e instalados não combinam: passe um ou outro" }; }
-    if (a.engine === "") { return { ok: false, reason: "argumento engine não pode ser vazio" }; }
-    if (a.engine === undefined && a.instalados !== true) { return { ok: false, reason: "passe engine (um motor) ou instalados true (todo motor instalado)" }; }
+    const reason = recusaDoModo(a, "instalados");
+    if (reason) { return { ok: false, reason }; }
     return a.instalados === true ? planoDosInstalados(o) : planoDe(a.engine, o);
   } },
   { name: "engine_import_plan", description: "O que o `import --dry-run` faria com um documento do `export` (arquivo por caminho): instalar, trocar ou fixar cada motor, em ordem. Não instala, não fixa e não baixa artefato; usa a rede só para consultar o registry e atualizar o cache do descritor em ~/.engine-kit. Documento inválido é recusado inteiro.", inputSchema: esquema({ arquivo: str("caminho do documento gerado por engine-kit export (ou pela tool engine_export)") }, ["arquivo"]), run: (a, o) => planoDoDocumento(a.arquivo, o) },
-  { name: "engine_verify_release", description: "Confere a release publicada de um motor como um consumidor faria, igual ao `verify-release`, na versão que o manifest deste kit anuncia (a resposta diz qual): baixa o artefato (usa a rede) e confere sha256, versão no pacote e assinatura Ed25519, inclusive que um artefato adulterado é recusado; motor sem publicKey no manifest é recusado, nunca aprovado. Uma conferência por vez. O download vai para a pasta de conferência, nunca para a instalação; pode demorar.", inputSchema: esquema({ engine: str("motor") }, ["engine"]), run: (a, o) => conferirRelease(a.engine, o) },
+  { name: "engine_verify_release", description: "Confere a release publicada de um motor (`engine`) como um consumidor faria, igual ao `verify-release`, na versão que o manifest deste kit anuncia (a resposta diz qual): baixa o artefato (usa a rede) e confere sha256, versão no pacote e assinatura Ed25519, inclusive que um artefato adulterado é recusado; motor sem publicKey no manifest é recusado, nunca aprovado. Com `todos` true confere cada motor instalado que o kit conhece, como um JOB: devolve na hora { job, engines, pendentes } e o progresso se lê em engine_verify_release_job. Uma conferência por vez, entre motores e entre chamadas. O download vai para a pasta de conferência, nunca para a instalação; pode demorar (até 10 min por motor).", inputSchema: esquema({ engine: str("motor"), todos: bool("true = confere todo motor instalado, como um job (não combina com `engine`)") }), run: (a, o) => {
+    const reason = recusaDoModo(a, "todos");
+    if (reason) { return { ok: false, reason }; }
+    return a.todos === true ? iniciarConferenciaDeTodos(o) : conferirRelease(a.engine, o);
+  } },
+  { name: "engine_verify_release_job", description: "Progresso de um job de `engine_verify_release` com `todos` true: estado (rodando ou concluido), total, feitos, o resultado de cada motor já conferido (na ordem) e os pendentes. Só lê o estado em memória do servidor (guarda os 20 jobs mais recentes); não usa a rede.", inputSchema: esquema({ job: str("id devolvido por engine_verify_release com todos true") }, ["job"]), run: (a) => progressoDoJob(a.job) },
   { name: "engine_export", description: "O documento do `engine-kit export` (formato, kit e, por motor instalado, nome, versão e pin), o mesmo que o `import -` aceita; só devolve, nunca grava arquivo (sem rede).", inputSchema: esquema(), run: (_a, o) => { const r = exportCommand(undefined, { bundled: o.bundled }); return r.ok ? r.doc : r; } },
   { name: "engine_report", description: "Texto de suporte: kit, Node, plataforma, estado de cada motor (sem rede, sem token nem chave).", inputSchema: esquema(), run: () => reportCommand({ local: true }) },
 ];
+
+/**
+ * Recusa o pedido que não escolhe exatamente um modo: um motor (`engine`) ou todos (a chave booleana `todos`).
+ * @param {{engine?:string}} a argumentos da tool.
+ * @param {string} todos nome da chave booleana do modo de todos.
+ * @returns {string|undefined} o motivo da recusa, ou `undefined` se o pedido é válido.
+ */
+const recusaDoModo = (a, todos) => a.engine !== undefined && a[todos] === true ? `engine e ${todos} não combinam: passe um ou outro`
+  : a.engine === "" ? "argumento engine não pode ser vazio"
+  : a.engine === undefined && a[todos] !== true ? `passe engine (um motor) ou ${todos} true (todo motor instalado)` : undefined;
 
 const planoDe = async (engine, o) => {
   const r = await ensureCommand(engine, { bundled: o.bundled, manifest: o.manifest, registryUrl: o.registryUrl, autoUpdate: autoUpdateEnabled(), dryRun: true });
@@ -84,6 +100,40 @@ const conferirRelease = async (engine, o) => {
   if (!/^assinatura\s*:.*\bOK\b/m.test(saida)) { return { ok: false, reason: `a assinatura não foi conferida (motor sem publicKey no manifest do kit): ${ultima}` }; }
   const versao = /^motor\s*:\s*\S+ v(\S+)/m.exec(saida)?.[1];
   return { ok: true, engine, versao, detail: ultima };
+};
+
+const JOBS_GUARDADOS = 20;
+const jobsDeConferencia = new Map();
+
+/**
+ * Enfileira (na mesma fila de `emFila`) uma conferência por motor instalado que o kit conhece e devolve o job na hora.
+ * Falha ou exceção de um motor vira o resultado dele e não impede os outros.
+ * @param {object} o opções de teste do `handleMessage`.
+ * @returns {{ok:true, job:string, engines:string[], pendentes:number} | {ok:false, reason:string}}
+ */
+const iniciarConferenciaDeTodos = (o) => {
+  const lista = instaladosAtualizaveis({ bundled: o.bundled });
+  if (!lista.ok) { return lista; }
+  if (lista.names.length === 0) { return { ok: false, reason: "nenhum motor instalado que o kit conheça: nada a conferir" }; }
+  const id = randomBytes(4).toString("hex");
+  const job = { engines: lista.names, resultados: [], concluido: false };
+  jobsDeConferencia.set(id, job);
+  if (jobsDeConferencia.size > JOBS_GUARDADOS) { jobsDeConferencia.delete(jobsDeConferencia.keys().next().value); }
+  Promise.all(job.engines.map((engine) => conferirRelease(engine, o)
+    .catch((e) => ({ ok: false, reason: String(e?.message ?? e) }))
+    .then((r) => { job.resultados.push({ engine, ...r }); }))).then(() => { job.concluido = true; });
+  return { ok: true, job: id, engines: job.engines, pendentes: job.engines.length };
+};
+
+/**
+ * @param {string} id job devolvido por `iniciarConferenciaDeTodos`.
+ * @returns {{ok:true, job:string, estado:"rodando"|"concluido", total:number, feitos:number, resultados:object[], pendentes:string[]} | {ok:false, reason:string}}
+ */
+const progressoDoJob = (id) => {
+  const job = jobsDeConferencia.get(id);
+  if (!job) { return { ok: false, reason: `job desconhecido: ${id}` }; }
+  const feitos = new Set(job.resultados.map((r) => r.engine));
+  return { ok: true, job: id, estado: job.concluido ? "concluido" : "rodando", total: job.engines.length, feitos: job.resultados.length, resultados: job.resultados, pendentes: job.engines.filter((e) => !feitos.has(e)) };
 };
 
 const reply = (id, result) => ({ jsonrpc: "2.0", id, result });

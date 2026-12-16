@@ -49,7 +49,7 @@ console.log("== o que o tools/list mostra ==");
   const plan = por.engine_plan?.inputSchema;
   check("engine_plan aceita `engine` (texto) e `instalados` (booleano), nenhum obrigatório", plan?.properties.engine?.type === "string" && plan.properties.instalados?.type === "boolean" && plan.required.length === 0, JSON.stringify(plan));
   check("engine_import_plan pede só `arquivo`", por.engine_import_plan?.inputSchema.required.join() === "arquivo" && Object.keys(por.engine_import_plan.inputSchema.properties).join() === "arquivo", JSON.stringify(por.engine_import_plan));
-  check("engine_verify_release pede só `engine`", por.engine_verify_release?.inputSchema.required.join() === "engine" && Object.keys(por.engine_verify_release.inputSchema.properties).join() === "engine", JSON.stringify(por.engine_verify_release));
+  check("engine_verify_release aceita `engine` e `todos`, nenhum obrigatório no esquema (a tool recusa a chamada sem um dos dois)", por.engine_verify_release?.inputSchema.required.length === 0 && Object.keys(por.engine_verify_release.inputSchema.properties).join() === "engine,todos", JSON.stringify(por.engine_verify_release));
   check("as descrições dizem o que cada uma usa: rede (plan, verify) e que o import_plan não instala", /rede/i.test(por.engine_plan?.description ?? "") && /rede/i.test(por.engine_verify_release?.description ?? "") && /não instala/i.test(por.engine_import_plan?.description ?? ""), [por.engine_plan?.description, por.engine_import_plan?.description, por.engine_verify_release?.description].join(" | "));
   check("nenhuma tool nova tem nome de escrita", !TOOLS.some((t) => /ensure|pin|stop|update|rollback|restaur|fetch|register/i.test(t.name)));
 }
@@ -130,7 +130,7 @@ console.log("\n== engine_verify_release ==");
   const real = await chama("engine_verify_release", { engine: "motor-que-nao-existe" });
   check("pelo script de verdade, motor fora do manifest: isError:true com o motivo e nada baixado", real.result.isError === true && /não existe no registry/.test(corpo(real)) && baixou.length === 0, corpo(real));
   const semArg = await chama("engine_verify_release", {}, injetado);
-  check("sem `engine`: isError:true citando o campo", semArg.result.isError === true && /engine/.test(corpo(semArg)), corpo(semArg));
+  check("sem `engine` nem `todos`: isError:true citando o campo", semArg.result.isError === true && /engine/.test(corpo(semArg)), corpo(semArg));
 }
 
 globalThis.fetch = fetchReal;
