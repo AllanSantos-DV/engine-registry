@@ -1,0 +1,42 @@
+// test-maxversion-volta.mjs — a volta automática devolve o teto anti-rollback à versão que voltou.
+//
+// O que precisa ser verdade:
+//   • instalar grava a maior versão vista; depois da volta (via rollback), a maior vista é a versão para a qual o motor voltou;
+//   • com isso uma correção de número menor que a versão que não subiu é aceita, e uma versão menor que a que voltou continua recusada;
+//   • troca que não é volta (ensure, auto-update, version) nunca baixa a maior vista.
+// Hermético: HOME e ENGINE_KIT_HOME isolados, só trust.json e history.jsonl de um diretório temporário.
+//
+//   node tests/test-maxversion-volta.mjs
+import "./_tmp.mjs";
+import { mkdirSync, mkdtempSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+
+const RUN = mkdtempSync(join(tmpdir(), "ee-maxv-"));
+const KIT_HOME = join(RUN, "kit-home");
+mkdirSync(KIT_HOME, { recursive: true });
+Object.assign(process.env, { HOME: RUN, USERPROFILE: RUN, ENGINE_KIT_HOME: KIT_HOME });
+const { noteVersion, recordSwap, rollbackReason, readTrust } = await import("../kit/trust.mjs");
+
+let failures = 0;
+const check = (name, cond, detail = "") => { if (!cond) failures++; console.log(`${cond ? "  OK  " : " FALHA"} ${name}${!cond && detail ? ` — ${detail}` : ""}`); };
+const maxDe = (m) => readTrust()[m]?.maxVersion;
+
+noteVersion("mv-volta", "1.0.0");
+noteVersion("mv-volta", "1.1.0");
+recordSwap("mv-volta", "1.0.0", "1.1.0", "auto-update");
+check("a versão nova instalada vira a maior vista", maxDe("mv-volta") === "1.1.0", String(maxDe("mv-volta")));
+
+recordSwap("mv-volta", "1.1.0", "1.0.0", "rollback");
+check("depois da volta, a maior vista é a versão para a qual voltou", maxDe("mv-volta") === "1.0.0", String(maxDe("mv-volta")));
+check("correção de número menor que a que não subiu é aceita", !rollbackReason("mv-volta", "1.0.5"));
+check("versão menor que a que voltou continua recusada", Boolean(rollbackReason("mv-volta", "0.9.0")));
+
+noteVersion("mv-outra", "2.0.0");
+recordSwap("mv-outra", "2.0.0", "1.0.0", "version");
+check("troca por --version não baixa a maior vista (downgrade explícito)", maxDe("mv-outra") === "2.0.0", String(maxDe("mv-outra")));
+recordSwap("mv-outra", null, "2.0.0", "ensure");
+check("ensure não mexe na maior vista", maxDe("mv-outra") === "2.0.0");
+
+console.log(failures ? `\n== ${failures} FALHA(S) ==` : "\n== TUDO VERDE ==");
+process.exit(failures ? 1 : 0);

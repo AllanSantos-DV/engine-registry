@@ -124,6 +124,7 @@ export function recordSwap(engine, from, to, via) {
   if (from === to) return;
   try { appendFileSync(historyPath(), `${JSON.stringify({ ts: new Date().toISOString(), engine, from, to, via })}\n`); }
   catch (e) { console.warn(`[engine-kit] ${engine}: histórico não gravado em ${historyPath()} (${e.message})`); }
+  if (via === "rollback") { noteVersion(engine, to, true); }
 }
 
 /** Versões do motor que não subiram aqui: o `from` de cada volta (via rollback) do histórico, salvo se a versão subiu de novo depois. Linha ilegível não conta. */
@@ -163,9 +164,9 @@ export function setPin(name, version) {
   } catch (e) { return { ok: false, reason: e.message }; }
 }
 
-/** Grava `version` como a maior vista do motor, se superar a registrada. */
-export function noteVersion(name, version) {
-  const store = readTrust(), max = store[name]?.maxVersion;
-  if (max && cmpVer(version, max) <= 0) return;
-  try { updateEntry(name, (e) => (e?.maxVersion && cmpVer(version, e.maxVersion) <= 0 ? e : { ...e, maxVersion: version })); } catch { /* sem gravar, a proteção vale a partir da próxima instalação */ }
+/** Grava `version` como a maior vista do motor, se superar a registrada; com `volta`, grava mesmo que seja menor (a versão que não subiu deixa de valer). */
+export function noteVersion(name, version, volta) {
+  const max = readTrust()[name]?.maxVersion;
+  if (!volta && max && cmpVer(version, max) <= 0) return;
+  try { updateEntry(name, (e) => (!volta && e?.maxVersion && cmpVer(version, e.maxVersion) <= 0 ? e : { ...e, maxVersion: version })); } catch { /* vale na próxima instalação */ }
 }

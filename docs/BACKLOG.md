@@ -202,12 +202,12 @@ Seis funções irmãs: **decididas e construídas** (decisão do dono, 2026-11-1
   (`tests/test-verbos-irmaos.mjs`, `tests/test-pacote-limpo.mjs`, `tests/test-contrato-vivo.mjs`). Relatório completo da lente:
   `docs/research/2026-11-22-lente-feature-irma-engine-kit-0.2.18.md`.
 
-- **Técnico, aberto (2026-11-22): `maxVersion` é gravado antes do teste de boot** (`kit/provision.mjs`, `noteVersion` antes do `lifecycle`). Depois de uma
-  volta automática, a versão que não subiu fica como "maior vista" e `rollbackReason` recusa instalar uma correção de número menor sem `--version`.
-  Mexe no runtime, que está a 4 bytes do teto: precisa liberar bytes ou recalibrar com nota datada.
+- **Construído (2026-12-16): `maxVersion` volta com a volta automática.** O `recordSwap` com `via: "rollback"` regrava a maior vista como a versão para a qual o motor voltou
+  (`noteVersion(..., volta)` em `kit/trust.mjs`), então uma correção de número menor que a versão que não subiu volta a ser aceita
+  (`tests/test-maxversion-volta.mjs`). Cabe no teto do runtime sem recalibrar (38980 de 39000).
 
-- **Técnico, aberto (2026-11-22): quarentena da versão que não subiu** (candidata 1 da lente). Hoje, com auto-update ligado, cada `ensure` baixa de novo a
-  versão ruim enquanto o registry a oferecer. É SUBSTITUTIVA (muda o que o `ensure` faz) e toca o runtime: decidir junto com o item acima.
+- **Construído (2026-11-22): quarentena da versão que não subiu**, nos commits `167376d` (o `ensureEngine` pula a versão que o histórico marca como volta) e `c02dab4`
+  (a quarentena visível no doctor, no `info` e no plano do `ensure`), com `tests/test-ensure-quarentena.mjs` e `tests/test-quarentena-leitura.mjs`.
 
 - **Construído (Jarvis, 2026-11-24): lente de 0.2.18, terceira rodada.** API documentada dos verbos de leitura (`engine-kit/kit/inspect.mjs`), `verify-release --all --json`, `engine-kit mcp` (MCP stdio só de leitura) e o pré-voo opt-in `publish-base.ps1 -Checar` (`kit/pre-voo.mjs`), todas aditivas, com testes e README. A quarentena da versão que não subiu segue aberta acima (substitutiva). Nota: `docs/research/2026-11-24-lente-do-0.2.18-terceira-rodada.md`.
 - **Construído (2026-11-25): `fetch <motor>... --com-assinaturas`.** Grava ao lado do `.tgz` conferido o `<artefato>.sha256` e o `<artefato>.sig` da release, os que o kit conferiu (sha256 do sidecar = hash do artefato gravado; Ed25519 com a chave do manifest embarcado; `.part` e rename; falha apaga o que gravou), com vários motores numa chamada. A pasta resultante é a que `ensure <motor> --de-arquivo` aceita. Feito só no ferramental (`kit/fetch.mjs`, `kit/cli.mjs`): o fecho de runtime não mudou (38990/39000, a cifra de 39 KB da vitrine segue). Teste: `tests/test-fetch-com-assinaturas.mjs`. Teto do ferramental recalibrado em `kit/budget.mjs` (2026-11-25).
