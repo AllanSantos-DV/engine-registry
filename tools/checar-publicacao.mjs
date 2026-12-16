@@ -18,6 +18,7 @@ import { loadSchema, manifestErrors } from './schema-check.mjs';
 import { problemasDeDeclaracao, problemasDaPaginaNoAr } from './product-page-order.mjs';
 import { collect as buscarPonte } from './ponte-marketplace.mjs';
 import { scrub } from './actions-minutes.mjs';
+import { versionProblems, products, publishedReleases } from './versoes-do-catalogo.mjs';
 import { keyPathFor, envVarFor } from '../kit/keystore.mjs';
 import { publicKeyHexFromPrivateHex } from '../kit/signature.mjs';
 
@@ -94,6 +95,13 @@ async function release({ e, verificarRelease }) {
   return r.ok ? ok(r.detalhe) : falha(r.detalhe);
 }
 
+/** Falha quando o manifest lista versão diferente da última release publicada do produto: o catálogo atrasado esconde a versão nova dos consumidores. */
+async function catalogo({ e, manifest, releasesPublicadas }) {
+  const repo = products(manifest).find((p) => p.name === e.name).repo;
+  const problemas = versionProblems(manifest, { [repo]: await releasesPublicadas(repo) }).filter((p) => p.startsWith(`${e.name}:`));
+  return problemas.length ? falha(problemas.join('; ')) : ok(`o manifest lista ${e.version}, a última release publicada`);
+}
+
 async function ponte({ buscarPonte }) {
   const r = await buscarPonte();
   return r.pending === 0
@@ -108,6 +116,7 @@ const ITENS = [
   { id: 'pagina', cobre: [/^pagesUrl/], roda: pagina },
   { id: 'assinatura', cobre: [/^manifest\.json com publicKey/], roda: assinatura },
   { id: 'release', cobre: [/^release publicada no engine-registry/, /^node kit\/verify-release\.mjs/], roda: release, rede: true },
+  { id: 'catalogo', cobre: [], roda: catalogo, rede: true },
   { id: 'ponte', cobre: [/^grep nos repos dos consumidores pela URL antiga/], roda: ponte, rede: true },
 ];
 
@@ -125,7 +134,7 @@ function verificarReleaseDoKit(manifestPath) {
  * Executa o checklist do §6 para um motor.
  * @param {string} motor nome no manifest.
  * @param {{manifest?:object, manifestPath?:string, contrato?:string, keyPath?:string, rede?:boolean,
- *          ponte?:()=>Promise<{pending:number, found:{repo:string}[]}>, verificarRelease?:(motor:string)=>Promise<{ok:boolean, detalhe:string}>,
+ *          ponte?:()=>Promise<{pending:number, found:{repo:string}[]}>, verificarRelease?:(motor:string)=>Promise<{ok:boolean, detalhe:string}>, releases?:(repo:string)=>Promise<string[]>,
  *          paginaNoAr?:(url:string)=>Promise<string[]>}=} opts tudo injetável (testes); o padrão é o manifest e o contrato do repositório.
  * @returns {Promise<{motor:string, ok:boolean, itens:{id:string, status:'OK'|'FALHA'|'NAO-CHECADO'|'NAO-RODADO', detalhe:string, cobre:string[]}[], manuais:string[]}>}
  *          `ok` é falso se algum item falhou ou não pôde ser checado; NAO-RODADO não reprova, mas fica visível.
@@ -134,12 +143,12 @@ function verificarReleaseDoKit(manifestPath) {
 export async function checar(motor, {
   manifest = JSON.parse(readFileSync(path.join(ROOT, 'manifest.json'), 'utf8')), manifestPath = path.join(ROOT, 'manifest.json'),
   contrato = readFileSync(path.join(ROOT, 'CONTRATO-MOTOR.md'), 'utf8'), keyPath = keyPathFor(motor), rede = false,
-  ponte: consultarPonte = () => buscarPonte({}), verificarRelease = verificarReleaseDoKit(manifestPath), paginaNoAr = problemasDaPaginaNoAr,
+  ponte: consultarPonte = () => buscarPonte({}), verificarRelease = verificarReleaseDoKit(manifestPath), paginaNoAr = problemasDaPaginaNoAr, releases: releasesPublicadas = publishedReleases,
 } = {}) {
   const e = manifest.engines?.find((x) => x.name === motor);
   if (!e) throw new Error(`motor "${motor}" não existe no manifest`);
   const linhas = linhasDoChecklist(contrato);
-  const ctx = { e, manifest, schema: loadSchema(), keyPath, rede, buscarPonte: consultarPonte, verificarRelease, paginaNoAr };
+  const ctx = { e, manifest, schema: loadSchema(), keyPath, rede, buscarPonte: consultarPonte, verificarRelease, paginaNoAr, releasesPublicadas };
 
   const itens = [];
   for (const item of ITENS) {

@@ -46,11 +46,11 @@ const motor = (mexe = () => {}) => {
 const rodar = (e, extra = {}, outros = []) => checar(e.name, { manifest: { ...real, engines: [e, ...outros] }, keyPath: chave, contrato, ...extra });
 const item = (r, id) => r.itens.find((i) => i.id === id);
 const status = (r, id) => item(r, id)?.status;
-const fake = { ponte: async () => ({ pending: 0, found: [], ignoredSelf: 0 }), verificarRelease: async () => ({ ok: true, detalhe: "release confere" }), paginaNoAr: async () => [] };
+const fake = { ponte: async () => ({ pending: 0, found: [], ignoredSelf: 0 }), verificarRelease: async () => ({ ok: true, detalhe: "release confere" }), paginaNoAr: async () => [], releases: async () => [`embed-house-v${real.engines.find((x) => x.name === "embed-house").version}`] };
 
 const base = await rodar(motor());
 check("motor em ordem, sem --rede: chave, entrada, página e assinatura OK", ["chave", "entrada", "pagina", "assinatura"].every((id) => status(base, id) === "OK"), JSON.stringify(base.itens));
-check("o que depende de rede fica NAO-RODADO e diz como rodar, nunca OK", ["release", "ponte"].every((id) => status(base, id) === "NAO-RODADO" && /--rede/.test(item(base, id).detalhe)), JSON.stringify(base.itens));
+check("o que depende de rede fica NAO-RODADO e diz como rodar, nunca OK", ["release", "catalogo", "ponte"].every((id) => status(base, id) === "NAO-RODADO" && /--rede/.test(item(base, id).detalhe)), JSON.stringify(base.itens));
 check("ok é verdadeiro quando nada falhou (NAO-RODADO não reprova, mas fica visível)", base.ok === true);
 check("os itens manuais do §6 aparecem como pendentes", base.manuais.some((l) => /build produz artefato/.test(l)) && base.manuais.some((l) => /publish-base\.ps1/.test(l)) && base.manuais.some((l) => /defeito foi reproduzido/.test(l)), base.manuais.join(" | "));
 check("item automático não aparece como manual", !base.manuais.some((l) => /chave gerada em/.test(l)) && !base.manuais.some((l) => /pagesUrl/.test(l)));
@@ -114,6 +114,10 @@ check("ponte que não conseguiu consultar é NAO-CHECADO e reprova, nunca OK", s
 check("token no erro da consulta sai oculto", !JSON.stringify(semGh).includes("ghp_abcdefghijklmnop1234"));
 const semRelease = await rodar(motor(), { rede: true, ...fake, verificarRelease: async () => ({ ok: false, detalhe: "HTTP 404 em .../x.tgz.sig" }) });
 check("release que não confere reprova com o motivo", status(semRelease, "release") === "FALHA" && /404/.test(item(semRelease, "release").detalhe) && !semRelease.ok, JSON.stringify(item(semRelease, "release")));
+const catalogoAtrasado = await rodar(motor(), { rede: true, ...fake, releases: async () => ["embed-house-v99.0.0"] });
+check("release publicada mais nova que o manifest reprova no portão, com as duas versões", status(catalogoAtrasado, "catalogo") === "FALHA" && /99\.0\.0/.test(item(catalogoAtrasado, "catalogo").detalhe) && !catalogoAtrasado.ok, JSON.stringify(item(catalogoAtrasado, "catalogo")));
+const semConsulta = await rodar(motor(), { rede: true, ...fake, releases: async () => { throw new Error("GitHub 403"); } });
+check("releases que não puderam ser listadas dão NAO-CHECADO e reprovam, nunca OK", status(semConsulta, "catalogo") === "NAO-CHECADO" && !semConsulta.ok, JSON.stringify(item(semConsulta, "catalogo")));
 const comUrl = (mexe = () => {}) => motor((e) => { e.pagesUrl = "https://a.example/p/"; mexe(e); });
 const foraDoAr = await rodar(comUrl((e) => { delete e.pagesPendente; }), { rede: true, ...fake, paginaNoAr: async () => ["HTTP 404"] });
 check("página fora do ar sem pagesPendente reprova", status(foraDoAr, "pagina") === "FALHA" && /HTTP 404/.test(item(foraDoAr, "pagina").detalhe), JSON.stringify(item(foraDoAr, "pagina")));
