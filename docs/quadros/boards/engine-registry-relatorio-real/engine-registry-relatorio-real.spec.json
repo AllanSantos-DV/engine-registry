@@ -1,0 +1,149 @@
+{
+  "engine": "vxk",
+  "mode": "board",
+  "kind": "release",
+  "title": "Engine Registry: relatório real",
+  "slug": "engine-registry-relatorio-real",
+  "badge": "Engine Registry · relatório",
+  "accent": "#4c7bd9",
+  "intro": "Este é o estado real do Engine Registry, conferido hoje. O kit na versão zero ponto dois ponto vinte e dois está publicado no npm. A versão zero ponto dois ponto vinte e três está pronta na develop, com os testes verdes, mas ainda não foi publicada. Por isso você não viu versão nova depois da vinte e dois. Falta uma decisão sua sobre como seguir.",
+  "blocks": [
+    {
+      "type": "hero",
+      "kicker": "Engine Registry",
+      "title": "Publicar a 0.2.23 agora?",
+      "subtitle": "O que já saiu, o que está pronto e o que falta para você ver a versão nova."
+    },
+    {
+      "type": "stat",
+      "items": [
+        {
+          "value": "0.2.22",
+          "label": "kit publicado no npm",
+          "hint": "npm view engine-kit version, 16/12/2026"
+        },
+        {
+          "value": "0.2.23",
+          "label": "pronta na develop, não publicada",
+          "hint": "10 commits à frente da main"
+        },
+        {
+          "value": "2544",
+          "label": "verificações verdes, 0 falhas",
+          "hint": "npm test: 112 testes, 16/12/2026"
+        },
+        {
+          "value": "52638 B",
+          "label": "runtime do kit (teto 52700)",
+          "hint": "node kit/budget.mjs, 16/12/2026"
+        }
+      ],
+      "say": "O kit que você consegue instalar hoje é o zero ponto dois ponto vinte e dois. A vinte e três está pronta na develop, com dois mil quinhentos e quarenta e quatro verificações verdes e nenhuma falha, mas ainda não saiu."
+    },
+    {
+      "type": "steps",
+      "title": "O que você vai ver quando a 0.2.23 sair",
+      "items": [
+        {
+          "title": "Plano antes de agir",
+          "body": "doctor --fix, stop, unpin e trust --restaurar ganham --dry-run: mostram o que fariam sem mudar nada."
+        },
+        {
+          "title": "Mais ferramentas para o agente",
+          "body": "engine_plan com version e de, engine_import_plan e engine_verify_release (um motor ou todos, em fila) no MCP."
+        },
+        {
+          "title": "Troca de versão mais clara",
+          "body": "list mostra a versão em quarentena e os adaptadores repassam rolledBack, quarantined e trust."
+        },
+        {
+          "title": "Confiança sem chave",
+          "body": "Verificador de atestado Sigstore e a política no provision. Nenhum motor usa ainda: não muda nada para quem instala hoje."
+        }
+      ],
+      "say": "Quando a vinte e três sair, você verá planos antes de agir, mais ferramentas para o agente, a quarentena no list e, por baixo, a base da confiança sem chave. Essa última parte ainda não muda nada para quem instala."
+    },
+    {
+      "type": "decisao",
+      "title": "Como publicar a 0.2.23?",
+      "pergunta": "Publico a 0.2.23 agora, ou espero a parte que falta da confiança sem chave?",
+      "opcoes": [
+        {
+          "rotulo": "A: publicar a 0.2.23 agora",
+          "descricao": "Sai tudo o que está na develop. A confiança sem chave entra inativa, sem efeito para quem instala. Você vê a versão nova no npm assim que o gate fechar."
+        },
+        {
+          "rotulo": "B: esperar as fases F3 e F4",
+          "descricao": "Só publica quando o fluxo de publicação dos motores já gerar o atestado. Você segue sem versão nova até lá."
+        },
+        {
+          "rotulo": "C: publicar sem a base da confiança sem chave",
+          "descricao": "Tira o verificador e a política do pacote e publica o resto. Exige refazer o pacote e o teste."
+        }
+      ],
+      "recomendadas": [
+        0
+      ],
+      "say": "A decisão é como publicar a vinte e três. A opção A publica agora, e a confiança sem chave entra inativa. A B só publica depois das fases que faltam, e você continua sem versão nova. A C tira essa parte e publica o resto, com retrabalho. Recomendo a A: é o que resolve a sua reclamação de não ver versão nova, sem risco, porque a parte nova não está ligada a nenhum motor. Você precisa decidir."
+    },
+    {
+      "type": "callout",
+      "tone": "warn",
+      "title": "Limites",
+      "body": "Não rodei o gate de publicação (é do orquestrador) nem instalei a 0.2.23 no seu ambiente real, e nada foi publicado hoje. Não medi processos Node a mais nem memória de commit neste produto: o kit só roda Node quando um comando ou o ensure é chamado, e a medição de memória de commit feita em 14/12 é dos hooks do Boss, em outro projeto, e não deste. O vídeo da vitrine ainda diz 39 KB, o runtime já mede 52 KB."
+    },
+    {
+      "type": "backlog",
+      "source": "docs/BACKLOG.md",
+      "items": [
+        {
+          "title": "trust.json guarda a chave por registry e não por motor",
+          "explicacao": "Hoje quem usa um registry próprio com chave própria faz o registry público abortar, e o contrário. É decisão do esquema de confiança, e ainda aguarda o dono.",
+          "recomendacao": "Construir por registry e nome, com migração do arquivo, reaproveitando a chave de cache por endereço do registry que já existe. Depende da fase de atestado do esquema D.",
+          "fontes": [
+            {
+              "url": "https://docs.npmjs.com/trusted-publishers",
+              "acessadoEm": "2026-12-16"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "table",
+      "title": "De onde vem cada afirmação",
+      "head": [
+        "Afirmação",
+        "Fonte",
+        "Lido ou medido em"
+      ],
+      "rows": [
+        [
+          "kit 0.2.22 é a última no npm",
+          "npm view engine-kit version",
+          "2026-12-16"
+        ],
+        [
+          "0.2.23 na develop, 10 commits à frente da main",
+          "git log main..develop",
+          "2026-12-16"
+        ],
+        [
+          "2544 verdes, 0 falhas, 112 testes",
+          "npm test no tip da develop",
+          "2026-12-16"
+        ],
+        [
+          "Boss sem Node por chamada de ferramenta",
+          "docs/research/2026-12-14-memoria-de-commit-dos-hooks.md (claude-code-boss)",
+          "2026-12-14"
+        ],
+        [
+          "Pesquisas aplicadas: backlog técnico, rotação e rollback",
+          "docs/research/2026-11-12 e 2026-11-13 (engine-registry)",
+          "2026-11-13"
+        ]
+      ]
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "formato": 1,
+  "tipo": "board",
+  "slug": "engine-registry-relatorio-real",
+  "titulo": "Engine Registry: relatório real",
+  "produto": null,
+  "criadoEm": "2026-12-16T22:56:14.757Z",
+  "atualizadoEm": "2026-12-16T22:56:14.757Z",
+  "vxk": null,
+  "versao": 1,
+  "spec": "engine-registry-relatorio-real.spec.json",
+  "voz": {
+    "atual": "engine-registry-relatorio-real.voz.json",
+    "historico": [
+      {
+        "voz": "vits-piper-pt_BR-faber-medium",
+        "motor": "0.33.8",
+        "geradoEm": "2026-12-16T22:56:14.755Z",
+        "versao": 1
+      }
+    ]
+  }
+}

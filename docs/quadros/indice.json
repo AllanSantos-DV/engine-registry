@@ -1,0 +1,14 @@
+{
+  "formato": 1,
+  "entradas": [
+    {
+      "titulo": "Engine Registry: relatório real",
+      "tipo": "board",
+      "slug": "engine-registry-relatorio-real",
+      "produto": null,
+      "data": "2026-12-16T22:56:14.757Z",
+      "voz": "vits-piper-pt_BR-faber-medium",
+      "pasta": "boards/engine-registry-relatorio-real"
+    }
+  ]
+}
