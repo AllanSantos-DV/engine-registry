@@ -249,6 +249,9 @@ export async function engineView({ name, state, detail, warns, pin, engine, hook
 /** Recusa de `--dry-run` fora do `doctor --fix`, a mesma no cli e no doctor. */
 export const DRY_RUN_SEM_FIX = "--dry-run só vale com --fix: engine-kit doctor --fix --dry-run mostra o que o --fix faria, sem alterar nada";
 
+/** Recusa de `--json` com `--fix` sem `--dry-run`, a mesma no cli e no doctor. */
+export const JSON_FIX_SEM_DRY_RUN = "--json e --fix não combinam: o --fix imprime o progresso, não JSON (--fix --dry-run --json devolve o plano)";
+
 /**
  * O que o `doctor --fix` faz com uma linha de `diagnoseEngines` que pede ação (`needsWork`): a decisão que o doctor aplica e o `--dry-run` mostra.
  * `pular` = desatualizado com a atualização automática desligada, ou versão oferecida em quarentena; `falha` marca o pulo que o `--fix` conta como falha

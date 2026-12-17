@@ -165,6 +165,8 @@ console.log("\n== recusas ==");
   check("--fix --json sem --dry-run segue recusado como antes", jsonFix.status === 1 && /--json e --fix não combinam/.test(jsonFix.stderr), jsonFix.stdout + jsonFix.stderr);
   const direto = spawnSync(process.execPath, ["kit/doctor.mjs", "--dry-run", "--registry-url", "http://127.0.0.1:9/manifest.json"], { cwd: new URL("..", import.meta.url), env: { ...process.env, ...envBase, NODE_OPTIONS: "" }, encoding: "utf8", windowsHide: true });
   check("pelo script do doctor também: recusado em voz alta, sem rede", direto.status === 1 && /--dry-run só vale com --fix/.test(direto.stderr) && direto.stdout === "", direto.stdout + direto.stderr);
+  const diretoJsonFix = spawnSync(process.execPath, ["kit/doctor.mjs", "--fix", "--json", "--registry-url", "http://127.0.0.1:9/manifest.json"], { cwd: new URL("..", import.meta.url), env: { ...process.env, ...envBase, NODE_OPTIONS: "" }, encoding: "utf8", windowsHide: true });
+  check("pelo script do doctor, --fix --json sem --dry-run também é recusado em voz alta, sem rede", diretoJsonFix.status === 1 && /--json e --fix não combinam/.test(diretoJsonFix.stderr) && diretoJsonFix.stdout === "", diretoJsonFix.stdout + diretoJsonFix.stderr);
   const uso = cli("--help").stdout;
   check("o uso documenta doctor --fix --dry-run", /doctor --fix --dry-run/.test(uso), uso.slice(0, 120));
   check("e a recusa não tocou em nada", foto() === antes);

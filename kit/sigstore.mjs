@@ -11,13 +11,13 @@ const FULCIO = "1.3.6.1.4.1.57264.1.";
 const recusa = (motivo) => { throw Object.assign(new Error(motivo), { recusa: true }); };
 const sha256 = (b) => createHash("sha256").update(b);
 
-/** Lê um TLV DER em `o`: `{ tag, v (conteúdo), fim }`; recusa comprimento ausente, indefinido ou além do buffer. */
+/** Lê um TLV DER em `o`: `{ tag, v (conteúdo), fim }`; recusa comprimento ausente, indefinido, longo para valor menor que 128 ou além do buffer. */
 function tlv(b, o) {
   const l = b[o + 1];
   let n = l;
   let i = o + 2;
   if (n > 127) { const k = n & 127; n = 0; for (let j = 0; j < k; j++) { n = n * 256 + b[i++]; } }
-  if (l === 128 || !(i + n <= b.length)) { recusa("DER: comprimento inválido"); }
+  if (l === 128 || (l > 128 && n < 128) || !(i + n <= b.length)) { recusa("DER: comprimento inválido"); }
   return { tag: b[o], v: b.subarray(i, i + n), fim: i + n };
 }
 
@@ -28,9 +28,9 @@ function filhos(b) {
   return r;
 }
 
-/** OID em notação pontuada; recusa o primeiro subidentificador que não cabe em 1.x ou 2.0 a 2.39 (byte de 120 em diante). */
+/** OID em notação pontuada; recusa OID vazio, o último subidentificador em continuação e o primeiro que não cabe em 1.x ou 2.0 a 2.39 (byte de 120 em diante). */
 function oid(b) {
-  if (b[0] > 119) { recusa("DER: OID inválido"); }
+  if (!b.length || b[0] > 119 || b.at(-1) & 128) { recusa("DER: OID inválido"); }
   const p = [Math.floor(b[0] / 40), b[0] % 40];
   for (let i = 1, n = 0; i < b.length; i++) { n = n * 128 + (b[i] & 127); if (!(b[i] & 128)) { p.push(n); n = 0; } }
   return p.join(".");

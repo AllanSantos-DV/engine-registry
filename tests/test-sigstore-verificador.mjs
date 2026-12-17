@@ -169,7 +169,13 @@ const real = (over = {}) => verificarAtestado({ bundle: REAL, digestHex: DIGEST,
 
 // ── PKI sintética (tests/_sigstore-sintetico.mjs) ─────────────────────────────────────────────────
 const POL = { emissor: ID.emissor, repositorio: ID.repo, workflow: ID.workflow, refs: [ID.ref] };
-const FORA_DA_CADEIA = /^rekor: integratedTime \S+ fora da validade do certificado da folha ou da cadeia$/;
+/** O OpenSSL recusa na cadeia o OID malformado antes do parser DER do kit: o encadeamento é neutralizado só para alcançar o parser. */
+const semOpenSsl = (fn) => {
+  const { checkIssued, verify } = X509Certificate.prototype;
+  Object.assign(X509Certificate.prototype, { checkIssued: () => true, verify: () => true });
+  try { return fn(); } finally { Object.assign(X509Certificate.prototype, { checkIssued, verify }); }
+};
+const FORA_DA_CADEIA =/^rekor: integratedTime \S+ fora da validade do certificado da folha ou da cadeia$/;
 const sint = (pki, bundle, over = {}) => verificarAtestado({ bundle, digestHex: sha256hex("artefato"), politica: POL, raiz: pki.raiz, agora: new Date("2026-06-02T00:00:00Z"), ...over });
 
 // ── caminho feliz sintético ───────────────────────────────────────────────────────────────────────
@@ -216,6 +222,9 @@ const sint = (pki, bundle, over = {}) => verificarAtestado({ bundle, digestHex: 
   recusado("DER com TLV sem o byte de comprimento é recusado", sint(pki, atestado(pki, { runnerDer: Buffer.from([0x0c]) })), /^DER: comprimento inválido$/);
   recusado("DER com comprimento indefinido (0x80) é recusado", sint(pki, atestado(pki, { runnerDer: Buffer.from([0x0c, 0x80]) })), /^DER: comprimento inválido$/);
   recusado("DER com o comprimento longo cortado é recusado", sint(pki, atestado(pki, { runnerDer: Buffer.from([0x0c, 0x82, 0x01]) })), /^DER: comprimento inválido$/);
+  recusado("DER com comprimento longo para valor menor que 128 (0x81 0x05) é recusado", sint(pki, atestado(pki, { runnerDer: Buffer.concat([Buffer.from([0x0c, 0x81, 0x05]), Buffer.from("hello")]) })), /^DER: comprimento inválido$/);
+  recusado("OID vazio é recusado, não decodificado como NaN.NaN", semOpenSsl(() => sint(pki, atestado(pki, { ekuExtra: der(0x06, Buffer.alloc(0)) }))), /DER: OID/);
+  recusado("OID com o último subidentificador ainda em continuação (bit 0x80) é recusado", semOpenSsl(() => sint(pki, atestado(pki, { ekuExtra: der(0x06, Buffer.from([0x2b, 0x81])) }))), /DER: OID/);
   recusado("OID com primeiro subidentificador multi-byte (2.999) é recusado, não decodificado errado", sint(pki, atestado(pki, { ekuExtra: der(0x06, Buffer.from([0x88, 0x37])) })), /DER: OID/);
   recusado("OID com primeiro subidentificador 120 ou mais em um byte é recusado", sint(pki, atestado(pki, { ekuExtra: der(0x06, Buffer.from([120])) })), /DER: OID/);
   const tipoEsc = sint(pki, atestado(pki, { tipo: "\u001b[31mx" }));

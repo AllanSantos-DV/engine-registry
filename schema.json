@@ -91,6 +91,7 @@
             "tag": { "type": "string", "description": "Template; aceita {version}." },
             "asset": { "type": "string", "description": "Template; aceita {version}, {platform}, {arch}." },
             "checksum": { "type": "string", "description": "Template do sidecar; aceita {asset}. OBRIGATÓRIO (fail-closed)." },
+            "size": { "type": "integer", "minimum": 0, "description": "Tamanho do artefato em bytes. Opcional e só informativo: o `fetch --dry-run` o mostra; sem ele diz \"tamanho não informado\". Não entra em nenhuma conferência." },
             "signature": {
               "type": "string",
               "default": "{asset}.sig",

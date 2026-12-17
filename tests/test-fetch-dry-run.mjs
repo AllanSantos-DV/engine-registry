@@ -1,0 +1,104 @@
+// test-fetch-dry-run.mjs — `engine-kit fetch <motor|app> --dry-run` mostra o que o fetch baixaria, sem baixar nem gravar nada.
+//
+// O que precisa ser verdade:
+//   • motor: o plano traz a versão que o registry resolve (ou a de --version, ou a do pin), o nome do artefato, o tamanho (só se o descritor informa `install.size`; senão null) e o destino;
+//   • app: o plano traz a versão do manifest e o nome de cada asset;
+//   • nada é baixado (o fetcher nunca é chamado) nem gravado: a pasta de destino nem é criada;
+//   • as recusas do fetch valem no plano: motor fora do manifest, pending-release, --version contra o pin;
+//   • pelo CLI: texto `PLANO <motor>: baixaria ...` com "tamanho não informado" ou o tamanho, --json no formato do plano (state PLANO), --com-assinaturas não combina e o verbo aparece no uso, no README e no completion.
+// Hermético: registry de memória (o CLI roda numa cópia do kit sem nenhum artefato na rede falsa: qualquer download seria 404), HOME e ENGINE_KIT_HOME isolados.
+//
+//   node tests/test-fetch-dry-run.mjs
+import "./_tmp.mjs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+
+const RUN = mkdtempSync(join(tmpdir(), "ft-dry-"));
+const KIT_HOME = join(RUN, "kit-home");
+mkdirSync(KIT_HOME, { recursive: true });
+Object.assign(process.env, { HOME: RUN, USERPROFILE: RUN, ENGINE_KIT_HOME: KIT_HOME });
+const { criarRegistroFalso } = await import("./_registro-falso.mjs");
+const { criarCliOffline } = await import("./_kit-copiado.mjs");
+const { fetchCommand } = await import("../kit/fetch.mjs");
+const { pin } = await import("../kit/index.mjs");
+const { registry } = await criarRegistroFalso(RUN);
+
+let failures = 0;
+const check = (name, cond, detail = "") => { if (!cond) failures++; console.log(`${cond ? "  OK  " : " FALHA"} ${name}${!cond && detail ? ` — ${detail}` : ""}`); };
+let seq = 0;
+const pasta = () => join(RUN, `dest-${++seq}`);
+
+const reg = registry({ "dry-sem-tamanho": "2.0.0", "dry-com-tamanho": "2.0.0", "dry-fixado": "2.0.0", "dry-pendente": "2.0.0" });
+reg.manifest.engines.find((e) => e.name === "dry-com-tamanho").install.size = 1234567;
+reg.manifest.engines.find((e) => e.name === "dry-pendente").status = "pending-release";
+reg.manifest.apps = [{ name: "dry-app", version: "3.1.0", summary: "app", platforms: ["any"], release: { repo: "x/y", tag: "dry-app-v{version}", assets: [{ name: "dry-app-{version}.tgz", platform: "any", checksum: "{asset}.sha256" }] } }];
+pin("dry-fixado", "1.5.0");
+let baixou = 0;
+const fetcher = async () => { baixou++; throw new Error("o dry-run não baixa"); };
+const appGet = async () => { baixou++; throw new Error("o dry-run não baixa"); };
+const plano = (nome, extra = {}) => { const destDir = pasta(); return fetchCommand(nome, { bundled: reg.manifest, manifest: reg.manifest, fetcher, appGet, dryRun: true, destDir, ...extra }).then((r) => ({ r, destDir })); };
+
+console.log("== o plano do motor ==");
+{
+  const { r, destDir } = await plano("dry-sem-tamanho");
+  const f = r.files?.[0];
+  check("versão, nome do artefato e destino; tamanho null sem o campo no descritor", r.ok && r.dryRun === true && r.plan === "baixar" && r.kind === "engine" && r.version === "2.0.0" && f?.name === "dry-sem-tamanho.tgz" && f.path === join(destDir, "dry-sem-tamanho.tgz") && f.size === null, JSON.stringify(r));
+  check("nada baixado e a pasta de destino nem foi criada", baixou === 0 && !existsSync(destDir), String(baixou));
+  const c = (await plano("dry-com-tamanho")).r;
+  check("o tamanho aparece quando o descritor o informa (install.size)", c.ok && c.files[0].size === 1234567, JSON.stringify(c));
+  const v = (await plano("dry-sem-tamanho", { version: "1.0.0" })).r;
+  check("--version pedida entra no plano, com o nome do artefato dessa versão", v.ok && v.version === "1.0.0", JSON.stringify(v));
+  const p = (await plano("dry-fixado")).r;
+  check("o pin vale como no fetch: o plano é da versão fixada", p.ok && p.version === "1.5.0", JSON.stringify(p));
+  const contra = (await plano("dry-fixado", { version: "9.9.9" })).r;
+  check("--version contra o pin é recusada como no fetch", contra.ok === false && /fixado em v1\.5\.0/.test(contra.reason), JSON.stringify(contra));
+  const pend = (await plano("dry-pendente")).r;
+  check("pending-release é recusado como no fetch", pend.ok === false && /pending-release/.test(pend.reason), JSON.stringify(pend));
+  const x = (await plano("motor-que-nao-existe")).r;
+  check("motor fora do manifest é recusado com o motivo", x.ok === false && /não é motor nem app/.test(x.reason), JSON.stringify(x));
+}
+
+console.log("\n== o plano do app ==");
+{
+  const { r, destDir } = await plano("dry-app");
+  check("versão do manifest e o nome de cada asset no destino, sem tamanho", r.ok && r.dryRun && r.kind === "app" && r.version === "3.1.0" && r.files.length === 1 && r.files[0].name === "dry-app-3.1.0.tgz" && r.files[0].path === join(destDir, "dry-app-3.1.0.tgz") && r.files[0].size === null, JSON.stringify(r));
+  check("nada baixado nem gravado", baixou === 0 && !existsSync(destDir));
+}
+
+console.log("\n== pelo CLI ==");
+{
+  const { cli } = await criarCliOffline(RUN, { manifest: reg.manifest, artefatos: {} });
+  const d = pasta();
+  const t = cli("fetch", "dry-sem-tamanho", "--dry-run", "--dest", d);
+  check("texto: PLANO com versão, artefato, tamanho não informado e destino; exit 0", t.status === 0 && /^PLANO dry-sem-tamanho: baixaria v2\.0\.0/.test(t.stdout) && /dry-sem-tamanho\.tgz/.test(t.stdout) && /tamanho não informado/.test(t.stdout) && t.stdout.includes(d), t.stdout + t.stderr);
+  check("o CLI não criou a pasta de destino", !existsSync(d));
+  const j = cli("fetch", "dry-com-tamanho", "--dry-run", "--json", "--dest", d);
+  const o = (() => { try { return JSON.parse(j.stdout); } catch { return null; } })();
+  check("--json: ok, state PLANO, plan baixar, versão e arquivos com o tamanho", j.status === 0 && o?.ok === true && o.state === "PLANO" && o.plan === "baixar" && o.version === "2.0.0" && o.files?.[0]?.size === 1234567 && /1234567 bytes/.test(o.detail), j.stdout + j.stderr);
+  const tam = cli("fetch", "dry-com-tamanho", "--dry-run", "--dest", d);
+  check("texto com tamanho informado mostra os bytes", /1234567 bytes/.test(tam.stdout), tam.stdout);
+  const app = cli("fetch", "dry-app", "--dry-run", "--dest", d);
+  check("app pelo CLI: PLANO com o asset", app.status === 0 && /PLANO dry-app: baixaria v3\.1\.0/.test(app.stdout) && /dry-app-3\.1\.0\.tgz/.test(app.stdout), app.stdout + app.stderr);
+  const rec = cli("fetch", "motor-que-nao-existe", "--dry-run");
+  check("recusa pelo CLI: exit 1 com o motivo", rec.status === 1 && /FALHOU motor-que-nao-existe/.test(rec.stderr), rec.stderr);
+  const sig = cli("fetch", "dry-sem-tamanho", "--dry-run", "--com-assinaturas", "--dest", d);
+  check("--com-assinaturas não combina com --dry-run", sig.status === 1 && /--dry-run não combina com --com-assinaturas/.test(sig.stderr) && !existsSync(d), sig.stderr);
+  const lote = cli("fetch", "--instalados", "--dry-run", "--dest", d);
+  check("em lote (--instalados) o plano também vale e não grava", lote.status === 0 && !existsSync(d), lote.stdout + lote.stderr);
+}
+
+console.log("\n== documentado ==");
+{
+  const { readFileSync } = await import("node:fs");
+  const raiz = new URL("..", import.meta.url);
+  const cli = readFileSync(new URL("kit/cli.mjs", raiz), "utf8"), readme = readFileSync(new URL("README.md", raiz), "utf8");
+  const flags = cli.match(/^\s+fetch: \[(.*)\],?$/m)?.[1] ?? "";
+  check("--dry-run está em FLAGS.fetch (o completion sai dele)", /"--dry-run"/.test(flags), flags);
+  check("o USAGE descreve o fetch --dry-run", /engine-kit fetch <motor\|app> --dry-run/.test(cli));
+  check("o README descreve o fetch --dry-run", /engine-kit fetch <motor\|app> --dry-run/.test(readme));
+}
+
+rmSync(RUN, { recursive: true, force: true });
+console.log(`\n== ${failures === 0 ? "TUDO VERDE" : `${failures} FALHA(S)`} ==`);
+process.exit(failures === 0 ? 0 : 1);

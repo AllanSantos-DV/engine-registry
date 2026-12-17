@@ -52,12 +52,12 @@ let seq = 0;
  * Roda o `provision` de um motor novo (home limpo) no registry falso. `embarcada` é a política do manifest embarcado (a cópia do kit lê o arquivo a cada
  * chamada) e `servida` a que o registry declara; `api(hex)` devolve o corpo da API de atestados (ou null para 404) e `semSig` tira o .sig da rede.
  */
-async function caso({ embarcada = POLITICA, servida = embarcada, api, semSig = true, trustedKeys, publicRegistry = true } = {}) {
+async function caso({ embarcada = POLITICA, servida = embarcada, api, semSig = true, trustedKeys, publicRegistry = true, chaveEmbarcada } = {}) {
   const nome = `motor-${++seq}`;
   const { manifest, fetcher, artefatos } = fab.registry({ [nome]: "1.0.0" });
   const install = manifest.engines[0].install;
   if (servida) { install.attestation = servida; }
-  writeFileSync(embarcadoEm, JSON.stringify({ engines: [{ name: nome, install: { publicKey: install.publicKey, ...(embarcada ? { attestation: embarcada } : {}) } }] }));
+  writeFileSync(embarcadoEm, JSON.stringify({ engines: [{ name: nome, install: { publicKey: chaveEmbarcada ?? install.publicKey, ...(embarcada ? { attestation: embarcada } : {}) } }] }));
   const hex = sha256hex(artefatos[nome].tgz);
   const motor = { ...(await K.resolve(nome, { manifest })).engine, publicRegistry };
   const chamadas = { api: [], sig: 0 };
@@ -182,6 +182,12 @@ const valido = (hex) => resposta(bundleDe(hex));
 {
   const c = await caso({ api: valido, trustedKeys: (_, nome) => ({ [nome]: "ab".repeat(32) }) });
   recusado("a chave fixada pelo consumidor segue valendo: chave do registry diferente da fixada recusa mesmo com atestado válido", c.r, /FIXADA/);
+}
+
+{
+  const c = await caso({ api: valido, chaveEmbarcada: "ab".repeat(32) });
+  recusado("chave embarcada diferente da servida pelo registry recusa mesmo com política e atestado válido, como o ensure sem política", c.r, /FIXADA/);
+  check("a chave divergente recusa antes de consultar o atestado, e nada fica instalado", c.chamadas.api.length === 0 && c.chamadas.sig === 0 && c.nada, JSON.stringify(c.chamadas));
 }
 
 {

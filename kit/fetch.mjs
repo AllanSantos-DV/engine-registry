@@ -11,7 +11,7 @@ import { verifyDigest, DEFAULT_ALGORITHM } from "./signature.mjs";
 import { createReadStream, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
-import { verifyAppRelease, findApp } from "./app-release.mjs";
+import { verifyAppRelease, findApp, appAssetUrls } from "./app-release.mjs";
 import { embarcado, pinFor } from "./ensure.mjs";
 import { verifyRoot } from "./diagnose.mjs";
 export { verifyRoot };
@@ -53,17 +53,20 @@ export async function versaoDivergente(arquivo, engine) {
  * A conferência é a do `provision`: o sha256 do sidecar é o hash do artefato gravado e a assinatura Ed25519 confere, sobre esse hash, com a chave dada.
  * Falha apaga o que gravou. Nunca lança.
  * @param {string} arquivo artefato.
- * @param {{sha256:Buffer|string, sig:Buffer|string, publicKey:string, algorithm?:string}} sidecars os bytes dos dois sidecars e a chave do manifest embarcado.
- * @returns {Promise<{ok:true, paths:string[]} | {ok:false, reason:string}>} `paths` = o .sha256 e o .sig gravados.
+ * Motor atestado (o artefato já passou pelo atestado Sigstore e o `provision` não busca o .sig): `atestado:true` grava só o .sha256.
+ * @param {{sha256:Buffer|string, sig?:Buffer|string, publicKey?:string, algorithm?:string, atestado?:boolean}} sidecars os bytes dos sidecars e a chave do manifest embarcado; `sig` e `publicKey` só são dispensados com `atestado`.
+ * @returns {Promise<{ok:true, paths:string[]} | {ok:false, reason:string}>} `paths` = o .sha256 e, fora do `atestado`, o .sig gravados.
  */
-export async function salvarSidecars(arquivo, { sha256, sig, publicKey, algorithm = DEFAULT_ALGORITHM }) {
+export async function salvarSidecars(arquivo, { sha256, sig, publicKey, algorithm = DEFAULT_ALGORITHM, atestado = false }) {
   let digest;
   try { digest = await digestDe(arquivo); } catch (e) { return { ok: false, reason: `não consegui ler ${arquivo}: ${e.message}` }; }
   const dito = String(sha256).trim().split(/\s+/)[0].toLowerCase();
   if (dito !== digest.toString("hex")) { return { ok: false, reason: `sidecar .sha256 (${dito.slice(0, 12)}…) não é o hash do artefato gravado → ABORT` }; }
-  const v = verifyDigest(digest, sig, publicKey, { algorithm });
-  if (!v.ok) { return v; }
-  const gravar = [[`${arquivo}.sha256`, sha256], [`${arquivo}.sig`, sig]];
+  if (!atestado) {
+    const v = verifyDigest(digest, sig, publicKey, { algorithm });
+    if (!v.ok) { return v; }
+  }
+  const gravar = [[`${arquivo}.sha256`, sha256], ...(atestado ? [] : [[`${arquivo}.sig`, sig]])];
   try {
     for (const [p, bytes] of gravar) { writeFileSync(`${p}.part`, bytes); renameSync(`${p}.part`, p); }
   } catch (e) {
@@ -84,10 +87,11 @@ export async function salvarSidecars(arquivo, { sha256, sig, publicKey, algorith
  * @param {Function=} opts.fetcher download injetável do motor (testes).
  * @param {Function=} opts.appGet download injetável do app (testes).
  * @param {boolean=} opts.soMotor recusa o que não é motor do manifest embarcado (o app que um documento do `export` citasse).
- * @param {boolean=} opts.comAssinaturas só motor: grava também `<artefato>.sha256` e `<artefato>.sig`, os que foram conferidos (`salvarSidecars`), e os lista em `files` com `sidecar`.
+ * @param {boolean=} opts.dryRun só planeja: resolve o descritor como o fetch e devolve `{ ok, dryRun, plan:"baixar", kind, version, files:{name, path, size}[] }` sem baixar nem gravar nada (nem criar a pasta de destino); `size` só vem de `install.size` do descritor do motor, senão null.
+ * @param {boolean=} opts.comAssinaturas só motor: grava também `<artefato>.sha256` e `<artefato>.sig`, os que foram conferidos (`salvarSidecars`); o motor atestado não tem .sig e grava só o .sha256, e os lista em `files` com `sidecar`.
  * @returns {Promise<{ok:true, kind:"engine"|"app", version:string, files:{path:string, signed?:boolean, sidecar?:string}[]} | {ok:false, reason:string}>}
  */
-export async function fetchCommand(name, { version, registryUrl, destDir = process.cwd(), bundled, manifest, fetcher, appGet, comAssinaturas = false, soMotor = false, log = () => {} } = {}) {
+export async function fetchCommand(name, { version, registryUrl, destDir = process.cwd(), bundled, manifest, fetcher, appGet, comAssinaturas = false, soMotor = false, dryRun = false, log = () => {} } = {}) {
   const { local, reason } = embarcado(bundled);
   if (!local) { return { ok: false, reason }; }
 
@@ -100,6 +104,7 @@ export async function fetchCommand(name, { version, registryUrl, destDir = proce
     const r = await resolve(name, { version: version ?? pin, registryUrl, refresh: true, ...(manifest ? { manifest } : {}) });
     if (r.ok && r.engine.status === "pending-release") { return { ok: false, reason: `${name} ainda não publicou release (status: pending-release)` }; }
     if (!r.ok) { return { ok: false, reason: r.reason }; }
+    if (dryRun) { return { ok: true, dryRun: true, plan: "baixar", kind: "engine", version: r.engine.version, files: [{ name: r.engine.assetName, path: join(destDir, r.engine.assetName), size: Number.isSafeInteger(r.engine.install.size) && r.engine.install.size >= 0 ? r.engine.install.size : null }], ...(r.engine.staleCache ? { staleCache: true } : {}) }; }
     const vistos = {};
     const guarda = async (url, ...resto) => {
       const bytes = await (fetcher ?? fetchBuf)(url, ...resto);
@@ -112,9 +117,9 @@ export async function fetchCommand(name, { version, registryUrl, destDir = proce
     if (dif) { rmSync(f.path, { force: true }); return { ok: false, reason: dif }; }
     const files = [{ path: f.path, signed: f.signed, ...(f.attested ? { attested: true } : {}) }];
     if (comAssinaturas) {
-      const s = await salvarSidecars(f.path, { sha256: vistos[r.engine.checksumUrl], sig: vistos[r.engine.signatureUrl], publicKey: r.engine.install?.publicKey ?? publicKey, algorithm: r.engine.install?.signatureAlgorithm });
+      const s = await salvarSidecars(f.path, { sha256: vistos[r.engine.checksumUrl], sig: vistos[r.engine.signatureUrl], publicKey: r.engine.install?.publicKey ?? publicKey, algorithm: r.engine.install?.signatureAlgorithm, atestado: f.attested === true });
       if (!s.ok) { rmSync(f.path, { force: true }); return { ok: false, reason: `${name}: ${s.reason}` }; }
-      files.push(...s.paths.map((path, i) => ({ path, sidecar: ["sha256", "sig"][i] })));
+      files.push(...s.paths.map((path) => ({ path, sidecar: path.endsWith(".sig") ? "sig" : "sha256" })));
     }
     return { ok: true, kind: "engine", version: f.version, files, ...(r.engine.staleCache ? { staleCache: true } : {}) };
   }
@@ -128,6 +133,7 @@ export async function fetchCommand(name, { version, registryUrl, destDir = proce
   }
   if (comAssinaturas) { return { ok: false, reason: `${name} é app: --com-assinaturas vale só para motor` }; }
   const app = version ? { ...found.app, version } : found.app;
+  if (dryRun) { return { ok: true, dryRun: true, plan: "baixar", kind: "app", version: app.version, files: appAssetUrls(app).assets.map((a) => ({ name: a.name, path: join(destDir, a.name), size: null })) }; }
   const v = await verifyAppRelease(app, { log, destDir, ...(appGet ? { get: appGet } : {}) });
   return v.ok ? { ok: true, kind: "app", version: app.version, files: v.assets.map((a) => ({ path: a.path, signed: a.signed })) } : v;
 }

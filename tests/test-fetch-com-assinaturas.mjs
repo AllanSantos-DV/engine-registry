@@ -217,6 +217,33 @@ console.log("\n== chave rotacionada pelo registry ==");
   check("com a rotação assinada pela chave embarcada, o fetch --com-assinaturas confere os sidecars com a chave rotacionada", r.ok === true && JSON.stringify(lista(d)) === JSON.stringify(["sig-rot.tgz", "sig-rot.tgz.sha256", "sig-rot.tgz.sig"]), JSON.stringify([r, lista(d)]));
 }
 
+console.log("\n== motor atestado (política no manifest embarcado): sem .sig, o artefato conferido fica só com o .sha256 ==");
+{
+  const { ID, atestado, novaPki, sha256hex } = await import("./_sigstore-sintetico.mjs");
+  const pki = novaPki();
+  const politica = { repositorio: "dono/repo", workflow: "atestar.yml", refs: ["refs/heads/main"] };
+  const reg = registry({ "att-a": "2.0.0" });
+  const a = reg.artefatos["att-a"];
+  reg.manifest.engines[0].install.attestation = politica;
+  a.sig = Buffer.from("lixo: o .sig não pode ser consultado");
+  const hex = sha256hex(a.tgz);
+  const { folhaDer, ...bundle } = atestado(pki, { digest: { sha256: hex }, id: { ...ID, repo: politica.repositorio, workflow: politica.workflow, ref: politica.refs[0] } });
+  const extras = { [`https://api.github.com/repos/${politica.repositorio}/attestations/sha256:${hex}`]: Buffer.from(JSON.stringify({ attestations: [{ bundle }] })) };
+  const { cli } = await criarCliOffline(RUN, { manifest: reg.manifest, artefatos: reg.artefatos, extras });
+  writeFileSync(join(RUN, "kit-copiado", "kit", "sigstore-raiz.mjs"), `export const RAIZ = ${JSON.stringify(pki.raiz)};\n`);
+
+  const d = pasta("att");
+  const r = cli("fetch", "att-a", "--com-assinaturas", "--dest", d);
+  check("exit 0 e o texto diz atestado conferido e sha256 conferido", r.status === 0 && /atestado Sigstore conferido/.test(r.stdout) && /sha256 conferido contra o artefato/.test(r.stdout), r.stdout + r.stderr);
+  check("o artefato conferido não é apagado e a pasta tem só ele e o .sha256 (não há .sig a gravar)", JSON.stringify(lista(d)) === JSON.stringify(["att-a.tgz", "att-a.tgz.sha256"]), lista(d).join(", ") + r.stderr);
+  check("os dois arquivos são byte a byte os da release", ler(join(d, "att-a.tgz")).equals(a.tgz) && ler(join(d, "att-a.tgz.sha256")).equals(a.sha256));
+
+  const dj = pasta("att");
+  const rj = cli("fetch", "att-a", "--com-assinaturas", "--json", "--dest", dj);
+  const j = (() => { try { return JSON.parse(rj.stdout); } catch { return null; } })();
+  check("--json: BAIXADO com o artefato atestado e o sidecar sha256, sem entrada de .sig", rj.status === 0 && j?.state === "BAIXADO" && j.files?.length === 2 && j.files[0].attested === true && j.files[1].sidecar === "sha256" && basename(j.files[1].path) === "att-a.tgz.sha256", rj.stdout + rj.stderr);
+}
+
 rmSync(RUN, { recursive: true, force: true });
 console.log(`\n== ${failures === 0 ? "TUDO VERDE" : `${failures} FALHA(S)`} ==`);
 process.exit(failures === 0 ? 0 : 1);

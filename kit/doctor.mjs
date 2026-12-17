@@ -19,7 +19,7 @@
 import { rmSync } from "node:fs";
 import { provision, autoUpdateEnabled } from "./provision.mjs";
 import { religador, aposReligar } from "./religar.mjs";
-import { diagnoseEngines, engineView, detailLines, decisaoDoFix, planoDoFix, DRY_RUN_SEM_FIX, SEM_ACAO } from "./diagnose.mjs";
+import { diagnoseEngines, engineView, detailLines, decisaoDoFix, planoDoFix, DRY_RUN_SEM_FIX, JSON_FIX_SEM_DRY_RUN, SEM_ACAO } from "./diagnose.mjs";
 import { firstContactKeys } from "./trust.mjs";
 import { keysWithoutBackup, backupReminder } from "./key-backup.mjs";
 
@@ -30,7 +30,8 @@ const doFix = args.includes("--fix");
 const dryRun = args.includes("--dry-run");
 if (dryRun && !doFix) { console.error(DRY_RUN_SEM_FIX); process.exit(1); }
 const soPorErro = args.includes("--exit-por-erro");
-const asJson = args.includes("--json") && (!doFix || dryRun);
+const asJson = args.includes("--json");
+if (asJson && doFix && !dryRun) { console.error(JSON_FIX_SEM_DRY_RUN); process.exit(1); }
 const say = (m) => { if (!asJson) console.log(m); };
 const onlyIdx = args.indexOf("--engine");
 const only = onlyIdx === -1 ? null : args[onlyIdx + 1];

@@ -1,7 +1,7 @@
 // test-mcp-doctor-lista-export.mjs — o `engine-kit mcp` ganha parâmetros opcionais em engine_doctor (`engine`, `verify`) e engine_list (`apps`) e a tool engine_export, sem gravar nada.
 //
 // O que precisa ser verdade:
-//   • sem argumentos, engine_doctor e engine_list devolvem o que devolviam antes, e o tools/list ganha engine_export (catorze tools depois das irmãs e do job de conferência, nenhuma de escrita);
+//   • sem argumentos, engine_doctor e engine_list devolvem o que devolviam antes, e o tools/list ganha engine_export (quinze tools depois das irmãs e do job de conferência, nenhuma de escrita);
 //   • engine_doctor com `engine` devolve só esse motor, e motor fora do manifest volta com isError:true e o motivo;
 //   • engine_doctor com `verify:true` confere a integridade da pasta instalada (ADULTERADO, com `integrity`); sem `verify` o mesmo motor não é conferido;
 //   • engine_list com `apps:true` acrescenta os apps do manifest; sem ele não há o campo `apps`;
@@ -48,7 +48,7 @@ console.log("== o que o tools/list mostra ==");
   check("engine_doctor aceita `engine` (texto) e `verify` (booleano), nenhum obrigatório", por.engine_doctor?.inputSchema.properties.engine?.type === "string" && por.engine_doctor.inputSchema.properties.verify?.type === "boolean" && por.engine_doctor.inputSchema.required.length === 0, JSON.stringify(por.engine_doctor?.inputSchema));
   check("engine_list aceita `apps` (booleano), opcional", por.engine_list?.inputSchema.properties.apps?.type === "boolean" && por.engine_list.inputSchema.required.length === 0, JSON.stringify(por.engine_list?.inputSchema));
   check("engine_export existe, sem argumentos", por.engine_export?.inputSchema.type === "object" && Object.keys(por.engine_export.inputSchema.properties).length === 0, JSON.stringify(por.engine_export));
-  check("são catorze tools e nenhuma é de escrita (engine_import_plan só planeja)", tools.length === 14 && !tools.filter((t) => t.name !== "engine_import_plan").some((t) => /ensure|pin|stop|update|rollback|restaur|fetch|register|import/i.test(t.name)), tools.map((t) => t.name).join());
+  check("são quinze tools e nenhuma é de escrita (engine_import_plan só planeja)", tools.length === 15 && !tools.filter((t) => t.name !== "engine_import_plan").some((t) => /ensure|pin|stop|update|rollback|restaur|fetch|register|import/i.test(t.name)), tools.map((t) => t.name).join());
   check("as descrições dizem o que os parâmetros novos fazem", /engine/i.test(por.engine_doctor?.description ?? "") && /verify|integridade/i.test(por.engine_doctor?.description ?? "") && /apps/i.test(por.engine_list?.description ?? "") && /import/i.test(por.engine_export?.description ?? ""), JSON.stringify([por.engine_doctor?.description, por.engine_list?.description, por.engine_export?.description]));
 }
 

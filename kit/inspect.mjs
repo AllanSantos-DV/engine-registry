@@ -195,6 +195,24 @@ export async function infoCommand(name, { bundled } = {}) {
 }
 
 /**
+ * `engine-kit versions <motor|app>`: as versões que o kit conhece de um motor, da mais nova para a mais velha. O registry só expõe a versão atual (a do manifest),
+ * marcada `registry`; a instalada e a do pin entram com a marca delas, e a mesma versão junta as marcas. Sem rede e sem gravar.
+ * @param {string} name motor ou app.
+ * @param {{bundled?:object}=} opts `bundled` = manifest embarcado (testes).
+ * @returns {Promise<{ok:true, name:string, kind:string, versions:{version:string, registry:boolean, installed:boolean, pinned:boolean, release:string|null}[], nota:string} | {ok:false, reason:string}>}
+ */
+export async function versionsCommand(name, { bundled } = {}) {
+  const i = await infoCommand(name, { bundled });
+  if (!i.ok) { return i; }
+  const local = bundled ?? embeddedManifest();
+  const origem = [...(local.engines ?? []), ...(local.apps ?? [])].find((e) => e.name === name);
+  const { repo, tag } = origem.install ?? origem.release ?? {};
+  const versions = [...new Set([origem.version, i.installed, i.pin].filter(Boolean))].sort((a, b) => cmpVer(b, a))
+    .map((version) => ({ version, registry: version === origem.version, installed: version === i.installed, pinned: version === i.pin, release: releaseUrl(repo, tag, version) }));
+  return { ok: true, name, kind: i.kind, versions, nota: "o registry expõe só a versão atual de cada motor; as outras linhas são a versão instalada e a fixada nesta máquina" };
+}
+
+/**
  * `engine-kit url <motor>`: o endereço do daemon vivo, lido do anúncio dele (`discover`). Só url, versão e pid: o `shutdownToken` do anúncio não sai daqui.
  * @param {string} name motor.
  * @param {{manifest?:object}=} opts `manifest` = manifest dos motores no lugar do embarcado (o descritor já resolvido, ou testes).
