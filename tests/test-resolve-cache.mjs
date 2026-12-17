@@ -13,7 +13,7 @@ process.env.USERPROFILE = HOME; // homedir() é lido no import do resolve.mjs
 const { resolve } = await import("../kit/resolve.mjs");
 
 const manifestFor = (version) => ({
-  engines: [{ name: "x", version, home: "~/.x", install: { repo: "o/r", tag: "x-v{version}", asset: "x.tgz", checksum: "{asset}.sha256" } }],
+  engines: [{ name: "x", version, home: "~/.x", install: { repo: "o/r", tag: "x-v{version}", asset: "x.tgz", checksum: "{asset}.sha256", entry: "bin/x.mjs" } }],
 });
 let served = manifestFor("0.9.0");
 const server = createServer((_req, res) => res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(served)));

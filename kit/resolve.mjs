@@ -2,15 +2,14 @@
 // Ordem: cache local fresco -> registry remoto -> cache obsoleto (degradação sinalizada).
 // NUNCA lança: devolve { ok:false, reason } para o consumidor decidir (fail-loud no caller).
 import { mkdirSync, readFileSync, writeFileSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { join, isAbsolute } from "node:path";
 import { homedir } from "node:os";
-import { fetchBuf, descritorRecusado } from "./provision.mjs";
+import { fetchBuf, descritorRecusado, foraDoHome } from "./provision.mjs";
 import { sha256 } from "./signature.mjs";
 
-export const DEFAULT_REGISTRY_URL =
-  "https://raw.githubusercontent.com/AllanSantos-DV/engine-registry/main/manifest.json";
+export const DEFAULT_REGISTRY_URL = "https://raw.githubusercontent.com/AllanSantos-DV/engine-registry/main/manifest.json";
 
-const CACHE_DIR = join(homedir(), ".engine-kit"); const CACHE = join(CACHE_DIR, "manifest.json");
+const CACHE_DIR = join(homedir(), ".engine-kit"), CACHE = join(CACHE_DIR, "manifest.json");
 // 6h
 const CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 
@@ -20,8 +19,7 @@ export function expandHome(p) { return p.startsWith("~") ? join(homedir(), p.sli
 export const target = () => `${process.platform}-${process.arch}`;
 
 /** Motivo da recusa quando o motor não tem build para esta máquina (`platforms` do descritor), ou null. */
-export const platformReason = ({ name, platforms: p = [] }, plat = target()) =>
-  p.length && !p.includes("any") && !p.includes(plat) ? `${name} não tem build para ${plat} (suporta: ${p.join(", ")})` : null;
+export const platformReason = ({ name, platforms: p = [] }, plat = target()) => p.length && !p.includes("any") && !p.includes(plat) ? `${name} não tem build para ${plat} (suporta: ${p.join(", ")})` : null;
 
 /** Substitui {version}, {platform}, {arch}, {asset} num template. */
 export const fill = (tpl, vars) => String(tpl).replace(/\{(\w+)\}/g, (m, k) => (k in vars ? vars[k] : m));
@@ -29,9 +27,7 @@ export const fill = (tpl, vars) => String(tpl).replace(/\{(\w+)\}/g, (m, k) => (
 /** Cada registry tem o seu cache: o descritor de um registry próprio nunca serve ao público. */
 const cacheFile = (url) => (url === DEFAULT_REGISTRY_URL ? CACHE : join(CACHE_DIR, `manifest-${sha256(url, "hex").slice(0, 12)}.json`));
 
-function readCache(file) {
-  try { return { manifest: JSON.parse(readFileSync(file, "utf8")), stale: Date.now() - statSync(file).mtimeMs > CACHE_TTL_MS }; } catch { return null; }
-}
+function readCache(file) { try { return { manifest: JSON.parse(readFileSync(file, "utf8")), stale: Date.now() - statSync(file).mtimeMs > CACHE_TTL_MS }; } catch { return null; } }
 
 /**
  * Devolve o descritor do motor `name`, já com caminhos expandidos e URLs montadas.
@@ -70,25 +66,21 @@ export async function resolve(name, { registryUrl = DEFAULT_REGISTRY_URL, allowN
 
   const found = (manifest.engines ?? []).find((e) => e.name === name); if (!found) { return { ok: false, reason: `motor "${name}" não existe no registry` }; }
 
-  const v = version ?? found.version; const vars = { version: v, platform: process.platform, arch: process.arch };
-  const install = { ...found.install, ...found.install.byPlatform?.[target()] }; const asset = fill(install.asset, vars);
+  const v = version ?? found.version, vars = { version: v, platform: process.platform, arch: process.arch }; const install = { ...found.install, ...found.install?.byPlatform?.[target()] }, asset = fill(install.asset, vars);
   const base = `https://github.com/${install.repo}/releases/download/${fill(install.tag, vars)}`;
   // Sidecar de assinatura: template opcional, default `<asset>.sig`. A URL é sempre montada —
   // quem decide se ela é OBRIGATÓRIA é o provision, olhando publicKey/signatureRequired.
   const sigName = fill(install.signature ?? "{asset}.sig", { ...vars, asset });
 
-  const bad = descritorRecusado({ ...found, install, homeDir: expandHome(found.home) }); if (bad) { return bad; }
+  const home = found.home, homeDir = expandHome(String(home)); if (!isAbsolute(homeDir) || foraDoHome(homedir(), join(homeDir, ".."))) { return { ok: false, reason: `${name}: home "${home}" não fica dentro de ${homedir()}` }; }
 
-  return {
-    ok: true,
-    engine: {
-      ...found, install, version: v, homeDir: expandHome(found.home), assetName: asset, assetUrl: `${base}/${asset}`, checksumUrl: `${base}/${fill(install.checksum, { ...vars, asset })}`, signatureName: sigName, signatureUrl: `${base}/${sigName}`,
-      /** true = o descritor veio do registry público (nem manifest entregue, nem `registryUrl` próprio). */
-      publicRegistry: !given && registryUrl === DEFAULT_REGISTRY_URL,
-      /** true = o descritor veio de um cache VENCIDO porque o registry não respondeu. */
-      staleCache: degraded,
-      /** true = esta resolução não falou com o registry (cache fresco, sem rede, ou falha). */
-      offline,
-    },
-  };
+  const engine = {
+    ...found, install, version: v, homeDir, assetName: asset, assetUrl: `${base}/${asset}`, checksumUrl: `${base}/${fill(install.checksum, { ...vars, asset })}`, signatureName: sigName, signatureUrl: `${base}/${sigName}`,
+    /** true = o descritor veio do registry público (nem manifest entregue, nem `registryUrl` próprio). */
+    publicRegistry: !given && registryUrl === DEFAULT_REGISTRY_URL,
+    /** true = o descritor veio de um cache VENCIDO porque o registry não respondeu. */
+    staleCache: degraded,
+    /** true = esta resolução não falou com o registry (cache fresco, sem rede, ou falha). */
+    offline,
+  }; return descritorRecusado(engine, 0, 1) ?? { ok: true, engine };
 }

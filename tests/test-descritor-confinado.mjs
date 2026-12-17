@@ -5,6 +5,11 @@
 //     um valor que muda o host ou a porta é recusado com a razão, e o token do anúncio não sai da máquina nem vai a outra porta;
 //   • `extractTo`, `entry` e `runtimeFile` que escapam do home (ou `extractTo` igual ao próprio home) são recusados pelo `resolve`, pelo
 //     `provision` (antes de qualquer rename ou rmTree) e pelo `lifecycle` (que não lança o executável de fora), sem tocar o que há fora;
+//     o `discover` não lê o anúncio de outro motor por um `runtimeFile` que sobe do home; o motor self-managed também não escapa por `extractTo`;
+//   • o `home` do descritor fica dentro do home do usuário (nunca o próprio home dele, nunca relativo);
+//   • valor que não é texto (`entry: 0`, `extractTo` numérico, `home` numérico) vira recusa com a razão, nunca TypeError;
+//   • `extractTo`, `entry` e `runtimeFile` com barra final ou com segmento que termina em espaço ou ponto (que o Windows lê como outro nome, `.. ` como o pai) são recusados; `.` e `..` como segmento seguem valendo;
+//   • `shutdownPath`, `updatePath` e `healthPath` que começam com `//` são recusados como os demais;
 //   • o `ensureHome` do cliente compartilhado não lança o executável de um descritor assim;
 //   • o descritor legítimo continua passando: todo motor do manifest embarcado resolve (inclusive o self-managed com `extractTo: "."`).
 // Hermético: HOME e ENGINE_KIT_HOME isolados; o daemon "do outro lado" é um servidor HTTP em 127.0.0.1:0; nenhum daemon real é tocado.
@@ -35,12 +40,13 @@ const escuta = (porta, handler) => new Promise((ok) => { const s = createServer(
 const bundled = JSON.parse(readFileSync(new URL("../manifest.json", import.meta.url), "utf8"));
 
 /** Descritor mínimo do registry; `over` troca campos de `install` e de `runtime`. */
-const entrada = (nome, { install = {}, runtime, status } = {}) => ({
-  name: nome, version: "1.0.0", kind: "cli", home: `~/.${nome}`, ...(status ? { status } : {}),
+const entrada = (nome, { install = {}, runtime, status, home = `~/.${nome}` } = {}) => ({
+  name: nome, version: "1.0.0", kind: "cli", home, ...(status ? { status } : {}),
   install: { type: "github-release", repo: "dono/repo", tag: "v{version}", asset: `${nome}-{version}.tgz`, checksum: "{asset}.sha256", entry: "bin/m.mjs", extractTo: "bin", ...install },
   ...(runtime ? { runtime: { ...RUNTIME, ...runtime } } : {}),
 });
-const resolvido = async (e) => resolve(e.name, { manifest: { engines: [e] } });
+const lancou = (e) => ({ ok: "lançou", reason: e.message });
+const resolvido = async (e) => resolve(e.name, { manifest: { engines: [e] } }).catch(lancou);
 
 const src = join(RUN, "pacote-src");
 mkdirSync(src, { recursive: true });
@@ -83,15 +89,44 @@ console.log("\n== o resolve recusa o descritor que escapa ==");
     ["extractTo com ..", { install: { extractTo: "../vitima" } }, /\.\.\/vitima/],
     ["extractTo igual ao home", { install: { extractTo: "." } }, /fica fora do home/],
     ["extractTo escondido atrás de ..", { install: { extractTo: "bin/.." } }, /fica fora do home/],
+    ["runtimeFile que sobe do home", { runtime: { runtimeFile: "../../.vxk/run/daemon.json" } }, /\.vxk\/run\/daemon\.json" fica fora do home/],
+    ["runtimeFile absoluto", { runtime: { runtimeFile: join(RUN, "outro", "daemon.json") } }, /outro.*daemon\.json" fica fora do home/],
+    ["shutdownPath que começa com //", { runtime: { shutdownPath: "//evil.example/x" } }, /runtime\.shutdownPath/],
+    ["self-managed com extractTo que sobe do home", { status: "self-managed", install: { extractTo: "../x", entry: "app.exe" } }, /\.\.\/x" fica fora do home/],
+    ["self-managed com extractTo absoluto de fora", { status: "self-managed", install: { extractTo: join(RUN, "fora"), entry: "app.exe" } }, /fora" fica fora do home/],
+    ["extractTo com barra final", { install: { extractTo: "bin/" } }, /"bin\/" fica fora do home/],
+    ["extractTo que termina em espaço depois de ..", { install: { extractTo: ".. " } }, /"\.\. " fica fora do home/],
+    ["extractTo que termina em ponto", { install: { extractTo: "bin." } }, /"bin\." fica fora do home/],
+    ["extractTo com segmento do meio que termina em ponto", { install: { extractTo: "a./bin" } }, /"a\.\/bin" fica fora do home/],
+    ["entry com segmento que termina em espaço", { install: { entry: "bin /m.mjs" } }, /"bin \/m\.mjs" fica fora do home/],
+    ["runtimeFile com segmento que termina em ponto", { runtime: { runtimeFile: "run./daemon.json" } }, /"run\.\/daemon\.json" fica fora do home/],
+    ["entry que não é texto", { install: { entry: 0 } }, /^escapa: /],
+    ["extractTo que não é texto", { install: { extractTo: 5 } }, /^escapa: /],
+    ["extractTo objeto", { install: { extractTo: { a: 1 } } }, /^escapa: /],
+    ["runtimeFile que não é texto", { runtime: { runtimeFile: 7 } }, /^escapa: /],
+    ["home fora do home do usuário", { home: join(RUN, "..", "fora-do-home") }, /home ".*fora-do-home" não fica dentro de /],
+    ["home que é o próprio home do usuário", { home: "~" }, /home "~" não fica dentro de /],
+    ["home que sobe do home do usuário", { home: "~/../fora" }, /home "~\/\.\.\/fora" não fica dentro de /],
+    ["home relativo", { home: "pasta-relativa" }, /home "pasta-relativa" não fica dentro de /],
+    ["home que não é texto", { home: 5 }, /home "5" não fica dentro de /],
+    ["install sem entry", { install: { entry: undefined } }, /install\.entry/],
   ];
   for (const [nome, over, razao] of casos) {
     const r = await resolvido(entrada("escapa", { runtime: {}, ...over }));
     check(`recusa: ${nome}`, r.ok === false && razao.test(r.reason) && /^escapa: /.test(r.reason), JSON.stringify(r));
   }
+  const nulo = await resolvido({ ...entrada("sem-install"), install: null });
+  check("recusa: install nulo", nulo.ok === false && /^sem-install: .*install\.entry/.test(nulo.reason), JSON.stringify(nulo));
   for (const [nome, e] of [
     ["caminhos do servidor local, com query", entrada("legitimo", { runtime: { shutdownPath: "/shutdown?relaunch=1", updatePath: "/api/v1/server/update" } })],
     ["extractTo aninhado", entrada("aninhado", { install: { extractTo: "runtimes/motor", entry: "runtimes/motor/cli.mjs" } })],
     ["self-managed com extractTo igual ao home", entrada("self", { status: "self-managed", install: { extractTo: ".", entry: "app.exe" } })],
+    ["self-managed sem extractTo", entrada("self-sem", { status: "self-managed", install: { entry: "app.exe" } })],
+    ["home absoluto dentro do home do usuário", entrada("abs-dentro", { home: join(RUN, ".abs-dentro", "sub") })],
+    ["home aninhado com ~", entrada("aninhado-home", { home: "~/.copilot/aninhado" })],
+    ["runtimeFile aninhado dentro do home", entrada("rf-dentro", { runtime: { runtimeFile: "run/daemon.json" } })],
+    ["segmento . no caminho", entrada("com-ponto", { install: { extractTo: "./bin", entry: "./bin/m.mjs" }, runtime: { runtimeFile: "./run/daemon.json" } })],
+    ["nome com ponto no meio e extensão", entrada("com-versao", { install: { extractTo: "runtimes/motor.v2", entry: "runtimes/motor.v2/cli.mjs" } })],
   ]) {
     const r = await resolvido(e);
     check(`aceita: ${nome}`, r.ok === true, JSON.stringify(r));
@@ -112,6 +147,20 @@ console.log("\n== o discover (e o `update`, que parte dele) não chega a pedir n
   const d = await discover("update-escapa", { manifest: { engines: [e] } });
   check("recusa citando runtime.updatePath", d.ok === false && /runtime\.updatePath/.test(d.reason), JSON.stringify(d));
   check("nenhum pedido chegou ao daemon", pedidos.length === 0, JSON.stringify(pedidos));
+  daemon.close();
+}
+
+console.log("\n== o discover não lê o anúncio de outro motor por um runtimeFile que sobe do home ==");
+{
+  const pedidos = [];
+  const daemon = await escuta(0, (q, res) => { pedidos.push(q.url); res.writeHead(200).end("ok"); });
+  const e = entrada("anuncio-escapa", { runtime: { runtimeFile: "../.outro-motor/run/daemon.json" } });
+  const alheio = join(RUN, ".outro-motor", "run");
+  mkdirSync(alheio, { recursive: true });
+  writeFileSync(join(alheio, "daemon.json"), JSON.stringify({ url: `http://127.0.0.1:${daemon.address().port}`, pid: process.pid, shutdownToken: "TOKEN-FICTICIO-3" }));
+  const d = await discover("anuncio-escapa", { manifest: { engines: [e] } }).catch(lancou);
+  check("recusa dizendo que o runtimeFile fica fora do home", d.ok === false && /daemon\.json" fica fora do home/.test(d.reason), JSON.stringify(d));
+  check("nenhum pedido chegou ao daemon do outro motor", pedidos.length === 0, JSON.stringify(pedidos));
   daemon.close();
 }
 
@@ -143,6 +192,18 @@ console.log("\n== o provision recusa antes de renomear ou apagar ==");
   writeFileSync(join(RUN, "homes", "fora.mjs"), "");
   const c = await provision(reuso, { fetcher, allowNetwork: false });
   check("entry fora do home: não devolve o caminho de fora como instalado", c.ok === false && /\.\.\/fora\.mjs/.test(c.reason), JSON.stringify(c));
+
+  for (const [nome, install] of [["entry numérico", { entry: 0 }], ["extractTo numérico", { extractTo: 5 }], ["entry objeto", { entry: { a: 1 } }], ["runtimeFile numérico (descritor com runtime)", { runtimeFile: 7 }]]) {
+    const m = motor(`nao-texto-${nome.replace(/\W+/g, "-")}`, nome.startsWith("runtimeFile") ? {} : install);
+    if (nome.startsWith("runtimeFile")) { m.runtime = { ...RUNTIME, ...install }; }
+    const r = await provision(m, { fetcher }).catch(lancou);
+    check(`provision com ${nome}: recusa com a razão em vez de lançar`, r.ok === false && new RegExp(`^${m.name}: `).test(r.reason), JSON.stringify(r));
+  }
+  for (const [nome, m] of [["entry ausente", motor("sem-entry", { entry: undefined })], ["install nulo", { ...motor("install-nulo"), install: null }]]) {
+    const r = await provision(m, { fetcher }).catch(lancou);
+    check(`provision com ${nome}: recusa com a razão em vez de lançar`, r.ok === false && new RegExp(`^${m.name}: .*install\\.entry`).test(r.reason), JSON.stringify(r));
+  }
+  check("nada foi baixado por esses descritores", baixou === 0, `baixou=${baixou}`);
 }
 
 console.log("\n== o lifecycle não lança executável de fora do home ==");

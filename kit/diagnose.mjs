@@ -7,7 +7,7 @@ import { basename, dirname, isAbsolute, join, relative } from "node:path";
 import { readRuntime } from "./lifecycle.mjs";
 import { resolve, platformReason } from "./resolve.mjs";
 import { satisfiesPin, installedVersion, hashTree, FILES_MANIFEST, LOCK_STALE_MS, autoUpdateEnabled } from "./provision.mjs";
-import { pinOf, readTrust, firstContactKeys, failedVersions } from "./trust.mjs";
+import { pinOf, readTrust, firstContactKeys, failedVersions, lc } from "./trust.mjs";
 
 export const alive = (pid) => {
   try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; }
@@ -213,9 +213,9 @@ export async function diagnoseEngines({ only = null, local = false, verify = fal
     const warns = [];
     if (!local && engine.offline) warns.push(engine.staleCache ? "registry fora do ar: descritor do cache vencido" : "registry não consultado nesta execução");
     const gravado = readTrust()[name], known = gravado?.publicKey;
-    if (known && engine.install.publicKey && known !== engine.install.publicKey && !engine.install.rotation) warns.push("chave do registry ≠ chave gravada em trust.json e sem rotação assinada: o próximo ensure/--fix aborta");
+    if (known && engine.install.publicKey && lc(known) !== lc(engine.install.publicKey) && !engine.install.rotation) warns.push("chave do registry ≠ chave gravada em trust.json e sem rotação assinada: o próximo ensure/--fix aborta");
     const first = !known && !registryUrl && firstContactKeys(name)?.[name];
-    if (first && engine.install.publicKey && first !== engine.install.publicKey && !engine.install.rotation) warns.push("chave do registry ≠ chave embarcada no kit: o próximo ensure/--fix aborta já na primeira instalação (rotação chega com npx engine-kit@latest)");
+    if (first && engine.install.publicKey && lc(first) !== lc(engine.install.publicKey) && !engine.install.rotation) warns.push("chave do registry ≠ chave embarcada no kit: o próximo ensure/--fix aborta já na primeira instalação (rotação chega com npx engine-kit@latest)");
     const quarantined = pin ? undefined : quarantineOf(name, engine.version, inst);
     if (quarantined) warns.push(quarantineWarn(quarantined.version));
     const left = engine.status === "self-managed" ? [] : leftovers(engine);

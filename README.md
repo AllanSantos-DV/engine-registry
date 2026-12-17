@@ -434,6 +434,7 @@ if (!gw.available) { log(`gateway indisponível: ${gw.reason}`); return; }  // d
   antigo): um download lento que continua recebendo não expira. `engine-kit fetch` também confere o
   `.tgz` com hash em fluxo.
 - **Nome do asset** — o `fetchArtifact` e o `fetch` só aceitam, em `install.asset`, um nome que começa por letra ou dígito e tem só letras, dígitos, `_ . + -` (sem espaço, `@`, `~`, acento, nem `_ - .` na frente), e recusam nome de dispositivo do Windows. Vale para qualquer registry próprio (`registryUrl`); nenhum asset do `manifest.json` público é afetado.
+- **Caminhos do descritor** — `install.extractTo`, `install.entry` e `runtime.runtimeFile` precisam ser texto e ficar dentro do home do motor (o kit renomeia, apaga, lança e lê o anúncio ali), sem barra final nem segmento que termina em espaço ou ponto; `extractTo` igual ao home só vale no motor `self-managed` (`.`, que o kit não instala). O `home` fica dentro do home do usuário (nunca o próprio home dele, nem um caminho relativo), e `shutdownPath`, `updatePath` e `healthPath` só valem como caminho do servidor local (`/…`, sem `//`, `@`, espaço nem `\`), para o token do anúncio não mudar de host nem de porta. Vale para qualquer registry próprio (`registryUrl`): a recusa traz o motivo e nada é baixado, apagado nem lançado; nenhum motor do `manifest.json` público é afetado.
 - **Reúso por semver same-major `>=`** — dois consumidores com pins diferentes convergem no maior,
   sem loop de download. Major diferente = incompatível (o protocolo é atado ao major).
 - **Troca atômica** — download em `.part` (apagado se qualquer passo falhar) → rename; extração em staging → swap. No Windows, o
@@ -489,7 +490,7 @@ assim:
 
 | Camada | Como funciona | Fecha o quê |
 |---|---|---|
-| **TOFU** (padrão, automático) | a chave do 1º contato é gravada em `~/.engine-kit/trust.json`; qualquer troca depois = **ABORT** | repo comprometido **depois** da adoção — o caso realista |
+| **TOFU** (padrão, automático) | a chave do 1º contato é gravada em `~/.engine-kit/trust.json` depois que a assinatura (ou o atestado) confere; qualquer troca depois = **ABORT** | repo comprometido **depois** da adoção — o caso realista |
 | **Pin do consumidor** | `ensureEngine(nome, { trustedKeys: { "<motor>": "<hex>" } })`; divergência = **ABORT** já no 1º contato | não depende do registry em momento nenhum (padrão do `vox-engine`) |
 | **Chave no pacote** (`npx engine-kit ensure`/`fetch`/`pin`, mesmo com `--registry-url`; `ensureEngine`, `provision` e `fetchArtifact` no registry público) | o comando e a lib fixam a chave do `manifest.json` embarcado no pacote do npm; motor que o pacote não conhece, ou manifest embarcado ilegível, é recusado sem `trustedKeys`. Só a lib em registry próprio (`registryUrl`) segue em TOFU | registry comprometido **antes** do 1º contato: trocar a chave exige publicar um engine-kit novo, e a publicação deixa proveniência pública |
 

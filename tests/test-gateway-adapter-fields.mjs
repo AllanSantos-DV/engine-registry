@@ -18,7 +18,7 @@ const check = (name, cond, detail = "") => { if (!cond) failures++; console.log(
 
 const ROOT = join(tmpdir(), `engine-kit-gwfields-${process.pid}-${Date.now()}`);
 const HOME = join(ROOT, "user");
-const GW_HOME = join(ROOT, "gw-home");
+const GW_HOME = join(HOME, "gw-home");
 mkdirSync(HOME, { recursive: true });
 mkdirSync(GW_HOME, { recursive: true });
 process.env.USERPROFILE = HOME;

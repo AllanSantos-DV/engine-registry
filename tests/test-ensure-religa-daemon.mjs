@@ -220,6 +220,17 @@ console.log("\n== a v2 não consegue subir: falha visível ==");
   check("o boot.log tem a saída da v2", /boom: motor novo quebrado/.test(ler(c.bootLog)));
 }
 
+console.log("\n== a v2 que morre calada sobre um boot.log antigo não mostra o fim da subida anterior ==");
+{
+  FONTES.morreCalada = "process.exit(3);";
+  const c = await preparar("log-antigo", { v2: "morreCalada" });
+  writeFileSync(c.bootLog, "ERRO-DA-SUBIDA-ANTERIOR porta ocupada\n");
+  const r = await ensureCommand(c.name, { ...c.r2.opts, religarPrazoMs: 20000 });
+  guardar(r);
+  check("restarted.ok:false, código 3 e (vazio): a linha da subida anterior não aparece na razão", r.restarted?.ok === false && /código 3/.test(r.restarted.reason) && /\(vazio\)/.test(r.restarted.reason) && !/ANTERIOR/.test(r.restarted.reason), JSON.stringify(r.restarted));
+  check("a linha antiga segue no boot.log", /ERRO-DA-SUBIDA-ANTERIOR/.test(ler(c.bootLog)));
+}
+
 console.log("\n== o fim do log do daemon que não sobe não vaza segredo ==");
 {
   const caso = async (nome, v2) => {
@@ -478,7 +489,7 @@ console.log("\n== caminhos do descritor fora do home: recusados sem apagar nem l
   const rel3 = religar.religador({ ...b3, runtime: { ...b3.runtime, runtimeFile: "../../anuncio-fora.json" } }, { prazoMs: 5000 });
   await rel3.antes();
   const r3 = await rel3.religar("1.1.0");
-  check("runtimeFile fora do home é recusado: o arquivo de fora segue lá e nada é lançado", r3?.ok === false && /fora do home/.test(r3.reason ?? "") && existsSync(anuncioFora) && !existsSync(c3.bootLog), JSON.stringify(r3));
+  check("runtimeFile fora do home: o shutdown recusa antes de ler o anúncio, nada é religado, o arquivo de fora segue lá e nada é lançado", r3 === undefined && vivo(c3.pid1) && existsSync(anuncioFora) && !existsSync(c3.bootLog), JSON.stringify(r3));
 }
 
 console.log("\n== o daemon religado roda na pasta do executável, sem NODE_OPTIONS nem COPILOT_SDK_PATH ==");

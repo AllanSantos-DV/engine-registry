@@ -60,7 +60,7 @@ export async function ensureHome(name, { launch = launchDetached, bootTimeoutMs 
     let boot;
     try { boot = launch(entry, log); } catch (err) { return { ok: false, reason: `${name}: não consegui subir ${entry} (${message(err)})` }; }
     for (const fim = Date.now() + bootTimeoutMs; !d.ok && !boot?.dead && Date.now() < fim; d = await discover(name, { manifest })) { await sleep(250); }
-    if (!d.ok && boot?.dead) { return { ok: false, reason: `${name}: ${entry} ${saiuAoSubir(boot.dead)}; últimas linhas de ${log}: ${fimDoLog(log, readRuntime(e.engine)?.[e.engine.runtime?.shutdownTokenField]) || "(vazio)"}` }; }
+    if (!d.ok && boot?.dead) { return { ok: false, reason: `${name}: ${entry} ${saiuAoSubir(boot.dead)}; últimas linhas de ${log}: ${fimDoLog(log, readRuntime(e.engine)?.[e.engine.runtime?.shutdownTokenField], boot.from) || "(vazio)"}` }; }
     if (!d.ok) { return { ok: false, reason: `${name}: ${entry} subiu mas não anunciou em ${bootTimeoutMs}ms: ${d.reason}` }; }
   }
   const { engine, ...rest } = d;

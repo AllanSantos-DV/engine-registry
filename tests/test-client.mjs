@@ -256,6 +256,12 @@ console.log("\n-- ensure: instala, sobe e espera o anúncio --");
     !caiu.ok && Date.now() - t0 < 10000 && /saiu ao subir/.test(caiu.reason) && /código 3/.test(caiu.reason) && /libfoo\.so/.test(caiu.reason) && caiu.reason.includes("boot.log"), caiu.reason);
 
   rmSync(join(home, "run"), { recursive: true, force: true });
+  const sobreLogAntigo = (_entry, log) => { mkdirSync(join(home, "run"), { recursive: true }); writeFileSync(log, "SUBIDA-ANTERIOR: falta a biblioteca libfoo.so\n"); return client.launchDetached(process.execPath, log, ["-e", "process.exit(4)"]); };
+  const mudoAntigo = await client.ensureHome(nome, { registryUrl, fetcher, launch: sobreLogAntigo, refresh: true, bootTimeoutMs: 60000 });
+  check("o filho mudo que morre sobre um log antigo: a razão diz (vazio) e não traz o fim da subida anterior",
+    !mudoAntigo.ok && /saiu ao subir/.test(mudoAntigo.reason) && /código 4/.test(mudoAntigo.reason) && /\(vazio\)/.test(mudoAntigo.reason) && !/SUBIDA-ANTERIOR|libfoo/.test(mudoAntigo.reason), mudoAntigo.reason);
+
+  rmSync(join(home, "run"), { recursive: true, force: true });
   const TOKEN = "tok-do-anuncio-7", HEX = "9f8e7d6c5b4a39281706f5e4d3c2b1a09f8e7d6c";
   const porta = Number(new URL(await portaFechada()).port);
   const vaza = (_entry, log) => {

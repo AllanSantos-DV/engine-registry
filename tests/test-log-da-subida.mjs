@@ -4,6 +4,7 @@
 //   • `lifecycle` grava a saída do motor que sobe em <home>/run/boot.log (a do motor que sobe e a do que morre);
 //   • quando o motor não anuncia no prazo, a razão traz o fim do log com o token do anúncio e as sequências longas omitidos, e diz qual arquivo ler; log vazio diz "(vazio)";
 //   • o motor que morre ao subir encerra a espera na hora (não gasta o `bootTimeoutMs`) e a razão diz "saiu ao subir (código/sinal)" com o fim do log;
+//   • o boot.log é de anexar: acima de 64 KiB é aparado (truncado) antes de lançar, no limite e abaixo é preservado; o filho mudo sobre um log antigo mostra "(vazio)", nunca o fim da subida anterior, e o que o filho escreve aparece; `launchDetached` devolve `from`, o tamanho do log antes de lançar, e `fimDoLog` lê dali em diante;
 //   • `launchDetached` mora no lifecycle (que o runtime já carrega) e o cliente compartilhado o reexporta: é a mesma função; `fimDoLog` também sai do lifecycle;
 //   • `engine-kit log <motor>` só lê: mostra o fim do boot.log sem segredo (também de um log grande), diz com clareza quando não há log, tem --json, recusa motor fora do manifest e flag alheia;
 //   • o verbo está no uso, no completion (com os motores), no README e no backlog.
@@ -70,6 +71,45 @@ console.log("\n== motor mudo: o log vazio é dito ==");
   const m = motor("mudo", "process.exit(1);");
   const r = await L.lifecycle(m.engine, m.entry, { healthCheck: semSaude, bootTimeoutMs: 60000 });
   check("a razão diz que o log está vazio", r.available === false && /\(vazio\)/.test(r.reason) && r.reason.includes(m.bootLog), JSON.stringify(r));
+}
+
+console.log("\n== log antigo: o fim da subida anterior não vira o desta ==");
+{
+  const ANTIGA = "ERRO-DA-SUBIDA-ANTERIOR porta 4242 ocupada";
+  const velho = (m) => { mkdirSync(join(m.engine.homeDir, "run"), { recursive: true }); writeFileSync(m.bootLog, `${ANTIGA}\n`); };
+  const mudo = motor("mudo-antigo", "process.exit(1);"); velho(mudo);
+  const r = await L.lifecycle(mudo.engine, mudo.entry, { healthCheck: semSaude, bootTimeoutMs: 60000 });
+  check("filho mudo sobre log antigo: a razão diz (vazio) e não traz a linha antiga", r.available === false && /\(vazio\)/.test(r.reason) && !r.reason.includes("ANTERIOR"), JSON.stringify(r));
+  check("a linha antiga segue no log (o log não é truncado)", readFileSync(mudo.bootLog, "utf8").includes(ANTIGA));
+  const fala = motor("fala-antigo", "console.log('so-desta-subida');\nprocess.exit(1);"); velho(fala);
+  const f = await L.lifecycle(fala.engine, fala.entry, { healthCheck: semSaude, bootTimeoutMs: 60000 });
+  check("filho que escreve sobre log antigo: a razão traz a saída dele e não a antiga", /so-desta-subida/.test(f.reason) && !f.reason.includes("ANTERIOR"), JSON.stringify(f));
+  const vivoMudo = motor("vivo-mudo-antigo", "setTimeout(() => process.exit(0), 4000);"); velho(vivoMudo);
+  const v = await L.lifecycle(vivoMudo.engine, vivoMudo.entry, { healthCheck: semSaude, bootTimeoutMs: 1200 });
+  check("filho vivo e mudo que não anuncia: a razão diz o prazo e (vazio), sem a linha antiga", /não anunciou em 1200ms/.test(v.reason) && /\(vazio\)/.test(v.reason) && !v.reason.includes("ANTERIOR"), JSON.stringify(v));
+  const log = join(RUN, "from.log");
+  writeFileSync(log, `${ANTIGA}\n`);
+  const boot = L.launchDetached(process.execPath, log, ["-e", "process.exit(0)"]);
+  check("launchDetached devolve o tamanho do log antes de lançar", boot.from === Buffer.byteLength(`${ANTIGA}\n`), JSON.stringify(boot));
+  writeFileSync(log, `${ANTIGA}\nnova\n`);
+  check("fimDoLog com from lê só dali em diante; sem from lê o log todo", L.fimDoLog(log, TOKEN, boot.from) === "nova" && L.fimDoLog(log, TOKEN).includes("ANTERIOR"), L.fimDoLog(log, TOKEN, boot.from));
+}
+
+console.log("\n== boot.log acima de 64 KiB é aparado antes de lançar ==");
+{
+  const LIMITE = 64 * 1024, log = join(RUN, "limite.log");
+  const sobe = () => L.launchDetached(process.execPath, log, ["-e", "process.exit(0)"]);
+  writeFileSync(log, "x".repeat(LIMITE + 1));
+  const acima = sobe();
+  check("log acima do limite é truncado e o from volta a 0", acima.from === 0 && statSync(log).size === 0, `${JSON.stringify(acima)} size=${statSync(log).size}`);
+  writeFileSync(log, "x".repeat(LIMITE));
+  const noLimite = sobe();
+  check("log no limite é preservado, com o from no tamanho dele", noLimite.from === LIMITE && statSync(log).size === LIMITE, `${JSON.stringify(noLimite)} size=${statSync(log).size}`);
+  const crescido = `${"x".repeat(LIMITE + 100)}\nERRO-ANTIGO\n`;
+  writeFileSync(log, crescido);
+  const boot = L.launchDetached(process.execPath, log, ["-e", "console.log('so-da-subida-nova')"]);
+  for (const fim = Date.now() + 15000; !/so-da-subida-nova/.test(readFileSync(log, "utf8")) && Date.now() < fim; await new Promise((r) => setTimeout(r, 100)));
+  check("log aparado: o que o filho escreve aparece e o antigo some", boot.from === 0 && readFileSync(log, "utf8").trim() === "so-da-subida-nova" && L.fimDoLog(log, TOKEN, boot.from) === "so-da-subida-nova", readFileSync(log, "utf8").slice(-80));
 }
 
 console.log("\n== motor vivo que não anuncia: vale o prazo ==");

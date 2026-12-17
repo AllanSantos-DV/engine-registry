@@ -81,7 +81,7 @@ async function subir(engine, versao, prazoMs, pisoMs, sondaMs) {
   const fimDoFilho = Math.max(fim, lancadoEm + Math.min(pisoMs, prazoMs));
   const up = await esperar(() => !boot.dead, fimDoFilho);
   if (up) { return up.pid && up.pid !== boot.pid && !boot.dead ? (matar(), up) : up; }
-  const morreu = () => falha(`${entry} ${saiuAoSubir(boot.dead)}; últimas linhas: ${fimDoLog(bootLog, readRuntime(engine)?.[runtime.shutdownTokenField]) || "(vazio)"}`, boot.pid);
+  const morreu = () => falha(`${entry} ${saiuAoSubir(boot.dead)}; últimas linhas: ${fimDoLog(bootLog, readRuntime(engine)?.[runtime.shutdownTokenField], boot.from) || "(vazio)"}`, boot.pid);
   const div = await divergiu();
   const outro = div?.pid && div.pid !== boot.pid;
   if (boot.dead && !(div?.ok && (outro || !div.pid))) { return morreu(); }
