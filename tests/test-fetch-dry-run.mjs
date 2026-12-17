@@ -171,7 +171,7 @@ console.log("\n== documentado ==");
   check("--dry-run está em FLAGS.fetch (o completion sai dele)", /"--dry-run"/.test(flags), flags);
   check("o USAGE descreve o fetch --dry-run", /engine-kit fetch <motor\|app> --dry-run/.test(cli));
   check("o README descreve o fetch --dry-run", /engine-kit fetch <motor\|app> --dry-run/.test(readme));
-  check("o uso e o README dizem que o atestado Sigstore só é conferido no fetch real, não no plano", /atestado Sigstore só é conferido no fetch real/.test(cli) && /atestado Sigstore só é conferido no fetch real/.test(readme));
+  check("o uso e o README dizem o que o plano não vê (sidecars, versão divergente e atestado Sigstore)", /não vê o que só existe depois do download/.test(cli) && /não vê o que só existe depois do download/.test(readme));
 }
 
 rmSync(RUN, { recursive: true, force: true });

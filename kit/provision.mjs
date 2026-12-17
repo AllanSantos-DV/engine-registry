@@ -206,7 +206,7 @@ export async function verifyAuthenticity(engine, digest, { log, fetcher, trusted
       const emb = embeddedEngine(engine.name);
       politica = emb?.install?.attestation;
       if (politica && !engine.install?.attestation) { return refuse(engine, "registry sem atestado, mas o manifest embarcado deste engine-kit o exige → ABORT (possível comprometimento do registry)"); }
-      if (!trustedKeys?.[engine.name] && !(trustedKeys = firstContactKeys(engine.name)) && (publicKey || !emb)) { return refuse(engine, `não está no manifest embarcado deste engine-kit, então não há chave do primeiro contato → atualize o kit ${publicKey ? "ou fixe a chave (trustedKeys)" : "(o registry também não declara publicKey)"}`); }
+      if (!trustedKeys?.[engine.name] && !(trustedKeys = firstContactKeys(engine.name)) && (publicKey || !emb)) { return refuse(engine, `não está no manifest embarcado deste engine-kit → atualize o kit ${publicKey ? "ou fixe a chave (trustedKeys)" : "(o registry também não declara publicKey)"}`); }
     } catch (e) { return refuse(engine, `manifest embarcado ilegível (${e.message})`); }
   }
 
@@ -315,7 +315,7 @@ export async function fetchArtifact(engine, { log = () => {}, destDir: dir = pro
   const part = join(dir, `${a}.part`);
 
   const dl = await downloadChecked(engine, part, { log, fetcher, idleMs: idleTimeoutMs ?? downloadTimeoutMs ?? 60000 });
-  const auth = dl.digest ? await verifyAuthenticity(engine, dl.digest, { log, fetcher, trustedKeys, sigstoreRaiz }) : dl;
+  const auth = dl.digest ? await verifyAuthenticity(engine, dl.digest, { log, fetcher, trustedKeys, sigstoreRaiz }).catch((e) => refuse(engine, e.message)) : dl;
   if (!auth.ok) { dropFile(part); return auth; }
 
   const out = join(dir, a);

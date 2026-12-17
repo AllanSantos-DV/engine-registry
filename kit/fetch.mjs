@@ -2,7 +2,7 @@
 //
 // A mesma raiz de confiança do `ensure`: a chave do primeiro contato vem do manifest.json que viaja DENTRO do
 // pacote. Motor: resolve no registry e `fetchArtifact` (sha256 + Ed25519 fail-closed). App: os assets do descritor
-// embarcado, conferidos por `verifyAppRelease`. O que passou na conferência vai para `destDir`; nada é extraído nem
+// embarcado, conferidos por `verifyAppRelease`. O que passou na conferência vai para `destDir`; nada é instalado nem
 // executado, e o HOME do motor não é tocado. NUNCA lança: devolve { ok, reason }.
 import { resolve } from "./resolve.mjs";
 import { fetchArtifact, fetchRefusal, mkdirRefusal, verifyAuthenticity, fetchBuf, extractTgz, installedVersion, rmTree, SEMVER } from "./provision.mjs";
