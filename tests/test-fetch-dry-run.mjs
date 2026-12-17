@@ -22,15 +22,17 @@ const { criarRegistroFalso } = await import("./_registro-falso.mjs");
 const { criarCliOffline } = await import("./_kit-copiado.mjs");
 const { fetchCommand } = await import("../kit/fetch.mjs");
 const { pin } = await import("../kit/index.mjs");
-const { registry } = await criarRegistroFalso(RUN);
+const { registry, homeOf } = await criarRegistroFalso(RUN);
 
 let failures = 0;
 const check = (name, cond, detail = "") => { if (!cond) failures++; console.log(`${cond ? "  OK  " : " FALHA"} ${name}${!cond && detail ? ` — ${detail}` : ""}`); };
 let seq = 0;
 const pasta = () => join(RUN, `dest-${++seq}`);
 
-const reg = registry({ "dry-sem-tamanho": "2.0.0", "dry-com-tamanho": "2.0.0", "dry-fixado": "2.0.0", "dry-pendente": "2.0.0" });
+const reg = registry({ "dry-sem-tamanho": "2.0.0", "dry-com-tamanho": "2.0.0", "dry-fixado": "2.0.0", "dry-pendente": "2.0.0", "dry-asset-ruim": "2.0.0", "dry-asset-dispositivo": "2.0.0" });
 reg.manifest.engines.find((e) => e.name === "dry-com-tamanho").install.size = 1234567;
+reg.manifest.engines.find((e) => e.name === "dry-asset-ruim").install.asset = "../fora.tgz";
+reg.manifest.engines.find((e) => e.name === "dry-asset-dispositivo").install.asset = "nul.tgz";
 reg.manifest.engines.find((e) => e.name === "dry-pendente").status = "pending-release";
 reg.manifest.apps = [{ name: "dry-app", version: "3.1.0", summary: "app", platforms: ["any"], release: { repo: "x/y", tag: "dry-app-v{version}", assets: [{ name: "dry-app-{version}.tgz", platform: "any", checksum: "{asset}.sha256" }] } }];
 pin("dry-fixado", "1.5.0");
@@ -64,6 +66,32 @@ console.log("\n== o plano do app ==");
   const { r, destDir } = await plano("dry-app");
   check("versão do manifest e o nome de cada asset no destino, sem tamanho", r.ok && r.dryRun && r.kind === "app" && r.version === "3.1.0" && r.files.length === 1 && r.files[0].name === "dry-app-3.1.0.tgz" && r.files[0].path === join(destDir, "dry-app-3.1.0.tgz") && r.files[0].size === null, JSON.stringify(r));
   check("nada baixado nem gravado", baixou === 0 && !existsSync(destDir));
+}
+
+console.log("\n== as recusas do fetch real valem no plano ==");
+{
+  const ruim = await plano("dry-asset-ruim");
+  check("asset que não é nome de arquivo (../fora.tgz) é recusado no plano, sem criar a pasta", ruim.r.ok === false && /não é um nome de arquivo/.test(ruim.r.reason) && !existsSync(ruim.destDir), JSON.stringify(ruim.r));
+  const disp = await plano("dry-asset-dispositivo");
+  check("asset com nome de dispositivo do Windows (nul.tgz) é recusado no plano", disp.r.ok === false && /não é um nome de arquivo/.test(disp.r.reason), JSON.stringify(disp.r));
+  const casa = homeOf("dry-sem-tamanho");
+  const dentro = (await plano("dry-sem-tamanho", { destDir: join(casa, "sub") })).r;
+  check("destino dentro do home do motor é recusado no plano, sem criar a pasta", dentro.ok === false && /dentro do home de dry-sem-tamanho/.test(dentro.reason) && !existsSync(join(casa, "sub")), JSON.stringify(dentro));
+  const igual = (await plano("dry-sem-tamanho", { destDir: casa })).r;
+  check("destino igual ao home do motor também", igual.ok === false && /dentro do home de dry-sem-tamanho/.test(igual.reason), JSON.stringify(igual));
+  check("nada baixado", baixou === 0, String(baixou));
+
+  const real = (nome, destDir, extra) => fetchCommand(nome, { bundled: reg.manifest, manifest: reg.manifest, fetcher: reg.fetcher, appGet, destDir, ...extra });
+  const entradas = [
+    ["asset inválido", "dry-asset-ruim", pasta()], ["asset de dispositivo", "dry-asset-dispositivo", pasta()],
+    ["destino dentro do home", "dry-sem-tamanho", join(casa, "sub")], ["destino igual ao home", "dry-sem-tamanho", casa],
+    ["versão fora de semver", "dry-sem-tamanho", pasta(), { version: "x.y" }], ["entrada válida", "dry-sem-tamanho", pasta()],
+  ];
+  for (const [rotulo, nome, destDir, extra] of entradas) {
+    const p = await real(nome, destDir, { ...extra, dryRun: true });
+    const f = await real(nome, destDir, extra);
+    check(`paridade (${rotulo}): o plano e o fetch real concordam no ok e na mensagem`, p.ok === f.ok && p.reason === f.reason && (rotulo !== "entrada válida" || f.ok === true), `plano ${JSON.stringify(p)} / real ${JSON.stringify(f)}`);
+  }
 }
 
 console.log("\n== pelo CLI ==");

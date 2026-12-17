@@ -25,14 +25,14 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, openSyn
 // suíte que expôs isto — o motor-fake do teste de assinatura gera chave nova a cada execução e
 // ficava preso na confiança da execução anterior.
 const trustDir = () => process.env.ENGINE_KIT_HOME || join(homedir(), ".engine-kit");
-const trustFile = () => join(trustDir(), "trust.json");
+export const trustPath = () => join(trustDir(), "trust.json");
 
 /**
  * Lê a raiz de confiança; ausente é `{}`. Existente e ilegível LANÇA: devolver `{}` faria a próxima gravação apagar
  * a chave do primeiro contato, a maior versão vista e o pin dos outros motores.
  */
 export function readTrust() {
-  const f = trustFile();
+  const f = trustPath();
   if (!existsSync(f)) return {};
   try { const v = JSON.parse(readFileSync(f, "utf8")); if (v && typeof v == "object" && !Array.isArray(v)) return v; } catch {}
   const bak = `${f}.bak`;
@@ -49,7 +49,7 @@ export function readTrust() {
  */
 export function updateEntry(name, change) {
   mkdirSync(trustDir(), { recursive: true });
-  const lock = `${trustFile()}.lock`;
+  const lock = `${trustPath()}.lock`;
   const nap = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
   for (let i = 0; ; i++) {
     try { closeSync(openSync(lock, "wx")); break; }
@@ -60,13 +60,13 @@ export function updateEntry(name, change) {
       nap(20);
     }
   }
-  const tmp = `${trustFile()}.${process.pid}.tmp`;
+  const tmp = `${trustPath()}.${process.pid}.tmp`;
   try {
     const store = readTrust(), next = change(store[name]);
     writeFileSync(tmp, JSON.stringify({ ...store, [name]: next }, null, 2));
-    copyFileSync(tmp, `${trustFile()}.bak`);
+    copyFileSync(tmp, `${trustPath()}.bak`);
     for (let t = 1; ; nap(50 * t++)) {
-      try { renameSync(tmp, trustFile()); break; } catch (e) { if (t >= 8 || !/^(EBUSY|EPERM|EACCES)$/.test(e.code)) { throw e; } }
+      try { renameSync(tmp, trustPath()); break; } catch (e) { if (t >= 8 || !/^(EBUSY|EPERM|EACCES)$/.test(e.code)) { throw e; } }
     }
     return next;
   } finally { [lock, tmp].forEach(dropFile); }
@@ -97,7 +97,7 @@ export function checkTrust(engineName, publicKey, { trustedKeys, rotation } = {}
 
   const store = readTrust();
   const known = store[engineName]?.publicKey;
-  const mudou = () => ({ ok: false, reason: `${engineName}: a chave pública MUDOU desde a primeira instalação sem rotação assinada pela chave anterior → ABORT. Rotação legítima exige que o registry publique a assinatura da chave antiga; se você não rotacionou, ele pode estar comprometido (entrada em ${trustFile()}).` });
+  const mudou = () => ({ ok: false, reason: `${engineName}: a chave pública MUDOU desde a primeira instalação sem rotação assinada pela chave anterior → ABORT. Rotação legítima exige que o registry publique a assinatura da chave antiga; se você não rotacionou, ele pode estar comprometido (entrada em ${trustPath()}).` });
   // Não poder gravar a raiz não impede a instalação, mas vira `saved:false`: a próxima execução repete o TOFU.
   const grava = (change, ok) => { try { return updateEntry(engineName, change).publicKey === publicKey ? ok : mudou(); } catch { return { ...ok, saved: false }; } };
   if (known && known !== publicKey) {
@@ -107,8 +107,6 @@ export function checkTrust(engineName, publicKey, { trustedKeys, rotation } = {}
   if (known) return { ok: true, tofu: false };
   return grava((e) => (e?.publicKey ? e : { ...e, publicKey, firstSeen: new Date().toISOString(), source: pinned ? "pinned" : "tofu" }), { ok: true, tofu: true });
 }
-
-export const trustPath = trustFile;
 
 /** `history.jsonl`, ao lado do `trust.json`: uma linha JSON por troca de versão. */
 export const historyPath = () => join(trustDir(), "history.jsonl");
@@ -165,6 +163,11 @@ export function setPin(name, version) {
     updateEntry(name, (e) => { const entry = { ...e }; was = entry.pin ?? null; if (version) { entry.pin = version; } else { delete entry.pin; } return entry; });
     return { ok: true, was };
   } catch (e) { return { ok: false, reason: e.message }; }
+}
+
+/** Grava a identidade do atestado Sigstore que conferiu na instalação do motor (`{repositorio, workflow, ref, integradoEm}`); sem atestado, apaga a de uma instalação anterior. */
+export function noteAttestation(name, atestado) {
+  try { updateEntry(name, (e) => ({ ...e, attestation: atestado })); } catch { /* vale na próxima instalação */ }
 }
 
 /** Grava `version` como a maior vista do motor, se superar a registrada; com `volta`, grava mesmo que seja menor (a versão que não subiu deixa de valer). */

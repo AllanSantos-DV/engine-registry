@@ -99,8 +99,7 @@ export async function shutdown(engine, { log = () => {}, timeoutMs = 90000, wait
   // Sem porta, ou com pid morto, não há o que derrubar: o token não deve ir a uma porta que pode ser de outro processo.
   if (!rt?.port || (rt.pid ? await waitExit(rt.pid, 0) : !readFreshRuntime(engine))) { return NADA; }
 
-  const { shutdownTokenField: field, shutdownTokenHeader: header } = engine.runtime;
-  const headers = field && header && rt[field] ? { [header]: rt[field] } : {};
+  const { shutdownTokenField: field, shutdownTokenHeader: header } = engine.runtime, headers = field && header && rt[field] ? { [header]: rt[field] } : {};
 
   try {
     const res = await fetch(`http://127.0.0.1:${rt.port}${path}`, { method: "POST", headers, signal: AbortSignal.timeout(timeoutMs) });
@@ -137,14 +136,8 @@ export async function stopEngine(name, { registryUrl, manifest, log } = {}) {
 
 /** Sobe o motor destacado, com ambiente limpo (fora do fork do host). */
 function spawnEngine(nodePath, entryPath, log, extraEnv) {
-  try {
-    spawn(nodePath, [entryPath], { detached: true, stdio: "ignore", windowsHide: true, env: { ...process.env, NODE_OPTIONS: "", COPILOT_SDK_PATH: "", ...extraEnv } }).unref();
-    log(`[engine-kit] motor disparado: ${nodePath} ${entryPath}`);
-    return true;
-  } catch (e) {
-    log(`[engine-kit] falha ao subir motor (sinalizado): ${e?.message || e}`);
-    return false;
-  }
+  try { spawn(nodePath, [entryPath], { detached: true, stdio: "ignore", windowsHide: true, env: { ...process.env, NODE_OPTIONS: "", COPILOT_SDK_PATH: "", ...extraEnv } }).unref(); log(`[engine-kit] motor disparado: ${nodePath} ${entryPath}`); return true; }
+  catch (e) { log(`[engine-kit] falha ao subir motor (sinalizado): ${e?.message || e}`); return false; }
 }
 
 /**
@@ -172,11 +165,9 @@ export async function lifecycle(engine, entryPath, { healthCheck, log = () => {}
   // 2) SOBE. A corrida por singleton é resolvida DENTRO do motor (port-lock/bind); quem perde sai.
   if (!spawnEngine(nodePath, entryPath, log, env)) { return unavailable(`${engine.name}: spawn falhou`); }
 
-  const deadline = Date.now() + bootTimeoutMs;
-  while (Date.now() < deadline) {
+  for (const fim = Date.now() + bootTimeoutMs; Date.now() < fim; await sleep(1000)) {
     const up = await findAlive(engine, healthCheck);
     if (up) { return { available: true, ...up }; }
-    await sleep(1000);
   }
   return unavailable(`${engine.name}: não anunciou em ${bootTimeoutMs}ms`);
 }

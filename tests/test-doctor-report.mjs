@@ -60,7 +60,8 @@ mkdirSync(join(embedRt, ".."), { recursive: true });
 writeFileSync(embedRt, JSON.stringify({ pid: process.pid, port: portaFechada }));
 const umaHoraAtras = new Date(Date.now() - 3600_000);
 utimesSync(embedRt, umaHoraAtras, umaHoraAtras);
-writeFileSync(join(KIT_HOME, "trust.json"), JSON.stringify({ vxk: { publicKey: "00".repeat(32), source: "tofu" } }));
+const ATESTADO = { repositorio: "dono/repo", workflow: "atestar.yml", ref: "refs/heads/main", integradoEm: "2026-12-01T10:20:30.000Z" };
+writeFileSync(join(KIT_HOME, "trust.json"), JSON.stringify({ vxk: { publicKey: "00".repeat(32), source: "tofu", attestation: ATESTADO } }));
 
 const stub = join(RUN, "offline.mjs");
 writeFileSync(stub, `globalThis.fetch = async () => { throw Object.assign(new Error("offline"), { cause: { code: "ECONNREFUSED" } }); };\n`);
@@ -97,6 +98,7 @@ check("motor sem troca gravada diz isso, em vez de omitir a linha", /neural-link
 check("mostra as sobras de instalação interrompida pelo nome", /sobras?:.*stage-0\.9\.9/.test(t), t);
 check("sobras sem o caminho completo", !t.includes(join(vxkHome, "stage-0.9.9")), t);
 check("mostra os hooks do neural-link", /hooks: registrados \(.*SessionStart.*Stop.*\)|hooks: registrados \(.*Stop.*SessionStart.*\)/.test(t), t);
+check("o motor com atestado gravado mostra repositório, workflow, ref e hora do Rekor, e só ele", t.split("\n").filter((l) => /atestado:/.test(l)).length === 1 && t.includes("atestado: dono/repo, atestar.yml, refs/heads/main (Rekor 2026-12-01T10:20:30.000Z)") && /vxk\s+DESATUALIZADO[\s\S]*?atestado: dono\/repo[\s\S]*?cerne/.test(t), t);
 check("mostra os avisos do diagnóstico (chave divergente do trust.json)", /aviso: chave do registry ≠ chave gravada/.test(t), t);
 check("NENHUM segredo no relatório: token, bearer, chave privada, caminho de chave, nome do arquivo de chave, variável de chave", vazou(t).length === 0, vazou(t).join(" | "));
 check("nada vaza em stderr também", vazou(r.err).length === 0, r.err);

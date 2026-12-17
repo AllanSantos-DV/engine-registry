@@ -36,7 +36,7 @@ export const unpin = (name) => setPin(name, null);
  * Fixa o motor na versão exata (`engine-kit pin`): a atualização automática o pula. Não instala; `ensureEngine({ version })` traz o artefato.
  * @returns {{ok:true, was:string|null} | {ok:false, reason:string}} `was` = pin anterior.
  */
-export const pin = (name, version) => setPin(name, version);
+export const pin = setPin;
 
 /** Registry fora e sem cache: um motor já vivo continua atendendo, descrito pelo manifest embarcado. */
 async function vivoSemRegistry(name, healthCheck, reason) {
@@ -86,8 +86,7 @@ export async function ensureEngine(name, opts = {}) {
 
   const fora = platformReason(r.engine);
   if (fora) { return unavailable(fora); }
-  const entryPath = join(r.engine.homeDir, r.engine.install.entry);
-  const bin = binDirOf(r.engine);
+  const entryPath = join(r.engine.homeDir, r.engine.install.entry), bin = binDirOf(r.engine);
   const previous = existsSync(entryPath) ? installedVersion(bin) : null;
   const ruim = !version && !pin && previous && failedVersions(name).includes(r.engine.version);
   const keep = (!autoUpdateEnabled({ ...process.env, ...env }) || r.engine.runtime?.updatePath || ruim) && !version && !pin && previous && !satisfiesPin(previous, r.engine.version);
@@ -104,8 +103,7 @@ export async function ensureEngine(name, opts = {}) {
   }
 
   const live = () => lifecycle(r.engine, entryPath, { healthCheck, log, bootTimeoutMs, env });
-  let l = await live();
-  let rolledBack;
+  let l = await live(), rolledBack;
   if (!l.available && previousDir) {
     const failed = { version: installed, reason: l.reason };
     try { await shutdown(r.engine, { log }); rmTree(bin); await renameRetry(previousDir, bin); } catch (e) { return unavailable(`${l.reason}; a volta para v${previous} falhou (${e.code || e.message}); a versão anterior está em ${previousDir}`); }

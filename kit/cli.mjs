@@ -40,7 +40,7 @@ import { exportCommand, importCommand, lerDocumento } from "./export-import.mjs"
 import { historyCommand, checkCommand, urlCommand, updateCommand, reportCommand, trustCommand, trustRestoreCommand, pathCommand, infoCommand, versionsCommand } from "./inspect.mjs";
 import { completionScript, SHELLS } from "./completion.mjs";
 import { selfUpdate, autoUpdateEnabled } from "./update.mjs";
-import { DRY_RUN_SEM_FIX, JSON_FIX_SEM_DRY_RUN, quarantineOf } from "./diagnose.mjs";
+import { DRY_RUN_SEM_FIX, JSON_FIX_SEM_DRY_RUN, quarantineOf, atestadoTexto } from "./diagnose.mjs";
 import { pinOf, readTrust } from "./trust.mjs";
 
 const USAGE = "uso: engine-kit ensure <motor> [--version <x.y.z>] [--registry-url <url>]\n" +
@@ -76,7 +76,7 @@ const USAGE = "uso: engine-kit ensure <motor> [--version <x.y.z>] [--registry-ur
   "     engine-kit trust [motor] [--json]            o que o trust.json guarda por motor (chave pública, origem, maior versão, pin) e se bate com o manifest embarcado; só lê\n" +
   "     engine-kit trust --restaurar                 devolve o trust.json a partir do .bak quando ele está ilegível (a cópia é validada; a troca é atômica)\n" +
   "     engine-kit trust --restaurar --dry-run [--json]   valida a cópia .bak como o --restaurar e diz quais motores restauraria e qual arquivo trocaria, sem gravar; as mesmas recusas\n" +
-  "     engine-kit info <motor|app> [--json]         descritor, versão no manifest, versão instalada, estado, pin, plataformas e release de um motor (de um app: o descritor e o pin, sem versão instalada); só lê, sem rede\n" +
+  "     engine-kit info <motor|app> [--json]         descritor, versão no manifest, versão instalada, estado, pin, plataformas e release de um motor (de um app: o descritor e o pin, sem versão instalada) e, no motor instalado com atestado Sigstore, a identidade dele; só lê, sem rede\n" +
   "     engine-kit versions <motor|app> [--json]     as versões que o kit conhece do motor: a do registry (que expõe só a versão atual), a instalada e a fixada, com a release de cada uma; sem rede\n" +
   "     engine-kit path <motor> [--json]             caminho do executável do motor instalado e o estado do cli.json dele; sem rede, não sobe nada\n" +
   "     engine-kit url <motor> [--json]              endereço do daemon vivo (url, versão e pid) lido do anúncio dele; nunca imprime o token\n" +
@@ -320,6 +320,7 @@ if (cmd === "--help" || cmd === "-h") {
       console.log(`versão no manifest: v${r.version}   instalado: ${r.app ? "fora do alcance do kit" : r.installed ? `v${r.installed}` : "não instalado"}   estado: ${r.state} (${r.detail})`);
       console.log(`pin: ${r.pin ?? "-"}   plataformas: ${r.platforms.join(",") || "todas"}${r.supported ? "" : " (esta máquina não é atendida)"}`);
       console.log(`release: ${r.release ?? "-"}`);
+      if (r.attestation) { console.log(`atestado: ${atestadoTexto(r.attestation)}`); }
       if (r.quarantined) { console.log(`quarentena: v${r.quarantined.version}`); }
       for (const w of r.warns) { console.log(`aviso: ${w}`); }
     }

@@ -5,7 +5,8 @@
 //   • a política vem do manifest embarcado, nunca do registry: registry sem política recusa, registry com política mais frouxa é ignorado,
 //     e política só no registry (embarcado sem ela) não muda nada: o motor segue pela chave Ed25519;
 //   • tudo o que não prova a origem é recusa sem cair para a chave: API sem atestado, repositório, workflow ou ref de outro, sujeito de outro digest;
-//   • a chave fixada pelo consumidor segue valendo, e o motor sem política segue como antes.
+//   • a chave fixada pelo consumidor segue valendo, e o motor sem política segue como antes;
+//   • o atestado que conferiu fica no trust.json do motor (repositório, workflow, ref e hora do Rekor); sem atestado nada é gravado e a de uma instalação anterior sai.
 // Hermético: HOME isolado, PKI sintética, API de atestados e downloads de memória, o CLI roda numa cópia do kit com rede falsa.
 //
 //   node tests/test-provision-atestado.mjs
@@ -28,12 +29,14 @@ let failures = 0;
 const check = (name, cond, detail = "") => { if (!cond) failures++; console.log(`${cond ? "  OK  " : " FALHA"} ${name}${!cond && detail ? ` — ${detail}` : ""}`); };
 const recusado = (name, r, motivo) => check(name, r.ok === false && motivo.test(r.reason), JSON.stringify(r).slice(0, 400));
 
+const trustDe = (nome) => JSON.parse(readFileSync(join(RUN, "trust-home", "trust.json"), "utf8"))[nome];
 const COPIA = join(RUN, "kit-provision");
 cpSync(new URL("../kit", import.meta.url), join(COPIA, "kit"), { recursive: true });
 const embarcadoEm = join(COPIA, "manifest.json");
 const K = {
   ...(await import(pathToFileURL(join(COPIA, "kit", "provision.mjs")).href)),
   ...(await import(pathToFileURL(join(COPIA, "kit", "resolve.mjs")).href)),
+  ...(await import(pathToFileURL(join(COPIA, "kit", "trust.mjs")).href)),
 };
 
 const fab = await criarRegistroFalso(RUN);
@@ -86,6 +89,21 @@ const valido = (hex) => resposta(bundleDe(hex));
   check("a API consultada é a de atestados do repositório da política, pelo sha256 do artefato", c.chamadas.api.length === 1 && c.chamadas.api[0] === apiUrl(POLITICA.repositorio, c.hex), c.chamadas.api.join(" "));
   check("o retorno diz attested:true, signed:true e a hora do Rekor em ISO", c.r.attested === true && c.r.signed === true && c.r.integradoEm === T0.toISOString(), JSON.stringify(c.r));
   check("o log diz repositório, workflow, ref e hora do Rekor", c.log.some((l) => l.includes("atestado Sigstore CONFERE") && l.includes("dono/repo") && l.includes("atestar.yml") && l.includes("refs/heads/main") && l.includes(T0.toISOString())), c.log.join(" | "));
+}
+
+{
+  const c = await caso({ api: valido });
+  const esperado = { repositorio: "dono/repo", workflow: "atestar.yml", ref: "refs/heads/main", integradoEm: T0.toISOString() };
+  check("o atestado que conferiu fica no trust.json do motor: repositório, workflow, ref e hora do Rekor", JSON.stringify(trustDe(c.nome)?.attestation) === JSON.stringify(esperado), JSON.stringify(trustDe(c.nome)));
+  check("a chave gravada no primeiro contato e a maior versão seguem no mesmo registro", Boolean(trustDe(c.nome).publicKey) && trustDe(c.nome).maxVersion === "1.0.0", JSON.stringify(trustDe(c.nome)));
+  const sem = await caso({ embarcada: null, servida: null, semSig: false });
+  check("motor sem atestado não ganha a chave attestation no trust.json", sem.r.ok === true && !("attestation" in trustDe(sem.nome)), JSON.stringify(trustDe(sem.nome)));
+  const falho = await caso({ api: () => null });
+  check("atestado que falha não grava nada", falho.r.ok === false && !trustDe(falho.nome)?.attestation, JSON.stringify(trustDe(falho.nome)));
+  const antigo = `motor-${seq + 1}`;
+  K.updateEntry(antigo, (e) => ({ ...e, attestation: esperado }));
+  const depois = await caso({ embarcada: null, servida: null, semSig: false });
+  check("instalação sem atestado apaga o atestado de uma instalação anterior do mesmo motor", depois.nome === antigo && depois.r.ok === true && !("attestation" in trustDe(antigo)), JSON.stringify(trustDe(antigo)));
 }
 
 {

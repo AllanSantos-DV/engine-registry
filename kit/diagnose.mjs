@@ -212,7 +212,7 @@ export async function diagnoseEngines({ only = null, local = false, verify = fal
     }
     const warns = [];
     if (!local && engine.offline) warns.push(engine.staleCache ? "registry fora do ar: descritor do cache vencido" : "registry não consultado nesta execução");
-    const known = readTrust()[name]?.publicKey;
+    const gravado = readTrust()[name], known = gravado?.publicKey;
     if (known && engine.install.publicKey && known !== engine.install.publicKey && !engine.install.rotation) warns.push("chave do registry ≠ chave gravada em trust.json e sem rotação assinada: o próximo ensure/--fix aborta");
     const first = !known && !registryUrl && firstContactKeys(name)?.[name];
     if (first && engine.install.publicKey && first !== engine.install.publicKey && !engine.install.rotation) warns.push("chave do registry ≠ chave embarcada no kit: o próximo ensure/--fix aborta já na primeira instalação (rotação chega com npx engine-kit@latest)");
@@ -220,18 +220,22 @@ export async function diagnoseEngines({ only = null, local = false, verify = fal
     if (quarantined) warns.push(quarantineWarn(quarantined.version));
     const left = engine.status === "self-managed" ? [] : leftovers(engine);
     if (left.length) warns.push(`${left.length} sobra(s) de instalação interrompida em ${engine.homeDir}: doctor --fix as remove`);
-    rows.push({ name, state, detail, warns, integrity, installed: inst, engine, pin, quarantined, left, hooks: name === "neural-link" ? hooksOf() : undefined, needsWork: !SEM_ACAO.includes(state) });
+    rows.push({ name, state, detail, warns, integrity, installed: inst, engine, pin, quarantined, left, attestation: inst ? gravado?.attestation : undefined, hooks: name === "neural-link" ? hooksOf() : undefined, needsWork: !SEM_ACAO.includes(state) });
   }
   return { ok: true, rows };
 }
 
-/** Linhas de detalhe de uma linha de `diagnoseEngines` (avisos, vida, ponteiro, stop, integridade, hooks), como o doctor e o `doctor --report` as mostram. */
+/** O atestado Sigstore gravado na instalação (`{repositorio, workflow, ref, integradoEm}`) em uma linha, como o `info` e o `doctor` o mostram. */
+export const atestadoTexto = ({ repositorio, workflow, ref, integradoEm }) => `${repositorio}, ${workflow}, ${ref} (Rekor ${integradoEm})`;
+
+/** Linhas de detalhe de uma linha de `diagnoseEngines` (avisos, vida, ponteiro, stop, integridade, atestado, hooks), como o doctor e o `doctor --report` as mostram. */
 export async function detailLines(row) {
   const v = await engineView(row);
   return [
     ...v.warns.map((w) => `aviso: ${w}`),
     ...(v.life ? [`vida: ${v.life.state} (${v.life.detail})`, ...v.life.warns.map((w) => `aviso: ${w}`), `ponteiro cli.json: ${v.pointer.state} (${v.pointer.detail})`, `stop: ${v.stoppable ? `suportado (engine-kit stop ${row.name})` : "não declarado no registry"}`] : []),
     ...(v.integrity ? [`integridade: ${v.integrity.state} (${v.integrity.detail})`] : []),
+    ...(row.attestation ? [`atestado: ${atestadoTexto(row.attestation)}`] : []),
     ...(v.hooks ? [`hooks: ${v.hooks.registered ? `registrados (${v.hooks.events.join(", ")})` : "não registrados → engine-kit ensure neural-link --register"}`] : []),
   ];
 }

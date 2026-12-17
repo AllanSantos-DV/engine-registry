@@ -14,7 +14,7 @@ import { createHash } from "node:crypto";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { verifyDigest, DEFAULT_ALGORITHM } from "./signature.mjs";
-import { checkTrust, trustPath, cmpVer, rollbackReason, noteVersion, firstContactKeys, firstContactPolicy, recordSwap, dropStaleLock, dropFile } from "./trust.mjs";
+import { checkTrust, trustPath, cmpVer, rollbackReason, noteVersion, firstContactKeys, firstContactPolicy, recordSwap, noteAttestation, dropStaleLock, dropFile } from "./trust.mjs";
 import { verificarAtestado } from "./sigstore.mjs";
 import { RAIZ } from "./sigstore-raiz.mjs";
 
@@ -247,13 +247,13 @@ async function verifyAuthenticity(engine, digest, { log, fetcher, trustedKeys, s
   return { ok: true, signed: true };
 }
 
-/** `attested` e `integradoEm` de um resultado que passou pelo atestado; vazio nos demais. */
-export const atestadoDe = (r) => (r.attested ? { attested: true, integradoEm: r.integradoEm } : {});
+/** `attested`, `integradoEm` e `atestado` (repositório, workflow, ref e hora do Rekor) de um resultado que passou pelo atestado; vazio nos demais. */
+export const atestadoDe = (r) => (r.attested ? { attested: true, integradoEm: r.integradoEm, atestado: r.atestado } : {});
 
 /**
  * Confere o atestado Sigstore do artefato contra a `politica` do manifest embarcado: busca os bundles na API pública de atestados do GitHub
  * (pelo sha256 do artefato) e aceita o primeiro que `verificarAtestado` confirma. Fail-closed: API inacessível, sem atestado ou nenhum conferindo é recusa.
- * @returns {Promise<{ok:true, signed:true, attested:true, integradoEm:string} | {ok:false, reason:string}>} nunca lança.
+ * @returns {Promise<{ok:true, signed:true, attested:true, integradoEm:string, atestado:{repositorio:string, workflow:string, ref:string, integradoEm:string}} | {ok:false, reason:string}>} nunca lança.
  */
 async function verifyAttestation(engine, digest, politica, { log, fetcher, sigstoreRaiz }) {
   const hex = digest.toString("hex");
@@ -269,9 +269,23 @@ async function verifyAttestation(engine, digest, politica, { log, fetcher, sigst
   }
   if (!v.ok) { return refuse(engine, `nenhum dos ${lista.length} atestado(s) confere com a política de ${politica.repositorio} → ABORT: ${v.reason}`); }
 
-  const integradoEm = v.integradoEm.toISOString();
-  say(log, engine, `atestado Sigstore CONFERE (${v.identidade.repositorio}, ${v.identidade.workflow}, ${v.identidade.ref}, Rekor ${integradoEm})`);
-  return { ok: true, signed: true, attested: true, integradoEm };
+  const { repositorio, workflow, ref } = v.identidade, integradoEm = v.integradoEm.toISOString();
+  say(log, engine, `atestado Sigstore CONFERE (${repositorio}, ${workflow}, ${ref}, Rekor ${integradoEm})`);
+  return { ok: true, signed: true, attested: true, integradoEm, atestado: { repositorio, workflow, ref, integradoEm } };
+}
+
+/**
+ * As recusas que valem antes de qualquer byte tocar o disco, as mesmas no `fetchArtifact` e no plano do `fetch --dry-run`: asset que não é nome de arquivo,
+ * versão que não é semver e destino dentro do home do motor (o `doctor --fix` trata o artefato ali como sobra e o apagaria), este liberado por `intoHome`.
+ * @param {object} engine descritor resolvido.
+ * @param {string} dir pasta de destino.
+ * @param {boolean} [intoHome] o próprio `provision` grava dentro do home.
+ * @returns {{ok:false, reason:string}|null} a recusa, ou null se pode seguir.
+ */
+export function fetchRefusal(engine, dir, intoHome) {
+  const { assetName: a, version: v, name, homeDir } = engine, dentro = relative(resolvePath(homeDir), resolvePath(dir));
+  const bad = !/^[A-Za-z0-9][\w.+-]*$/.test(a) || /^(con|prn|aux|nul|(com|lpt)[1-9])(\.|$)/i.test(a) ? `asset "${a}" não é um nome de arquivo` : !SEMVER.test(v) ? `versão "${v}" não é semver (x.y.z)` : !intoHome && !dentro.startsWith("..") && !isAbsolute(dentro) && `destino ${dir} está dentro do home de ${name} (${homeDir}): o doctor --fix trata o artefato ali como sobra de instalação e o apagaria → escolha outra pasta`;
+  return bad ? refuse(engine, bad) : null;
 }
 
 /**
@@ -295,18 +309,11 @@ async function verifyAttestation(engine, digest, politica, { log, fetcher, sigst
  *
  * `sigstoreRaiz` (default a raiz embutida) é a raiz de confiança do Sigstore; testes injetam uma PKI sintética.
  *
- * @returns {Promise<{ok:true, path:string, version:string, signed:boolean, attested?:true, integradoEm?:string} | {ok:false, reason:string}>} nunca lança.
+ * @returns {Promise<{ok:true, path:string, version:string, signed:boolean, attested?:true, integradoEm?:string, atestado?:object} | {ok:false, reason:string}>} nunca lança.
  */
 export async function fetchArtifact(engine, { log = () => {}, destDir: dir = process.cwd(), idleTimeoutMs, downloadTimeoutMs, fetcher = fetchBuf, trustedKeys, intoHome = false, sigstoreRaiz } = {}) {
-  const { assetName: a, version: v } = engine;
-  const bad = !/^[A-Za-z0-9][\w.+-]*$/.test(a) || /^(con|prn|aux|nul|(com|lpt)[1-9])(\.|$)/i.test(a) ? `asset "${a}" não é um nome de arquivo` : !SEMVER.test(v) && `versão "${v}" não é semver (x.y.z)`;
-  if (bad) { return refuse(engine, bad); }
-  const dentro = relative(resolvePath(engine.homeDir), resolvePath(dir));
-  if (!intoHome && !dentro.startsWith("..") && !isAbsolute(dentro)) {
-    return refuse(engine, `destino ${dir} está dentro do home de ${engine.name} (${engine.homeDir}): o doctor --fix trata o artefato ali como sobra de instalação e o apagaria → escolha outra pasta`);
-  }
-  const mk = mkdirRefusal(dir, engine);
-  if (mk) { return mk; }
+  const a = engine.assetName, recusa = fetchRefusal(engine, dir, intoHome) ?? mkdirRefusal(dir, engine);
+  if (recusa) { return recusa; }
 
   // .part → rename: nunca entregar um caminho que aponta para download pela metade nem não conferido.
   const part = join(dir, `${a}.part`);
@@ -362,8 +369,7 @@ export async function provision(engine, { log = () => {}, allowNetwork = true, o
   const rb = !allowDowngrade && !exact && rollbackReason(engine.name, engine.version);
   if (rb) { return { ok: false, reason: rb }; }
 
-  const mk = mkdirRefusal(home, engine);
-  if (mk) { return mk; }
+  const mk = mkdirRefusal(home, engine); if (mk) { return mk; }
 
   // LOCK atômico: só um consumidor provisiona; os demais aguardam o resultado dele.
   // Um lock órfão (processo morto) é reclamado por idade — não trava a máquina para sempre.
@@ -386,8 +392,7 @@ export async function provision(engine, { log = () => {}, allowNetwork = true, o
 
     // 4) Extrai em staging e faz o swap (com shutdown-first se já existe).
     const staging = join(home, `stage-${engine.version}`);
-    rmTree(staging);
-    mkdirSync(staging, { recursive: true });
+    rmTree(staging); mkdirSync(staging, { recursive: true });
     const ex = await extractTgz(tgz, staging, tar);
     if (!ex.ok) { return refuse(engine, ex.reason); }
 
@@ -403,12 +408,10 @@ export async function provision(engine, { log = () => {}, allowNetwork = true, o
     // A instalação atual sai do caminho por RENAME, não por rmSync: no Windows, com o motor em uso
     // (sem shutdownPath, ou um host segurando o processo), o rmSync apagava metade da pasta antes do
     // EPERM e deixava a máquina sem motor nenhum. O rename falha inteiro ou passa inteiro.
-    let aside = null;
-    const from = installedVersion(binDir);
+    let aside = null; const from = installedVersion(binDir);
     if (existsSync(binDir)) {
       if (onBeforeReplace) { try { await onBeforeReplace(); } catch { /* best-effort */ } }
-      aside = `${binDir}.old-${process.pid}`;
-      rmTree(aside);
+      aside = `${binDir}.old-${process.pid}`; rmTree(aside);
       try { await renameRetry(binDir, aside); }
       catch (e) { return abort(`${engine.name}: não consegui trocar ${binDir} (${e.code || e.message}): arquivos em uso — feche quem usa o motor e rode de novo; a instalação atual ficou intacta`); }
     }
@@ -425,8 +428,7 @@ export async function provision(engine, { log = () => {}, allowNetwork = true, o
     dropFile(tgz);
 
     if (!existsSync(entryPath)) { return refuse(engine, `artefato extraído incompleto (sem ${engine.install.entry})`); }
-    noteVersion(engine.name, engine.version);
-    recordSwap(engine.name, from, engine.version, exact ? "version" : from ? "auto-update" : "ensure");
+    noteVersion(engine.name, engine.version); noteAttestation(engine.name, auth.atestado); recordSwap(engine.name, from, engine.version, exact ? "version" : from ? "auto-update" : "ensure");
     log(`[engine-kit] ${engine.name} instalado em ${binDir} (v${engine.version})`);
     return { ok: true, entryPath, version: engine.version, installed: true, signed: auth.signed, ...atestadoDe(auth), ...(keepPrevious && aside ? { previousDir: aside } : {}) };
   } catch (e) {

@@ -172,10 +172,11 @@ function infoDeApp(a) {
 /**
  * `engine-kit info <motor|app>`: o que o kit sabe de um motor num lugar só — descritor do manifest embarcado, versão instalada, estado do diagnóstico, pin, plataformas e release.
  * Nome de `manifest.apps` devolve o descritor do app (`kind:"app"`, `app:true`, `installed:null`, `state:"APP"`) e o pin do trust.json.
+ * `attestation` só vem no motor instalado cujo atestado Sigstore o último `ensure` gravou no trust.json.
  * Sem rede e sem gravar: `version` é a do manifest deste kit, não a publicada agora (para essa, `doctor` ou `check --rede`).
  * @param {string} name motor ou app.
  * @param {{bundled?:object}=} opts `bundled` = manifest embarcado (testes).
- * @returns {Promise<{ok:true, name:string, kind:string, summary:string, version:string, installed:string|null, state:string, detail:string, pin:string|null, platforms:string[], supported:boolean, selfManaged:boolean, release:string|null, warns:string[], quarantined?:{version:string}, app?:true} | {ok:false, reason:string}>}
+ * @returns {Promise<{ok:true, name:string, kind:string, summary:string, version:string, installed:string|null, state:string, detail:string, pin:string|null, platforms:string[], supported:boolean, selfManaged:boolean, release:string|null, warns:string[], quarantined?:{version:string}, attestation?:{repositorio:string, workflow:string, ref:string, integradoEm:string}, app?:true} | {ok:false, reason:string}>}
  */
 export async function infoCommand(name, { bundled } = {}) {
   let local;
@@ -186,11 +187,11 @@ export async function infoCommand(name, { bundled } = {}) {
   }
   const d = await diagnoseEngines({ only: name, local: true, manifest: local });
   if (!d.ok) { return d; }
-  const { state, detail, installed, pin, engine: e, warns, quarantined } = d.rows[0];
+  const { state, detail, installed, pin, engine: e, warns, quarantined, attestation } = d.rows[0];
   if (!e) { return { ok: false, reason: detail }; }
   return {
     ok: true, name, kind: e.kind, summary: e.summary, version: e.version, installed: installed ?? null, state, detail, pin: pin || null, platforms: e.platforms ?? [],
-    supported: platformReason(e) === null, selfManaged: e.status === "self-managed", release: releaseUrl(e.install.repo, e.install.tag, e.version), warns: warns ?? [], ...(quarantined ? { quarantined } : {}),
+    supported: platformReason(e) === null, selfManaged: e.status === "self-managed", release: releaseUrl(e.install.repo, e.install.tag, e.version), warns: warns ?? [], ...(quarantined ? { quarantined } : {}), ...(attestation ? { attestation } : {}),
   };
 }
 

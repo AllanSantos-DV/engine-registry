@@ -5,7 +5,7 @@
 // embarcado, conferidos por `verifyAppRelease`. O que passou na conferência vai para `destDir`; nada é extraído nem
 // executado, e o HOME do motor não é tocado. NUNCA lança: devolve { ok, reason }.
 import { resolve } from "./resolve.mjs";
-import { fetchArtifact, fetchBuf, extractTgz, installedVersion, rmTree, SEMVER } from "./provision.mjs";
+import { fetchArtifact, fetchRefusal, fetchBuf, extractTgz, installedVersion, rmTree, SEMVER } from "./provision.mjs";
 import { dropFile } from "./trust.mjs";
 import { verifyDigest, DEFAULT_ALGORITHM } from "./signature.mjs";
 import { createReadStream, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
@@ -87,7 +87,7 @@ export async function salvarSidecars(arquivo, { sha256, sig, publicKey, algorith
  * @param {Function=} opts.fetcher download injetável do motor (testes).
  * @param {Function=} opts.appGet download injetável do app (testes).
  * @param {boolean=} opts.soMotor recusa o que não é motor do manifest embarcado (o app que um documento do `export` citasse).
- * @param {boolean=} opts.dryRun só planeja: resolve o descritor como o fetch e devolve `{ ok, dryRun, plan:"baixar", kind, version, files:{name, path, size}[] }` sem baixar nem gravar nada (nem criar a pasta de destino); `size` só vem de `install.size` do descritor do motor, senão null.
+ * @param {boolean=} opts.dryRun só planeja: resolve o descritor como o fetch, repete as recusas do `fetchArtifact` (`fetchRefusal`) e devolve `{ ok, dryRun, plan:"baixar", kind, version, files:{name, path, size}[] }` sem baixar nem gravar nada (nem criar a pasta de destino); `size` só vem de `install.size` do descritor do motor, senão null.
  * @param {boolean=} opts.comAssinaturas só motor: grava também `<artefato>.sha256` e `<artefato>.sig`, os que foram conferidos (`salvarSidecars`); o motor atestado não tem .sig e grava só o .sha256, e os lista em `files` com `sidecar`.
  * @returns {Promise<{ok:true, kind:"engine"|"app", version:string, files:{path:string, signed?:boolean, sidecar?:string}[]} | {ok:false, reason:string}>}
  */
@@ -104,7 +104,7 @@ export async function fetchCommand(name, { version, registryUrl, destDir = proce
     const r = await resolve(name, { version: version ?? pin, registryUrl, refresh: true, ...(manifest ? { manifest } : {}) });
     if (r.ok && r.engine.status === "pending-release") { return { ok: false, reason: `${name} ainda não publicou release (status: pending-release)` }; }
     if (!r.ok) { return { ok: false, reason: r.reason }; }
-    if (dryRun) { return { ok: true, dryRun: true, plan: "baixar", kind: "engine", version: r.engine.version, files: [{ name: r.engine.assetName, path: join(destDir, r.engine.assetName), size: Number.isSafeInteger(r.engine.install.size) && r.engine.install.size >= 0 ? r.engine.install.size : null }], ...(r.engine.staleCache ? { staleCache: true } : {}) }; }
+    if (dryRun) { const recusa = fetchRefusal(r.engine, destDir); if (recusa) { return recusa; } return { ok: true, dryRun: true, plan: "baixar", kind: "engine", version: r.engine.version, files: [{ name: r.engine.assetName, path: join(destDir, r.engine.assetName), size: Number.isSafeInteger(r.engine.install.size) && r.engine.install.size >= 0 ? r.engine.install.size : null }], ...(r.engine.staleCache ? { staleCache: true } : {}) }; }
     const vistos = {};
     const guarda = async (url, ...resto) => {
       const bytes = await (fetcher ?? fetchBuf)(url, ...resto);
