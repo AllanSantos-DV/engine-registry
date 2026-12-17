@@ -8,43 +8,43 @@
   "velocidade": 1,
   "sincronia": {
     "limiteMs": 120,
-    "maxMs": 96,
+    "maxMs": 50,
     "cenas": [
       {
         "id": 4,
         "derivasMs": [
-          -39,
+          -38,
           -20,
-          -31,
-          -30
+          -20,
+          1
         ],
-        "maxMs": 39,
+        "maxMs": 38,
         "ok": true
       },
       {
         "id": 5,
         "derivasMs": [
-          -40,
+          -50,
           -20,
           -20,
-          -20
+          -19
         ],
-        "maxMs": 40,
+        "maxMs": 50,
         "ok": true
       },
       {
         "id": 6,
         "derivasMs": [
-          -96,
+          -40,
           -20
         ],
-        "maxMs": 96,
+        "maxMs": 40,
         "ok": true
       }
     ]
   },
   "falas": 8,
-  "audioSeg": 91.65,
-  "videoSeg": 103.2,
-  "geradoEm": "2026-12-16T23:20:39.050Z"
+  "audioSeg": 90.31,
+  "videoSeg": 102,
+  "geradoEm": "2026-12-17T20:41:15.540Z"
 }

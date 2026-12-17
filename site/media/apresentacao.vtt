@@ -1,133 +1,133 @@
 WEBVTT
 
 1
-00:00:00.550 --> 00:00:02.839
+00:00:00.550 --> 00:00:02.827
 Esta é a casa dos motores locais: você
 
 2
-00:00:02.839 --> 00:00:05.135
+00:00:02.827 --> 00:00:05.111
 instala cada um uma vez e todos os seus
 
 3
-00:00:05.135 --> 00:00:07.509
+00:00:05.111 --> 00:00:07.474
 aplicativos e agentes passam a usar.
 
 4
-00:00:08.350 --> 00:00:11.227
+00:00:08.350 --> 00:00:11.185
 Hoje, cada ferramenta de inteligência artificial
 
 5
-00:00:11.227 --> 00:00:13.823
+00:00:11.185 --> 00:00:13.744
 costuma carregar o próprio modelo, o próprio
 
 6
-00:00:13.823 --> 00:00:16.592
+00:00:13.744 --> 00:00:16.472
 servidor e o próprio processo, e várias sessões
 
 7
-00:00:16.592 --> 00:00:19.304
+00:00:16.472 --> 00:00:19.144
 repetem o mesmo trabalho. Aqui, um motor faz o
 
 8
-00:00:19.304 --> 00:00:22.208
+00:00:19.144 --> 00:00:22.009
 trabalho pesado uma única vez, nesta máquina.
 
 9
-00:00:23.350 --> 00:00:26.375
+00:00:23.350 --> 00:00:26.319
 Aqui vivem dez motores locais que atendem o Claude
 
 10
-00:00:26.375 --> 00:00:29.775
+00:00:26.319 --> 00:00:29.659
 Code, o Codex, o Copilot, o Cursor e os seus scripts.
 
 11
-00:00:30.550 --> 00:00:33.717
+00:00:30.550 --> 00:00:33.712
 O Vox Engine dita, transcreve, traduz e fala. O Cerne
 
 12
-00:00:33.717 --> 00:00:36.718
+00:00:33.712 --> 00:00:36.708
 lê um vídeo e guarda o que importa numa memória que
 
 13
-00:00:36.718 --> 00:00:39.546
+00:00:36.708 --> 00:00:39.532
 dá para pesquisar. O VXK transforma o roteiro do
 
 14
-00:00:39.546 --> 00:00:42.894
+00:00:39.532 --> 00:00:42.875
 agente numa explicação animada e narrada. E o mcp-gateway
 
 15
-00:00:42.894 --> 00:00:45.857
+00:00:42.875 --> 00:00:45.833
 reúne todos os servidores MCP num endereço só.
 
 16
-00:00:46.750 --> 00:00:49.013
+00:00:46.750 --> 00:00:48.920
 O embed-house serve os vetores de busca sem
 
 17
-00:00:49.013 --> 00:00:51.378
+00:00:48.920 --> 00:00:51.185
 repetir o modelo em cada sessão. O neural-link
 
 18
-00:00:51.378 --> 00:00:53.692
+00:00:51.185 --> 00:00:53.402
 devolve uma decisão única para cada evento de
 
 19
-00:00:53.692 --> 00:00:55.855
+00:00:53.402 --> 00:00:55.474
 hook. O skill-engine só ativa as skills de
 
 20
-00:00:55.855 --> 00:00:58.169
+00:00:55.474 --> 00:00:57.690
 terceiros que saem limpas. E o client-harness
 
 21
-00:00:58.169 --> 00:01:00.733
+00:00:57.690 --> 00:01:00.157
 faz o agente respeitar os padrões do cliente.
 
 22
-00:01:01.750 --> 00:01:04.450
+00:01:01.150 --> 00:01:03.826
 O motor-de-grafo indexa uma pasta e responde o
 
 23
-00:01:04.450 --> 00:01:07.325
+00:01:03.826 --> 00:01:06.676
 grafo de código e, no mesmo banco, o de documentos
 
 24
-00:01:07.325 --> 00:01:10.200
+00:01:06.676 --> 00:01:09.525
 e de qualquer tipo de nó que um produto registrar.
 
 25
-00:01:10.200 --> 00:01:12.849
+00:01:09.525 --> 00:01:12.151
 E a casa-de-embeddings é a dona do modelo e da
 
 26
-00:01:12.849 --> 00:01:15.555
+00:01:12.151 --> 00:01:14.833
 identidade do espaço vetorial, e serve vetores,
 
 27
-00:01:15.555 --> 00:01:18.511
+00:01:14.833 --> 00:01:17.765
 similaridade e reordenação a todos os produtos.
 
 28
-00:01:19.750 --> 00:01:23.322
+00:01:18.550 --> 00:01:22.077
 São dez motores. Antes de instalar, cada um passa por
 
 29
-00:01:23.322 --> 00:01:26.778
+00:01:22.077 --> 00:01:25.489
 duas conferências, o SHA-256 e a assinatura Ed25519,
 
 30
-00:01:26.778 --> 00:01:30.104
-e se alguma falhar, nada é instalado. O instalador
+00:01:25.489 --> 00:01:29.030
+e se alguma falhar, nada é instalado. O instalador tem
 
 31
-00:01:30.104 --> 00:01:33.745
-tem menos de cinquenta e três quilobytes de código.
+00:01:29.030 --> 00:01:32.499
+menos de cinquenta e quatro quilobytes de código.
 
 32
-00:01:34.750 --> 00:01:37.820
+00:01:33.550 --> 00:01:36.527
 Para começar, escolha o motor e instale pelo kit.
 
 33
-00:01:37.820 --> 00:01:41.512
+00:01:36.527 --> 00:01:40.114
 Engine-registry: instale uma vez, use em qualquer lugar.

@@ -1,0 +1,3 @@
+Transcrição pelo Vox Engine (transcribe_file, 102,0 s) da trilha do site/media/apresentacao.mp4 regerado em 2026-12-17 com a voz padrão do motor (vits-piper-pt_BR-faber-medium, motor 0.33.8):
+... "São 10 motores. Antes de instalar, cada um passa por duas conferências, o SH256 e a assinatura ED25519, e se alguma falhar, nada é instalado. O instalador tem menos de 50 e 4 kilobits de código." ...
+(A leitura do Whisper de "cinquenta e quatro quilobytes" é "50 e 4 kilobits"; a fala da spec e a legenda .vtt dizem "menos de cinquenta e quatro quilobytes". "SH256" e "ED25519" são a leitura de SHA-256 e Ed25519.)
