@@ -122,7 +122,7 @@ export async function fetchCommand(name, { version, registryUrl, destDir = proce
     };
     const f = await fetchArtifact(r.engine, { log, destDir, trustedKeys: { [name]: publicKey }, ...(comAssinaturas ? { fetcher: guarda } : fetcher ? { fetcher } : {}) });
     if (!f.ok) { return f; }
-    const dif = await versaoDivergente(f.path, r.engine);
+    const dif = await versaoDivergente(f.path, r.engine).catch((e) => `${name}: conferência da versão falhou: ${e.message}`);
     if (dif) { rmSync(f.path, { force: true }); return { ok: false, reason: dif }; }
     const files = [{ path: f.path, signed: f.signed, ...(f.attested ? { attested: true } : {}) }];
     if (comAssinaturas) {
