@@ -84,16 +84,16 @@ const rotationSigned = (name, publicKey, rotation, anchor) =>
  * @returns {{ok:true, tofu:boolean, rotated?:boolean} | {ok:false, reason:string}} lança só com trust.json ilegível (`readTrust`).
  */
 export function checkTrust(engineName, publicKey, { trustedKeys, rotation, plano } = {}) {
-  const pinned = trustedKeys?.[engineName];
+  const lc = (k) => k?.toLowerCase?.(); publicKey = lc(publicKey); const pinned = lc(trustedKeys?.[engineName]);
   if (pinned && pinned !== publicKey && !rotationSigned(engineName, publicKey, rotation, pinned)) { return { ok: false, reason: `${engineName}: chave do registry ≠ chave FIXADA pelo consumidor → ABORT (registry pode estar comprometido)` }; }
 
-  const store = readTrust(); const known = store[engineName]?.publicKey;
+  const store = readTrust(); const known = lc(store[engineName]?.publicKey);
   const mudou = () => ({ ok: false, reason: `${engineName}: a chave pública MUDOU desde a primeira instalação sem rotação assinada pela chave anterior → ABORT. Rotação legítima exige que o registry publique a assinatura da chave antiga; se você não rotacionou, ele pode estar comprometido (entrada em ${trustPath()}).` });
   // Não poder gravar a raiz não impede a instalação, mas vira `saved:false`: a próxima execução repete o TOFU.
-  const grava = (change, ok) => { if (plano) { return ok; } try { return updateEntry(engineName, change).publicKey === publicKey ? ok : mudou(); } catch { return { ...ok, saved: false }; } };
+  const grava = (change, ok) => { if (plano) { return ok; } try { return lc(updateEntry(engineName, change).publicKey) === publicKey ? ok : mudou(); } catch { return { ...ok, saved: false }; } };
   if (known && known !== publicKey) {
     if (!rotationSigned(engineName, publicKey, rotation, known)) { return mudou(); }
-    return grava((e) => (e?.publicKey === known ? { ...e, publicKey, rotatedFrom: known, rotatedAt: new Date().toISOString() } : e), { ok: true, tofu: false, rotated: true });
+    return grava((e) => (lc(e?.publicKey) === known ? { ...e, publicKey, rotatedFrom: known, rotatedAt: new Date().toISOString() } : e), { ok: true, tofu: false, rotated: true });
   }
   if (known) return { ok: true, tofu: false };
   return grava((e) => (e?.publicKey ? e : { ...e, publicKey, firstSeen: new Date().toISOString(), source: pinned ? "pinned" : "tofu" }), { ok: true, tofu: true });

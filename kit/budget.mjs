@@ -219,7 +219,7 @@ const ROOT = resolvePath(KIT, "..");
 //   `decisaoDoFix` e `planoDoFix` (diagnose.mjs) são a decisão que o `doctor --fix` aplica e o `--dry-run` mostra, sem cópia; `stopCommand`, `unpinCommand` e `trustRestoreCommand` ganharam `dryRun` (a validação do `.bak` foi extraída em `copiaRestauravel`, sem duplicar); o texto do uso, as recusas das combinações inválidas e as descrições da tool MCP são boa parte dos bytes. Só leitura nos planos: o runtime do consumidor não mudou (38941/39000) e o cliente segue em 10685/10700.
 //   2026-12-16 runtime 52800 → 53000: a identidade do atestado Sigstore é gravada no trust.json (`noteAttestation`) e a recusa de asset, versão e destino do `fetchArtifact` virou `fetchRefusal`, compartilhada com o plano do `fetch --dry-run`; +0.25 KB medidos, 52736 → 52985 (a cifra de 53 KB da vitrine segue), pagos em parte juntando linhas e o alias `trustPath` no mesmo fecho. Nenhum código funcional foi cortado.
 const BUDGETS = {
-  runtime: { codeBytes: 53000, baseline: 24519, loc: 900 },
+  runtime: { codeBytes: 54000, baseline: 24519, loc: 900 },
   client: { codeBytes: 10700, baseline: 8500, loc: 230 },
   tooling: { codeBytes: 172900, baseline: 16420, loc: 1050 },
   adapter: { codeBytes: 7800, baseline: 1859, loc: 150 },

@@ -10,7 +10,7 @@
 import { mkdirSync, existsSync, renameSync, rmSync, openSync, closeSync, readSync, readFileSync, writeFileSync, unlinkSync, readdirSync, utimesSync } from "node:fs";
 import { open } from "node:fs/promises";
 import { join, dirname, resolve as resolvePath, relative, isAbsolute } from "node:path";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { verifyDigest, DEFAULT_ALGORITHM } from "./signature.mjs";
@@ -258,6 +258,22 @@ async function verifyAttestation(engine, digest, politica, { log, fetcher, sigst
   return { ok: true, signed: true, attested: true, integradoEm, atestado: { repositorio, workflow, ref, integradoEm } };
 }
 
+/** `p` (relativo a `home` ou absoluto) fica fora de `home`; o próprio `home` está dentro. */
+export const foraDoHome = (home, p) => { const r = relative(home, resolvePath(home, p)); return /^\.\.([\\/]|$)/.test(r) || isAbsolute(r); };
+
+/**
+ * A recusa do descritor que escapa, ou null: `extractTo` (salvo no motor self-managed, que o kit não instala) e `entry` que ficam fora do home (o kit renomeia, apaga e lança ali; `extractTo` igual ao home também não serve)
+ * e `shutdownPath`, `updatePath` e `healthPath` que não são caminho do servidor local: começam com `/` e não têm `@`, espaço nem `\` (senão o token mudaria de host ou de porta).
+ * @param {object} engine descritor resolvido.
+ * @param {boolean} [soCaminhos] confere só os caminhos do servidor.
+ * @returns {{ok:false, reason:string}|null}
+ */
+export function descritorRecusado(engine, soCaminhos) {
+  const { homeDir: h, install: i = {}, runtime: r = {} } = engine;
+  const p = !soCaminhos && [engine.status === "self-managed" ? null : i.extractTo ?? "bin", i.entry].find((x, n) => x != null && foraDoHome(h, n ? x : join(x, ".."))), k = Object.keys(r).find((x) => /Path$/.test(x) && !/^\/[^@\s\\]*$/.test(r[x]));
+  return p || k ? refuse(engine, p ? `"${p}" fica fora do home ${h}` : `runtime.${k} "${r[k]}" não é caminho do servidor local`) : null;
+}
+
 /**
  * As recusas que valem antes de qualquer byte tocar o disco, as mesmas no `fetchArtifact` e no plano do `fetch --dry-run`: asset que não é nome de arquivo,
  * versão que não é semver e destino dentro do home do motor (o `doctor --fix` trata o artefato ali como sobra e o apagaria), este liberado por `intoHome`.
@@ -267,8 +283,8 @@ async function verifyAttestation(engine, digest, politica, { log, fetcher, sigst
  * @returns {{ok:false, reason:string}|null} a recusa, ou null se pode seguir.
  */
 export function fetchRefusal(engine, dir, intoHome) {
-  const { assetName: a, version: v, name, homeDir } = engine, dentro = relative(resolvePath(homeDir), resolvePath(dir));
-  const bad = !/^[A-Za-z0-9][\w.+-]*$/.test(a) || /^(con|prn|aux|nul|(com|lpt)[1-9])(\.|$)/i.test(a) ? `asset "${a}" não é um nome de arquivo` : !SEMVER.test(v) ? `versão "${v}" não é semver (x.y.z)` : !intoHome && !/^\.\.([\\/]|$)/.test(dentro) && !isAbsolute(dentro) && `destino ${dir} está dentro do home de ${name} (${homeDir}): o doctor --fix trata o artefato ali como sobra de instalação e o apagaria → escolha outra pasta`;
+  const { assetName: a, version: v, name, homeDir } = engine;
+  const bad = !/^[A-Za-z0-9][\w.+-]*$/.test(a) || /^(con|prn|aux|nul|(com|lpt)[1-9])(\.|$)/i.test(a) ? `asset "${a}" não é um nome de arquivo` : !SEMVER.test(v) ? `versão "${v}" não é semver (x.y.z)` : !intoHome && !foraDoHome(homeDir, resolvePath(dir)) && `destino ${dir} está dentro do home de ${name} (${homeDir}): o doctor --fix trata o artefato ali como sobra de instalação e o apagaria → escolha outra pasta`;
   return bad ? refuse(engine, bad) : null;
 }
 
@@ -284,7 +300,7 @@ export function fetchRefusal(engine, dir, intoHome) {
  * caminho do arquivo verificado. Quem sabe o que fazer com ele — rodar um instalador, extrair,
  * conferir uma assinatura extra — é o consumidor. O kit não executa nada.
  *
- * O artefato desce em FLUXO para `<assetName>.part` (nunca inteiro em memória), com o sha256 calculado no caminho; o
+ * O artefato desce em FLUXO para `<assetName>.<sufixo único>.part` (nunca inteiro em memória), com o sha256 calculado no caminho; o
  * `.part` só vira `<assetName>` depois de sha256 e assinatura conferirem, e é apagado se qualquer passo falhar.
  * O prazo é por INATIVIDADE: o download aborta se ficar `idleTimeoutMs` sem receber nenhum byte, e um download lento
  * que continua recebendo não expira por maior que seja. `downloadTimeoutMs` é o nome antigo e vale como `idleTimeoutMs`.
@@ -299,7 +315,7 @@ export async function fetchArtifact(engine, { log = () => {}, destDir: dir = pro
   const a = engine.assetName, recusa = fetchRefusal(engine, dir, intoHome) ?? mkdirRefusal(dir, engine); if (recusa) { return recusa; }
 
   // .part → rename: nunca entregar um caminho que aponta para download pela metade nem não conferido.
-  const part = join(dir, `${a}.part`);
+  const part = join(dir, `${a}.${randomUUID()}.part`);
 
   const dl = await downloadChecked(engine, part, { log, fetcher, idleMs: idleTimeoutMs ?? downloadTimeoutMs ?? 60000 });
   const auth = dl.digest ? await verifyAuthenticity(engine, dl.digest, { log, fetcher, trustedKeys, sigstoreRaiz }).catch((e) => refuse(engine, e.message)) : dl;
@@ -318,6 +334,7 @@ export async function fetchArtifact(engine, { log = () => {}, destDir: dir = pro
  */
 export async function provision(engine, { log = () => {}, allowNetwork = true, onBeforeReplace, idleTimeoutMs, downloadTimeoutMs, fetcher = fetchBuf, trustedKeys, allowDowngrade, exact, keepPrevious, repair, lockStaleMs = LOCK_STALE_MS, lockWaitMs = lockStaleMs, tar, sigstoreRaiz } = {}) {
   const home = engine.homeDir; const binDir = binDirOf(engine); const entryPath = join(home, engine.install.entry); const lock = join(home, "provision.lock");
+  const bad = descritorRecusado(engine); if (bad) { return bad; }
   const serves = (v) => v && (exact ? v === engine.version : engine.runtime?.updatePath || satisfiesPin(v, engine.version));
 
   // Já instalado? Só reusa se a versão instalada for LEGÍVEL e satisfizer o pin.
@@ -367,14 +384,14 @@ export async function provision(engine, { log = () => {}, allowNetwork = true, o
     const tgz = auth.path;
 
     // 4) Extrai em staging e faz o swap (com shutdown-first se já existe).
-    const staging = join(home, `stage-${engine.version}`); rmTree(staging); mkdirSync(staging, { recursive: true }); const ex = await extractTgz(tgz, staging, tar);
-    if (!ex.ok) { return refuse(engine, ex.reason); }
+    const staging = join(home, `stage-${engine.version}`); rmTree(staging); mkdirSync(staging, { recursive: true }); const abort = (reason) => { rmTree(staging); dropFile(tgz); return refuse(engine, reason); }; const ex = await extractTgz(tgz, staging, tar);
+    if (!ex.ok) { return abort(ex.reason); }
 
     // 4.5) VERSÃO — a assinatura prova QUEM publicou o artefato, não QUAL versão ele é. Uma release
     //      antiga, legitimamente assinada, servida no lugar da nova (replay/downgrade) passaria pelo
     //      sha256 e pela Ed25519. O package.json do artefato tem de dizer a versão que o registry pede.
-    const got = installedVersion(staging); const abort = (reason) => { rmTree(staging); dropFile(tgz); return { ok: false, reason }; };
-    if (got !== engine.version) { return abort(`${engine.name}: o artefato diz v${got ?? "? (package.json ausente/ilegível)"} e o registry pede v${engine.version} → ABORT`); }
+    const got = installedVersion(staging);
+    if (got !== engine.version) { return abort(`o artefato diz v${got ?? "? (package.json ausente/ilegível)"} e o registry pede v${engine.version} → ABORT`); }
 
     writeFileSync(join(staging, FILES_MANIFEST), JSON.stringify(hashTree(staging)));
 
@@ -386,7 +403,7 @@ export async function provision(engine, { log = () => {}, allowNetwork = true, o
       // o gancho é best-effort
       if (onBeforeReplace) { try { await onBeforeReplace(); } catch {} } aside = `${binDir}.old-${process.pid}`; rmTree(aside);
       try { await renameRetry(binDir, aside); }
-      catch (e) { return abort(`${engine.name}: não consegui trocar ${binDir} (${e.code || e.message}): arquivos em uso — feche quem usa o motor e rode de novo; a instalação atual ficou intacta`); }
+      catch (e) { return abort(`não consegui trocar ${binDir} (${e.code || e.message}): arquivos em uso — feche quem usa o motor e rode de novo; a instalação atual ficou intacta`); }
     }
     // `extractTo` pode ser ANINHADO (ex.: "runtimes/<motor>", quando o home guarda estado que
     // precisa sobreviver ao swap — pesos, logs). O rename exige o diretório-pai existente: sem

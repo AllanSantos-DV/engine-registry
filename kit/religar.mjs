@@ -4,11 +4,11 @@
 // continua sem verbo para subir motor. A subida reaproveita a do cliente compartilhado (`launchDetached`: sem janela, saída em <home>/run/boot.log)
 // e a espera pelo anúncio é a do `discover`. Ferramental do CLI: o runtime do consumidor não importa este arquivo.
 import { existsSync, rmSync } from "node:fs";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { dirname, join } from "node:path";
 import { CASA, GRAFO, discover, launchDetached } from "./client.mjs";
 import { alive, lifeOf } from "./diagnose.mjs";
 import { readRuntime, fimDoLog, saiuAoSubir } from "./lifecycle.mjs";
-import { sleep, say } from "./provision.mjs";
+import { sleep, say, foraDoHome } from "./provision.mjs";
 import { derrubarAntes } from "./ensure.mjs";
 
 /** Quanto o kit espera o daemon religado anunciar o `runtime.runtimeFile` e responder o `/health`; o mesmo prazo do `ensureHome`. */
@@ -32,8 +32,6 @@ export const vivoParaReligar = async (engine) => religavel(engine) && ["VIVO", "
 
 /** Versão sem o sufixo `+metadata` de semver, que não distingue versões. */
 const semMeta = (v) => String(v).replace(/^v/, "").replace(/\+.*$/, "");
-
-const foraDoHome = (home, p) => { const r = relative(home, resolve(home, p)); return /^\.\.([\\/]|$)/.test(r) || isAbsolute(r); };
 
 /**
  * Sobe o executável e espera o anúncio da `versao`; no prazo, ou se o processo morre, devolve a causa e o `bootLog`.

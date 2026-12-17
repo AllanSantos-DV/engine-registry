@@ -98,7 +98,7 @@ export function leftovers(engine) {
   const ls = (dir, isLeft) => { try { return readdirSync(dir).filter(isLeft).map((n) => join(dir, n)); } catch { return []; } };
   const asset = engine.assetName;
   return [
-    ...ls(engine.homeDir, (n) => n.startsWith("stage-") || n === asset || n === `${asset}.part`),
+    ...ls(engine.homeDir, (n) => n.startsWith("stage-") || n === asset || (n.startsWith(`${asset}.`) && n.endsWith(".part"))),
     ...ls(dirname(bin), (n) => n.startsWith(`${basename(bin)}.old-`)),
   ];
 }

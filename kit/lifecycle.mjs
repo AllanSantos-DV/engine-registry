@@ -15,7 +15,7 @@ import { spawn } from "node:child_process";
 import { closeSync, mkdirSync, openSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { resolve } from "./resolve.mjs";
-import { sleep, refuse, say } from "./provision.mjs";
+import { sleep, refuse, say, descritorRecusado } from "./provision.mjs";
 
 
 /** Resposta `available:false` do ciclo de vida, com o motivo. */
@@ -77,7 +77,7 @@ const portClosed = (port, ms) => until(() => fetch(`http://127.0.0.1:${port}/`, 
  */
 const NADA = { ok: true, stopped: false };
 export async function shutdown(engine, { log = () => {}, timeoutMs = 90000, waitBusyMs = 120000, semRelaunch = false } = {}) {
-  const declared = engine.runtime?.shutdownPath; if (!declared) { return NADA; }
+  const declared = engine.runtime?.shutdownPath; if (!declared) { return NADA; } const bad = descritorRecusado(engine, true); if (bad) { return bad; }
   const path = semRelaunch ? declared.replace(/([?&])relaunch=1&?/, "$1").replace(/[?&]$/, "") : declared;
 
   // Runtime SEM gate de frescor: um motor que só escreve o arquivo no boot (caso do mcp-gateway)
@@ -116,9 +116,9 @@ export async function stopEngine(name, { registryUrl, manifest, log } = {}) {
   const s = await shutdown(r.engine, { log, semRelaunch: true }); return s.ok && r.engine.staleCache ? { ...s, staleCache: true } : s;
 }
 
-/** Sobe o executável (com `args`, p.ex. o script que o node executa; `opts` são opções do `spawn`, como `cwd` e `env`), sem janela, com a saída em `log`; devolve `{pid, dead}`, e `dead` ganha a causa se o processo morrer. */
+/** Sobe o executável (com `args`, p.ex. o script que o node executa; `opts` são opções do `spawn`, como `cwd` e `env`), sem janela, com a saída no fim de `log` (o log de um daemon vivo nunca é truncado); devolve `{pid, dead}`, e `dead` ganha a causa se o processo morrer. */
 export const launchDetached = (entryPath, log, args = [], opts) => {
-  mkdirSync(join(log, ".."), { recursive: true }); const fd = openSync(log, "w"); const c = spawn(entryPath, args, { detached: true, stdio: ["ignore", fd, fd], windowsHide: true, ...opts });
+  mkdirSync(join(log, ".."), { recursive: true }); const fd = openSync(log, "a"); const c = spawn(entryPath, args, { detached: true, stdio: ["ignore", fd, fd], windowsHide: true, ...opts });
   const boot = { pid: c.pid };
   c.once("exit", (code, signal) => { boot.dead = { code, signal }; }).once("error", (e) => { boot.dead = { error: e?.cause?.code ?? e?.message ?? String(e) }; }); closeSync(fd); c.unref();
   return boot;
@@ -156,6 +156,7 @@ export async function lifecycle(engine, entryPath, { healthCheck, log = () => {}
 
   // 2) SOBE. A corrida por singleton é resolvida DENTRO do motor (port-lock/bind); quem perde sai.
   // Ambiente limpo (fora do fork do host), saída em `bootLog`.
+  const bad = descritorRecusado(engine); if (bad) { return unavailable(bad.reason); }
   const bootLog = join(engine.homeDir, "run", "boot.log"); let boot;
   try { boot = launchDetached(nodePath, bootLog, [entryPath], { env: { ...process.env, NODE_OPTIONS: "", COPILOT_SDK_PATH: "", ...env } }); log(`[engine-kit] motor disparado: ${nodePath} ${entryPath}`); } catch (e) { log(`[engine-kit] falha ao subir motor (sinalizado): ${e?.message || e}`); return unavailable(`${engine.name}: spawn falhou`); }
 

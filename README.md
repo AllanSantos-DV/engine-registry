@@ -428,7 +428,7 @@ if (!gw.available) { log(`gateway indisponível: ${gw.reason}`); return; }  // d
 - **Um provisionamento por vez** — lock atômico (`wx`): consumidores concorrentes não brigam;
   os demais esperam o vencedor. Quem provisiona renova o mtime do lock a cada 40 s; só o lock sem
   renovação há 120 s (dono morto) é reclamado, então um download longo não perde o lock.
-- **Download em fluxo, prazo por inatividade** — o artefato desce direto para `<asset>.part` (nunca
+- **Download em fluxo, prazo por inatividade** — o artefato desce direto para `<asset>.<uuid>.part` (nunca
   inteiro em memória), com o sha256 calculado durante o download; a assinatura Ed25519 confere sobre
   esse digest. O prazo é `idleTimeoutMs` (60 s sem receber nenhum byte, `downloadTimeoutMs` é o nome
   antigo): um download lento que continua recebendo não expira. `engine-kit fetch` também confere o

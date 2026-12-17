@@ -4,7 +4,7 @@
 import { mkdirSync, readFileSync, writeFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { homedir } from "node:os";
-import { fetchBuf } from "./provision.mjs";
+import { fetchBuf, descritorRecusado } from "./provision.mjs";
 import { sha256 } from "./signature.mjs";
 
 export const DEFAULT_REGISTRY_URL =
@@ -76,6 +76,8 @@ export async function resolve(name, { registryUrl = DEFAULT_REGISTRY_URL, allowN
   // Sidecar de assinatura: template opcional, default `<asset>.sig`. A URL é sempre montada —
   // quem decide se ela é OBRIGATÓRIA é o provision, olhando publicKey/signatureRequired.
   const sigName = fill(install.signature ?? "{asset}.sig", { ...vars, asset });
+
+  const bad = descritorRecusado({ ...found, install, homeDir: expandHome(found.home) }); if (bad) { return bad; }
 
   return {
     ok: true,

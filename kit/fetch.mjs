@@ -57,7 +57,7 @@ export async function versaoDivergente(arquivo, engine) {
 }
 
 /**
- * Confere os sidecars contra o artefato já gravado e os grava ao lado dele, `<arquivo>.sha256` e `<arquivo>.sig`, cada um por .part e rename.
+ * Confere os sidecars contra o artefato já gravado e os grava ao lado dele, `<arquivo>.sha256` e `<arquivo>.sig`, cada um por .part (com o pid no nome) e rename.
  * A conferência é a do `provision`: o sha256 do sidecar é o hash do artefato gravado e a assinatura Ed25519 confere, sobre esse hash, com a chave dada.
  * Falha apaga o que gravou. Nunca lança.
  * @param {string} arquivo artefato.
@@ -75,10 +75,11 @@ export async function salvarSidecars(arquivo, { sha256, sig, publicKey, algorith
     if (!v.ok) { return v; }
   }
   const gravar = [[`${arquivo}.sha256`, sha256], ...(atestado ? [] : [[`${arquivo}.sig`, sig]])];
+  const tmp = (p) => `${p}.${process.pid}.part`;
   try {
-    for (const [p, bytes] of gravar) { writeFileSync(`${p}.part`, bytes); renameSync(`${p}.part`, p); }
+    for (const [p, bytes] of gravar) { writeFileSync(tmp(p), bytes); renameSync(tmp(p), p); }
   } catch (e) {
-    for (const [p] of gravar) { dropFile(p); dropFile(`${p}.part`); }
+    for (const [p] of gravar) { dropFile(p); dropFile(tmp(p)); }
     return { ok: false, reason: `não consegui gravar os sidecars: ${e.message}` };
   }
   return { ok: true, paths: gravar.map(([p]) => p) };
