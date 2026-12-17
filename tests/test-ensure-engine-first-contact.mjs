@@ -32,6 +32,9 @@ const fetcher = async (u) => (u.endsWith(".sha256") ? Buffer.from(`${createHash(
 
 const publico = await ensureEngine("neural-link", { fetcher });
 check("registry público: chave do registry ≠ chave do pacote é ABORT sem o consumidor fixar nada", publico.available === false && /FIXADA/.test(publico.reason), publico.reason);
+check("a razão diz que a chave é a do manifest embarcado, não do consumidor", /FIXADA pelo manifest embarcado/.test(publico.reason) && !/consumidor/.test(publico.reason), publico.reason);
+const pinada = await ensureEngine("neural-link", { fetcher, trustedKeys: { "neural-link": "aa".repeat(32) } });
+check("chave fixada pelo consumidor e diferente da do registry: a razão diz que foi o consumidor", pinada.available === false && /FIXADA pelo consumidor/.test(pinada.reason), pinada.reason);
 
 const fora = await ensureEngine("motor-fora-do-pacote", { fetcher });
 check("motor fora do manifest do pacote não instala no registry público sem trustedKeys", fora.available === false && /não está no manifest embarcado/.test(fora.reason), fora.reason);
@@ -61,6 +64,9 @@ const semChave = { engines: [{ ...entry("neural-link", undefined), install: { ..
 writeFileSync(join(ROOT, ".engine-kit", "manifest.json"), JSON.stringify(semChave));
 const derrubada = await ensureEngine("neural-link", { fetcher });
 check("registry público que omite a publicKey de um motor do pacote é ABORT, não instalação sem assinatura", derrubada.available === false && /não declara publicKey/.test(derrubada.reason), derrubada.reason);
+check("a razão diz que a chave é a do manifest embarcado, não do consumidor", /o manifest embarcado fixou uma chave/.test(derrubada.reason) && !/consumidor/.test(derrubada.reason), derrubada.reason);
+const derrubadaPeloConsumidor = await ensureEngine("neural-link", { fetcher, trustedKeys: { "neural-link": "bb".repeat(32) } });
+check("o consumidor fixou a chave e o registry omite a publicKey: a razão diz que foi o consumidor", derrubadaPeloConsumidor.available === false && /o consumidor fixou uma chave/.test(derrubadaPeloConsumidor.reason), derrubadaPeloConsumidor.reason);
 
 const foraSemChave = { engines: [{ ...entry("motor-fora-do-pacote"), install: { ...entry("motor-fora-do-pacote").install, publicKey: undefined, signatureRequired: undefined } }] };
 writeFileSync(join(ROOT, ".engine-kit", "manifest.json"), JSON.stringify(foraSemChave));

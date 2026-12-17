@@ -470,7 +470,7 @@ console.log("\n== caminhos do descritor fora do home: recusados sem apagar nem l
   const antes = ler(join(c.home, "run", "daemon.json"));
   const r = await rel.religar("1.1.0");
   await sleep(1500);
-  check("entry com .. é recusado dizendo que sai do home", r?.ok === false && /fora do home/.test(r.reason ?? ""), JSON.stringify(r));
+  check("entry com .. é recusado dizendo que sai do home", r?.ok === false && /não serve no home/.test(r.reason ?? ""), JSON.stringify(r));
   check("nada foi lançado nem apagado: sem marcador, sem boot.log, anúncio intacto", !existsSync(marcador) && !existsSync(c.bootLog) && ler(join(c.home, "run", "daemon.json")) === antes && antes !== "");
   const c2 = await preparar("fora-abs", { v2: "sobe" });
   const abs = join(RUN, "fora-abs.mjs");
@@ -481,7 +481,7 @@ console.log("\n== caminhos do descritor fora do home: recusados sem apagar nem l
   const antes2 = ler(join(c2.home, "run", "daemon.json"));
   const r2 = await rel2.religar("1.1.0");
   await sleep(1500);
-  check("entry absoluto é recusado e nada é lançado nem apagado", r2?.ok === false && /fora do home/.test(r2.reason ?? "") && !existsSync(join(RUN, "marcador-abs")) && !existsSync(c2.bootLog) && ler(join(c2.home, "run", "daemon.json")) === antes2 && antes2 !== "", JSON.stringify(r2));
+  check("entry absoluto é recusado e nada é lançado nem apagado", r2?.ok === false && /não serve no home/.test(r2.reason ?? "") && !existsSync(join(RUN, "marcador-abs")) && !existsSync(c2.bootLog) && ler(join(c2.home, "run", "daemon.json")) === antes2 && antes2 !== "", JSON.stringify(r2));
   const c3 = await preparar("fora-runtime", { v2: "sobe" });
   const anuncioFora = join(RUN, "anuncio-fora.json");
   writeFileSync(anuncioFora, ler(join(c3.home, "run", "daemon.json")));

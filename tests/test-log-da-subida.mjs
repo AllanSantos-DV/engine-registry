@@ -13,6 +13,8 @@
 //   node tests/test-log-da-subida.mjs
 import "./_tmp.mjs";
 import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -136,6 +138,16 @@ console.log("\n== launchDetached e fimDoLog ==");
   writeFileSync(log, ["um", "dois", "tres", "quatro", "cinco", "seis", `segredo ${TOKEN}`].join("\n"));
   check("fimDoLog: as 5 últimas linhas numa só, com o token omitido", typeof L.fimDoLog === "function" && L.fimDoLog(log, TOKEN) === "tres | quatro | cinco | seis | segredo [omitido]", String(L.fimDoLog?.(log, TOKEN)));
   check("fimDoLog: arquivo ausente devolve texto vazio", L.fimDoLog?.(join(RUN, "nao-existe.log"), TOKEN) === "");
+  const grande = join(RUN, "grande.log");
+  writeFileSync(grande, `${"x".repeat(200000)}\nlinha-final-1\nlinha-final-2\n`);
+  const original = fs.readFileSync, lidos = [];
+  fs.readFileSync = (p, ...a) => { lidos.push(String(p)); return original(p, ...a); };
+  syncBuiltinESMExports();
+  const fimGrande = L.fimDoLog(grande, TOKEN, 0), fimDali = L.fimDoLog(grande, TOKEN, statSync(grande).size - 14);
+  fs.readFileSync = original;
+  syncBuiltinESMExports();
+  check("fimDoLog: log grande lê só o fim, sem carregar o arquivo inteiro, e devolve as últimas linhas", !lidos.includes(grande) && fimGrande === "[omitido] | linha-final-1 | linha-final-2", `lidos=${lidos.includes(grande)} ${fimGrande}`);
+  check("fimDoLog: com from perto do fim, lê dali em diante", fimDali === "linha-final-2", fimDali);
 }
 
 console.log("\n== engine-kit log <motor> ==");

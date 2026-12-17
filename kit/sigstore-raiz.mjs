@@ -7,13 +7,8 @@
  * Ficam de fora a CA da Fulcio encerrada em 2022-12-31 e o log log2025-1 (Rekor v2, sem SET): o verificador os recusa.
  * Uma rotação da raiz do Sigstore pede kit novo com este arquivo regerado do mesmo endereço.
  */
-export const RAIZ = {
-  obtidaEm: "2026-12-16",
-  fulcio: [
-    {
-      validoDe: "2022-04-13T20:06:15Z",
-      validoAte: null,
-      cadeia: [
+export const RAIZ = { obtidaEm: "2026-12-16", fulcio: [
+    { validoDe: "2022-04-13T20:06:15Z", validoAte: null, cadeia: [
         `-----BEGIN CERTIFICATE-----
 MIICGjCCAaGgAwIBAgIUALnViVfnU0brJasmRkHrn/UnfaQwCgYIKoZIzj0EAwMw
 KjEVMBMGA1UEChMMc2lnc3RvcmUuZGV2MREwDwYDVQQDEwhzaWdzdG9yZTAeFw0y
@@ -41,13 +36,7 @@ KsXF+jAKBggqhkjOPQQDAwNpADBmAjEAj1nHeXZp+13NWBNa+EDsDP8G1WWg1tCM
 WP/WHPqpaVo0jhsweNFZgSs0eE7wYI4qAjEA2WB9ot98sIkoF3vZYdd3/VtWB5b9
 TNMea7Ix/stJ5TfcLLeABLE4BNJOsQ4vnBHJ
 -----END CERTIFICATE-----`,
-      ],
-    },
-  ],
-  rekor: {
-    validoDe: "2021-01-12T11:53:27Z",
-    validoAte: null,
-    chavePublica: `-----BEGIN PUBLIC KEY-----
+      ] } ], rekor: { validoDe: "2021-01-12T11:53:27Z", validoAte: null, chavePublica: `-----BEGIN PUBLIC KEY-----
 MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE2G2Y+2tabdTV5BcGiBIx0a9fAFwr
 kBbmLSGtks4L3qX6yYY0zufBnhC8Ur/iy55GhWP/9A/bY2LhC30M9+RYtw==
 -----END PUBLIC KEY-----`,

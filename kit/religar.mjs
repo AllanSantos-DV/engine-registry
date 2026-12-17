@@ -8,7 +8,7 @@ import { dirname, join } from "node:path";
 import { CASA, GRAFO, discover, launchDetached } from "./client.mjs";
 import { alive, lifeOf } from "./diagnose.mjs";
 import { readRuntime, fimDoLog, saiuAoSubir } from "./lifecycle.mjs";
-import { sleep, say, foraDoHome } from "./provision.mjs";
+import { sleep, say, descritorRecusado } from "./provision.mjs";
 import { derrubarAntes } from "./ensure.mjs";
 
 /** Quanto o kit espera o daemon religado anunciar o `runtime.runtimeFile` e responder o `/health`; o mesmo prazo do `ensureHome`. */
@@ -47,8 +47,8 @@ async function subir(engine, versao, prazoMs, pisoMs, sondaMs) {
   const bootLog = join(homeDir, "run", "boot.log");
   const manifest = { engines: [engine] };
   const falha = (reason, pid) => ({ ok: false, reason, bootLog, ...(pid ? { pid } : {}) });
-  const fora = [install.entry, runtime.runtimeFile].find((p) => foraDoHome(homeDir, p));
-  if (fora) { return falha(`${fora} fica fora do home ${homeDir}: não lancei nem apaguei nada`); }
+  const recusa = descritorRecusado(engine, 0, 1);
+  if (recusa) { return falha(`${recusa.reason}: não lancei nem apaguei nada`); }
   const olhar = async () => {
     const d = await discover(engine.name, { manifest });
     return d.ok ? { ok: true, pid: d.pid, version: String(d.version ?? versao ?? "").replace(/^v/, ""), bootLog } : null;

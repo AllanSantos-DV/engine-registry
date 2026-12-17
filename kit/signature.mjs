@@ -47,10 +47,8 @@ export function publicKeyFromHex(hex) { return createPublicKey({ key: Buffer.con
 export function privateKeyFromHex(hex) { return createPrivateKey({ key: Buffer.concat([PKCS8_PREFIX, rawOf(hex, "privada")]), format: "der", type: "pkcs8" }); }
 
 /** Gera um par novo. Devolve as duas metades em hex cru (32 bytes cada). */
-export function generateKeyPairHex() {
-  const { publicKey, privateKey } = generateKeyPairSync("ed25519"), pub = spkiRaw(publicKey); const priv = privateKey.export({ type: "pkcs8", format: "der" }).subarray(PKCS8_PREFIX.length);
-  if (pub.length !== RAW_KEY_BYTES || priv.length !== RAW_KEY_BYTES) { throw new Error(`envelope DER inesperado (pub=${pub.length}B, priv=${priv.length}B) — Node incompatível`); }
-  return { publicKeyHex: pub.toString("hex"), privateKeyHex: priv.toString("hex") };
+export function generateKeyPairHex() { const { publicKey, privateKey } = generateKeyPairSync("ed25519"), pub = spkiRaw(publicKey); const priv = privateKey.export({ type: "pkcs8", format: "der" }).subarray(PKCS8_PREFIX.length);
+  if (pub.length !== RAW_KEY_BYTES || priv.length !== RAW_KEY_BYTES) { throw new Error(`envelope DER inesperado (pub=${pub.length}B, priv=${priv.length}B) — Node incompatível`); } return { publicKeyHex: pub.toString("hex"), privateKeyHex: priv.toString("hex") };
 }
 
 /** Deriva a chave PÚBLICA (hex cru) a partir da privada — para provar a assinatura aqui mesmo. */
@@ -64,10 +62,8 @@ export function signBlob(blob, privateKeyHex) { const key = privateKeyFromHex(pr
  * download em fluxo sem tê-lo inteiro em memória. FAIL-CLOSED — qualquer dúvida é `false`.
  * @returns {{ok:true} | {ok:false, reason:string}} nunca lança.
  */
-export function verifyDigest(digest, signature, publicKeyHex, { algorithm = DEFAULT_ALGORITHM } = {}) {
-  if (!SUPPORTED_ALGORITHMS.includes(algorithm)) { return { ok: false, reason: `algoritmo de assinatura desconhecido "${algorithm}" (suportados: ${SUPPORTED_ALGORITHMS.join(", ")}) → ABORT` }; }
-  if (!isHexKey(publicKeyHex)) { return { ok: false, reason: "chave pública ausente/malformada no registry (esperado 64 chars hex) → ABORT" }; } const sig = Buffer.from(signature ?? []);
-  if (sig.length !== SIGNATURE_BYTES) { return { ok: false, reason: `sidecar .sig com ${sig.length} bytes (esperado ${SIGNATURE_BYTES} crus, sem base64) → ABORT` }; }
+export function verifyDigest(digest, signature, publicKeyHex, { algorithm = DEFAULT_ALGORITHM } = {}) { if (!SUPPORTED_ALGORITHMS.includes(algorithm)) { return { ok: false, reason: `algoritmo de assinatura desconhecido "${algorithm}" (suportados: ${SUPPORTED_ALGORITHMS.join(", ")}) → ABORT` }; }
+  if (!isHexKey(publicKeyHex)) { return { ok: false, reason: "chave pública ausente/malformada no registry (esperado 64 chars hex) → ABORT" }; } const sig = Buffer.from(signature ?? []); if (sig.length !== SIGNATURE_BYTES) { return { ok: false, reason: `sidecar .sig com ${sig.length} bytes (esperado ${SIGNATURE_BYTES} crus, sem base64) → ABORT` }; }
   try { if (edVerify(null, digest, publicKeyFromHex(publicKeyHex), sig)) { return { ok: true }; } return { ok: false, reason: "assinatura Ed25519 NÃO confere — artefato não veio de quem detém a chave privada → ABORT" }; } catch (e) { return { ok: false, reason: `verificação de assinatura falhou: ${e?.message || e} → ABORT` }; }
 }
 
