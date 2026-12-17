@@ -90,7 +90,7 @@ console.log("== ensureGateway: estado de troca ==\n");
 oferecida = RUIM;
 {
   const gw = await ensureGateway({ registryUrl, refresh: true, bootTimeoutMs: 1500, trustedKeys: chaves, fetcher });
-  check("a versão nova não sobe: o gateway anterior segue e o retorno traz rolledBack", gw.available === true && gw.version === "9.9.9" && gw.rolledBack?.version === RUIM && /não anunciou/.test(gw.rolledBack.reason), JSON.stringify({ a: gw.available, v: gw.version, rb: gw.rolledBack, r: gw.reason }));
+  check("a versão nova não sobe: o gateway anterior segue e o retorno traz rolledBack", gw.available === true && gw.version === "9.9.9" && gw.rolledBack?.version === RUIM && /saiu ao subir/.test(gw.rolledBack.reason), JSON.stringify({ a: gw.available, v: gw.version, rb: gw.rolledBack, r: gw.reason }));
   check("a volta não vira quarentena na mesma chamada", gw.quarantined === undefined);
 }
 
