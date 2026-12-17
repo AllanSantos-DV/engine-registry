@@ -122,7 +122,7 @@ export function recordSwap(engine, from, to, via) {
   if (from === to) return;
   try { appendFileSync(historyPath(), `${JSON.stringify({ ts: new Date().toISOString(), engine, from, to, via })}\n`); }
   catch (e) { console.warn(`[engine-kit] ${engine}: histórico não gravado em ${historyPath()} (${e.message})`); }
-  if (via === "rollback") noteVersion(engine, to, true);
+  if (via === "rollback") noteVersion(engine, to, true), noteAttestation(engine);
 }
 
 /** Versões do motor que não subiram aqui: o `from` de cada volta (via rollback) do histórico, salvo se a versão subiu de novo depois. Linha ilegível não conta. */

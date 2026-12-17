@@ -64,7 +64,7 @@ const assinadoPor = (c, emissor) => c.checkIssued(emissor) && c.verify(emissor.p
 /** Cadeias da raiz cujas assinaturas levam da folha até a CA (sem olhar datas). */
 function cadeiasDaFolha(folha, raiz) {
   return raiz.fulcio.map((ca) => ({ ca, certs: [folha, ...ca.cadeia.map((p) => new X509Certificate(p))] }))
-    .filter(({ certs }) => certs.every((c, i) => i === certs.length - 1 || assinadoPor(c, certs[i + 1])));
+    .filter(({ ca, certs }) => ca.cadeia.length && certs.every((c, i) => i === certs.length - 1 || assinadoPor(c, certs[i + 1])));
 }
 
 /** Confere a identidade do certificado contra a política e devolve a identidade. */

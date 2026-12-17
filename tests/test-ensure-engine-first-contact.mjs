@@ -57,6 +57,11 @@ check("registry próprio: a chave do pacote não se aplica (sem ABORT por chave 
 const explicita = await ensureEngine("neural-link", { fetcher, trustedKeys: { "neural-link": "bb".repeat(32) } });
 check("chave explícita do consumidor manda sobre a do pacote", explicita.available === false && !/FIXADA/.test(explicita.reason), explicita.reason);
 
+const semChave = { engines: [{ ...entry("neural-link", undefined), install: { ...entry("neural-link").install, publicKey: undefined, signatureRequired: undefined } }] };
+writeFileSync(join(ROOT, ".engine-kit", "manifest.json"), JSON.stringify(semChave));
+const derrubada = await ensureEngine("neural-link", { fetcher });
+check("registry público que omite a publicKey de um motor do pacote é ABORT, não instalação sem assinatura", derrubada.available === false && /não declara publicKey/.test(derrubada.reason), derrubada.reason);
+
 registry.close();
 rmSync(ROOT, { recursive: true, force: true });
 console.log(`\n== ${failures === 0 ? "TUDO VERDE" : `${failures} FALHA(S)`} ==`);

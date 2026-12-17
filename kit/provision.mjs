@@ -208,7 +208,7 @@ export async function verifyAuthenticity(engine, digest, { log, fetcher, trusted
     try {
       politica = firstContactPolicy(engine.name);
       if (politica && !engine.install?.attestation) { return refuse(engine, "registry sem atestado, mas o manifest embarcado deste engine-kit o exige → ABORT (possível comprometimento do registry)"); }
-      if (publicKey && !trustedKeys?.[engine.name] && !(trustedKeys = firstContactKeys(engine.name))) { return refuse(engine, "não está no manifest embarcado deste engine-kit, então não há chave do primeiro contato → atualize o kit ou fixe a chave (trustedKeys)"); }
+      if (!trustedKeys?.[engine.name] && !(trustedKeys = firstContactKeys(engine.name)) && publicKey) { return refuse(engine, "não está no manifest embarcado deste engine-kit, então não há chave do primeiro contato → atualize o kit ou fixe a chave (trustedKeys)"); }
     } catch (e) { return refuse(engine, `manifest embarcado ilegível (${e.message})`); }
   }
 

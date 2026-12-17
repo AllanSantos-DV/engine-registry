@@ -94,6 +94,7 @@ export async function salvarSidecars(arquivo, { sha256, sig, publicKey, algorith
 export async function fetchCommand(name, { version, registryUrl, destDir = process.cwd(), bundled, manifest, fetcher, appGet, comAssinaturas = false, soMotor = false, dryRun = false, log = () => {} } = {}) {
   const { local, reason } = embarcado(bundled);
   if (!local) { return { ok: false, reason }; }
+  if (dryRun && comAssinaturas) { return { ok: false, reason: "--dry-run não combina com --com-assinaturas" }; }
 
   const pinned = (local.engines ?? []).find((e) => e.name === name);
   if (pinned) {
@@ -104,7 +105,7 @@ export async function fetchCommand(name, { version, registryUrl, destDir = proce
     const r = await resolve(name, { version: version ?? pin, registryUrl, refresh: true, ...(manifest ? { manifest } : {}) });
     if (r.ok && r.engine.status === "pending-release") { return { ok: false, reason: `${name} ainda não publicou release (status: pending-release)` }; }
     if (!r.ok) { return { ok: false, reason: r.reason }; }
-    if (dryRun) { const recusa = fetchRefusal(r.engine, destDir); if (recusa) { return recusa; } const auth = await verifyAuthenticity(r.engine, null, { plano: true, trustedKeys: { [name]: publicKey } }); if (!auth.ok) { return auth; } return { ok: true, dryRun: true, plan: "baixar", kind: "engine", version: r.engine.version, files: [{ name: r.engine.assetName, path: join(destDir, r.engine.assetName), size: Number.isSafeInteger(r.engine.install.size) && r.engine.install.size >= 0 ? r.engine.install.size : null }], ...(r.engine.staleCache ? { staleCache: true } : {}) }; }
+    if (dryRun) { const recusa = fetchRefusal(r.engine, destDir); if (recusa) { return recusa; } let auth; try { auth = await verifyAuthenticity(r.engine, null, { plano: true, trustedKeys: { [name]: publicKey } }); } catch (e) { auth = { ok: false, reason: `${name}: ${e.message}` }; } if (!auth.ok) { return auth; } return { ok: true, dryRun: true, plan: "baixar", kind: "engine", version: r.engine.version, files: [{ name: r.engine.assetName, path: join(destDir, r.engine.assetName), size: Number.isSafeInteger(r.engine.install.size) && r.engine.install.size >= 0 ? r.engine.install.size : null }], ...(r.engine.staleCache ? { staleCache: true } : {}) }; }
     const vistos = {};
     const guarda = async (url, ...resto) => {
       const bytes = await (fetcher ?? fetchBuf)(url, ...resto);

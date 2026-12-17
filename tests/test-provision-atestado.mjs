@@ -243,5 +243,21 @@ const valido = (hex) => resposta(bundleDe(hex));
   check("schema recusa lista de refs vazia", comPolitica({ repositorio: "dono/repo", refs: [] }).length > 0);
 }
 
+console.log("\n== a volta de versão e a cadeia vazia ==");
+{
+  const { noteAttestation, recordSwap, readTrust } = await import("../kit/trust.mjs");
+  noteAttestation("motor-volta", { repositorio: "dono/repo", workflow: "atestar.yml", ref: "refs/tags/v2", integradoEm: "2026-12-01T00:00:00.000Z" });
+  check("o atestado gravado fica enquanto a versão atestada é a instalada", readTrust()["motor-volta"]?.attestation?.ref === "refs/tags/v2");
+  recordSwap("motor-volta", "2.0.0", "1.0.0", "rollback");
+  check("a volta de versão apaga o atestado da versão que não ficou", readTrust()["motor-volta"]?.attestation === undefined, JSON.stringify(readTrust()["motor-volta"]));
+
+  const { verificarAtestado } = await import("../kit/sigstore.mjs");
+  const pki = novaPki();
+  const bruto = atestado(pki, { digestHex: sha256hex(Buffer.from("x")) });
+  const raizVazia = { ...pki.raiz, fulcio: pki.raiz.fulcio.map((ca) => ({ ...ca, cadeia: [] })) };
+  const r = verificarAtestado({ bundle: bruto.bundle ?? bruto, digestHex: sha256hex(Buffer.from("x")), politica: { emissor: ID.emissor, repositorio: ID.repositorio, workflow: ID.workflow, refs: [ID.ref] }, raiz: raizVazia, agora: new Date(T0) });
+  check("raiz com cadeia vazia não aceita certificado nenhum", r.ok === false, JSON.stringify(r));
+}
+
 console.log(failures ? `\n${failures} FALHA(S)` : "\nTUDO VERDE");
 process.exit(failures ? 1 : 0);
