@@ -256,7 +256,20 @@ console.log("\n-- ensure: instala, sobe e espera o anúncio --");
     !caiu.ok && Date.now() - t0 < 10000 && /saiu ao subir/.test(caiu.reason) && /código 3/.test(caiu.reason) && /libfoo\.so/.test(caiu.reason) && caiu.reason.includes("boot.log"), caiu.reason);
 
   rmSync(join(home, "run"), { recursive: true, force: true });
-  const naoSobe = await client.ensureHome(nome, { registryUrl, fetcher, refresh: true, bootTimeoutMs: 60000 });
+  const TOKEN = "tok-do-anuncio-7", HEX = "9f8e7d6c5b4a39281706f5e4d3c2b1a09f8e7d6c";
+  const porta = Number(new URL(await portaFechada()).port);
+  const vaza = (_entry, log) => {
+    mkdirSync(join(home, "run"), { recursive: true });
+    writeFileSync(join(home, "run", "daemon.json"), JSON.stringify({ port: porta, shutdownToken: TOKEN }));
+    writeFileSync(log, `ERRO fatal token=${TOKEN} chave=${HEX}\n`);
+    return { dead: { code: 1 } };
+  };
+  const vazou = await client.ensureHome(nome, { registryUrl, fetcher, launch: vaza, refresh: true, bootTimeoutMs: 60000 });
+  check("o motor que imprime o token do anúncio e uma sequência longa e morre: a razão não traz o segredo",
+    !vazou.ok && /saiu ao subir/.test(vazou.reason) && /ERRO fatal/.test(vazou.reason) && !vazou.reason.includes(TOKEN) && !vazou.reason.includes(HEX) && /\[omitido\]/.test(vazou.reason), vazou.reason);
+
+  rmSync(join(home, "run"), { recursive: true, force: true });
+  const naoSobe =await client.ensureHome(nome, { registryUrl, fetcher, refresh: true, bootTimeoutMs: 60000 });
   check("o executável não pode ser executado: erro visível com a causa, sem derrubar o processo, e o registro de boot é criado em run/",
     !naoSobe.ok && /saiu ao subir|não consegui subir/.test(naoSobe.reason) && existsSync(join(home, "run", "boot.log")), naoSobe.reason);
 

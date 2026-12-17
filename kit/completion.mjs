@@ -1,7 +1,7 @@
 // engine-kit/completion.mjs — `engine-kit completion <shell>`: o script de completion, gerado dos verbos, das flags e dos motores que o cli já conhece.
 
 const NOME = /^[a-z0-9][a-z0-9._-]*$/;
-const COM_MOTOR = ["ensure", "pin", "unpin", "fetch", "stop", "rollback", "update", "info", "versions", "path", "url", "history", "trust"];
+const COM_MOTOR = ["ensure", "pin", "unpin", "fetch", "stop", "rollback", "update", "info", "versions", "path", "url", "history", "trust", "log"];
 
 const GERADORES = {
   bash: (verbos, tabela) => [

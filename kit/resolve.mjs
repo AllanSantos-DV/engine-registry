@@ -1,7 +1,7 @@
 // engine-kit/resolve.mjs — RESOLVE: descobre o descritor de um motor no registry.
 // Ordem: cache local fresco -> registry remoto -> cache obsoleto (degradação sinalizada).
 // NUNCA lança: devolve { ok:false, reason } para o consumidor decidir (fail-loud no caller).
-import { mkdirSync, existsSync, readFileSync, writeFileSync, statSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { homedir } from "node:os";
 import { fetchBuf } from "./provision.mjs";
@@ -10,14 +10,12 @@ import { sha256 } from "./signature.mjs";
 export const DEFAULT_REGISTRY_URL =
   "https://raw.githubusercontent.com/AllanSantos-DV/engine-registry/main/manifest.json";
 
-const CACHE_DIR = join(homedir(), ".engine-kit");
-const CACHE = join(CACHE_DIR, "manifest.json");
-const CACHE_TTL_MS = 6 * 60 * 60 * 1000; // 6h
+const CACHE_DIR = join(homedir(), ".engine-kit"); const CACHE = join(CACHE_DIR, "manifest.json");
+// 6h
+const CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 
 /** Expande `~` e placeholders de plataforma. */
-export function expandHome(p) {
-  return p.startsWith("~") ? join(homedir(), p.slice(1).replace(/^[/\\]/, "")) : p;
-}
+export function expandHome(p) { return p.startsWith("~") ? join(homedir(), p.slice(1).replace(/^[/\\]/, "")) : p; }
 
 export const target = () => `${process.platform}-${process.arch}`;
 
@@ -42,13 +40,11 @@ function readCache(file) {
  * @returns {Promise<{ok:true, engine:object} | {ok:false, reason:string}>}
  */
 export async function resolve(name, { registryUrl = DEFAULT_REGISTRY_URL, allowNetwork = true, timeoutMs = 10000, version, manifest: given, refresh } = {}) {
-  let manifest = null;
-  const cacheAt = cacheFile(registryUrl), cached = given ? null : readCache(cacheAt);
+  let manifest = null; const cacheAt = cacheFile(registryUrl), cached = given ? null : readCache(cacheAt);
   // Sinalizações marcadas ONDE acontecem (não deduzidas depois):
   //  • degraded  → tentou a rede, falhou, e caiu num cache VENCIDO (descritor pode estar velho);
   //  • offline   → não se falou com o registry nesta resolução (rede desabilitada ou falha).
-  let degraded = false;
-  let offline = false;
+  let degraded = false, offline = false;
 
   // `refresh` ignora o cache fresco de propósito. Sem isso, quem já resolveu uma vez fica com o
   // descritor congelado pelo TTL inteiro: publiquei três versões seguidas do mcp-gateway e o
@@ -57,38 +53,25 @@ export async function resolve(name, { registryUrl = DEFAULT_REGISTRY_URL, allowN
   // verdade do registry, e essas operações são raras — pagar uma requisição não pesa.
   const useCache = cached && !cached.stale && !refresh;
 
-  if (given) {
-    manifest = given;
-    offline = true; // manifest entregue na mão: não se falou com o registry
-  } else if (useCache) {
-    manifest = cached.manifest;
-    offline = true; // cache fresco: não precisou da rede
-  } else {
+  // Com manifest entregue na mão ou cache fresco não se falou com o registry (offline).
+  if (given) { manifest = given; offline = true; }
+  else if (useCache) { manifest = cached.manifest; offline = true; }
+  else {
     if (allowNetwork) {
       try {
         manifest = JSON.parse(await fetchBuf(registryUrl, timeoutMs));
-        try { mkdirSync(CACHE_DIR, { recursive: true }); writeFileSync(cacheAt, JSON.stringify(manifest, null, 2)); } catch { /* cache é best-effort */ }
-      } catch (e) {
-        if (!cached) { return { ok: false, reason: `registry inacessível (${e.message}) e sem cache` }; }
-      }
-    } else if (!cached) {
-      return { ok: false, reason: "sem cache do registry e rede desabilitada" };
-    }
-    if (!manifest) {
-      // AQUI é a degradação real: sem rede (ou rede falhou) e o cache está vencido
-      manifest = cached.manifest;
-      offline = true;
-      degraded = cached.stale;
-    }
+        // o cache é best-effort
+        try { mkdirSync(CACHE_DIR, { recursive: true }); writeFileSync(cacheAt, JSON.stringify(manifest, null, 2)); } catch {}
+      } catch (e) { if (!cached) { return { ok: false, reason: `registry inacessível (${e.message}) e sem cache` }; } }
+    } else if (!cached) { return { ok: false, reason: "sem cache do registry e rede desabilitada" }; }
+    // AQUI é a degradação real: sem rede (ou rede falhou) e o cache está vencido
+    if (!manifest) { manifest = cached.manifest; offline = true; degraded = cached.stale; }
   }
 
-  const found = (manifest.engines ?? []).find((e) => e.name === name);
-  if (!found) { return { ok: false, reason: `motor "${name}" não existe no registry` }; }
+  const found = (manifest.engines ?? []).find((e) => e.name === name); if (!found) { return { ok: false, reason: `motor "${name}" não existe no registry` }; }
 
-  const v = version ?? found.version;
-  const vars = { version: v, platform: process.platform, arch: process.arch };
-  const install = { ...found.install, ...found.install.byPlatform?.[target()] };
-  const asset = fill(install.asset, vars);
+  const v = version ?? found.version; const vars = { version: v, platform: process.platform, arch: process.arch };
+  const install = { ...found.install, ...found.install.byPlatform?.[target()] }; const asset = fill(install.asset, vars);
   const base = `https://github.com/${install.repo}/releases/download/${fill(install.tag, vars)}`;
   // Sidecar de assinatura: template opcional, default `<asset>.sig`. A URL é sempre montada —
   // quem decide se ela é OBRIGATÓRIA é o provision, olhando publicKey/signatureRequired.
@@ -97,15 +80,7 @@ export async function resolve(name, { registryUrl = DEFAULT_REGISTRY_URL, allowN
   return {
     ok: true,
     engine: {
-      ...found,
-      install,
-      version: v,
-      homeDir: expandHome(found.home),
-      assetName: asset,
-      assetUrl: `${base}/${asset}`,
-      checksumUrl: `${base}/${fill(install.checksum, { ...vars, asset })}`,
-      signatureName: sigName,
-      signatureUrl: `${base}/${sigName}`,
+      ...found, install, version: v, homeDir: expandHome(found.home), assetName: asset, assetUrl: `${base}/${asset}`, checksumUrl: `${base}/${fill(install.checksum, { ...vars, asset })}`, signatureName: sigName, signatureUrl: `${base}/${sigName}`,
       /** true = o descritor veio do registry público (nem manifest entregue, nem `registryUrl` próprio). */
       publicRegistry: !given && registryUrl === DEFAULT_REGISTRY_URL,
       /** true = o descritor veio de um cache VENCIDO porque o registry não respondeu. */

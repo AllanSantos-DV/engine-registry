@@ -24,16 +24,14 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, openSyn
 // isolar a raiz de confiança sem depender da ordem de carregamento dos módulos. Foi a própria
 // suíte que expôs isto — o motor-fake do teste de assinatura gera chave nova a cada execução e
 // ficava preso na confiança da execução anterior.
-const trustDir = () => process.env.ENGINE_KIT_HOME || join(homedir(), ".engine-kit");
-export const trustPath = () => join(trustDir(), "trust.json");
+const trustDir = () => process.env.ENGINE_KIT_HOME || join(homedir(), ".engine-kit"); export const trustPath = () => join(trustDir(), "trust.json");
 
 /**
  * Lê a raiz de confiança; ausente é `{}`. Existente e ilegível LANÇA: devolver `{}` faria a próxima gravação apagar
  * a chave do primeiro contato, a maior versão vista e o pin dos outros motores.
  */
 export function readTrust() {
-  const f = trustPath();
-  if (!existsSync(f)) return {};
+  const f = trustPath(); if (!existsSync(f)) return {};
   try { const v = JSON.parse(readFileSync(f, "utf8")); if (v && typeof v == "object" && !Array.isArray(v)) return v; } catch {}
   const bak = `${f}.bak`;
   throw Error(`${f} ilegível: nada foi gravado; ${existsSync(bak) ? `restaure a cópia: copie ${bak} sobre ${f}; só se ela também falhar, apague-o de propósito` : `não há ${bak} para restaurar; corrija-o ou apague-o de propósito`} (apagar perde chaves e pins)`);
@@ -48,23 +46,17 @@ export function readTrust() {
  * @returns {object} a entrada gravada; lança se não conseguir.
  */
 export function updateEntry(name, change) {
-  mkdirSync(trustDir(), { recursive: true });
-  const lock = `${trustPath()}.lock`;
-  const nap = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+  mkdirSync(trustDir(), { recursive: true }); const lock = `${trustPath()}.lock`; const nap = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
   for (let i = 0; ; i++) {
     try { closeSync(openSync(lock, "wx")); break; }
     catch (e) {
       // EPERM: Windows, lock em remoção
-      if ((e.code !== "EEXIST" && e.code !== "EPERM") || i > 250) { throw e; }
-      dropStaleLock(lock, 10000);
-      nap(20);
+      if ((e.code !== "EEXIST" && e.code !== "EPERM") || i > 250) { throw e; } dropStaleLock(lock, 10000); nap(20);
     }
   }
   const tmp = `${trustPath()}.${process.pid}.tmp`;
   try {
-    const store = readTrust(), next = change(store[name]);
-    writeFileSync(tmp, JSON.stringify({ ...store, [name]: next }, null, 2));
-    copyFileSync(tmp, `${trustPath()}.bak`);
+    const store = readTrust(), next = change(store[name]); writeFileSync(tmp, JSON.stringify({ ...store, [name]: next }, null, 2)); copyFileSync(tmp, `${trustPath()}.bak`);
     for (let t = 1; ; nap(50 * t++)) {
       try { renameSync(tmp, trustPath()); break; } catch (e) { if (t >= 8 || !/^(EBUSY|EPERM|EACCES)$/.test(e.code)) { throw e; } }
     }
@@ -73,10 +65,10 @@ export function updateEntry(name, change) {
 }
 
 /** Remove o arquivo `p`; ausente não é erro. */
-export const dropFile = (p) => { try { unlinkSync(p); } catch { /* já removido */ } };
+export const dropFile = (p) => { try { unlinkSync(p); } catch {} };
 
-/** Apaga `lock` se passou de `ms` sem ser liberado (o dono morreu); outro processo pode tê-lo liberado antes. */
-export const dropStaleLock = (lock, ms) => { try { if (Date.now() - statSync(lock).mtimeMs > ms) { unlinkSync(lock); } } catch { /* já liberado */ } };
+/** Apaga `lock` se passou de `ms` sem ser liberado (o dono morreu); outro processo pode tê-lo liberado antes, e isso não é erro. */
+export const dropStaleLock = (lock, ms) => { try { if (Date.now() - statSync(lock).mtimeMs > ms) { unlinkSync(lock); } } catch {} };
 
 /** Mensagem que a chave anterior assina para legitimar a nova. */
 export const rotationBlob = (name, key) => Buffer.from(`engine-kit:rotate:${name}:${String(key).toLowerCase()}`);
@@ -95,8 +87,7 @@ export function checkTrust(engineName, publicKey, { trustedKeys, rotation, plano
   const pinned = trustedKeys?.[engineName];
   if (pinned && pinned !== publicKey && !rotationSigned(engineName, publicKey, rotation, pinned)) { return { ok: false, reason: `${engineName}: chave do registry ≠ chave FIXADA pelo consumidor → ABORT (registry pode estar comprometido)` }; }
 
-  const store = readTrust();
-  const known = store[engineName]?.publicKey;
+  const store = readTrust(); const known = store[engineName]?.publicKey;
   const mudou = () => ({ ok: false, reason: `${engineName}: a chave pública MUDOU desde a primeira instalação sem rotação assinada pela chave anterior → ABORT. Rotação legítima exige que o registry publique a assinatura da chave antiga; se você não rotacionou, ele pode estar comprometido (entrada em ${trustPath()}).` });
   // Não poder gravar a raiz não impede a instalação, mas vira `saved:false`: a próxima execução repete o TOFU.
   const grava = (change, ok) => { if (plano) { return ok; } try { return updateEntry(engineName, change).publicKey === publicKey ? ok : mudou(); } catch { return { ...ok, saved: false }; } };
@@ -136,8 +127,7 @@ export const embeddedEngine = (name) => embeddedManifest().engines.find((e) => e
 
 /** Chave do primeiro contato: a do manifest embarcado no pacote, só no registry público. Lança se esse manifest for ilegível. */
 export function firstContactKeys(name, registryUrl) {
-  const key = !registryUrl && embeddedEngine(name)?.install?.publicKey;
-  if (key) return { [name]: key };
+  const key = !registryUrl && embeddedEngine(name)?.install?.publicKey; if (key) return { [name]: key };
 }
 
 /** Compara versões `x.y.z` numericamente: negativo, zero ou positivo. */
@@ -145,8 +135,7 @@ export const cmpVer = (a, b) => String(a).localeCompare(String(b), "en", { numer
 
 /** Motivo do ABORT se `version` é menor que a maior já instalada do motor (anti-rollback); falsy se pode seguir. */
 export function rollbackReason(name, version) {
-  const max = readTrust()[name]?.maxVersion;
-  return max && cmpVer(version, max) < 0 && `${name}: v${version} < v${max} já instalada → ABORT (rollback; downgrade só com --version)`;
+  const max = readTrust()[name]?.maxVersion; return max && cmpVer(version, max) < 0 && `${name}: v${version} < v${max} já instalada → ABORT (rollback; downgrade só com --version)`;
 }
 
 /** Versão em que o dono fixou o motor nesta máquina (`engine-kit pin`), ou undefined. */
@@ -159,18 +148,17 @@ export const pinOf = (name) => readTrust()[name]?.pin;
 export function setPin(name, version) {
   try {
     if (!version && !pinOf(name)) { return { ok: true, was: null }; }
-    let was = null;
-    updateEntry(name, (e) => { const entry = { ...e }; was = entry.pin ?? null; if (version) { entry.pin = version; } else { delete entry.pin; } return entry; });
+    let was = null; updateEntry(name, (e) => { const entry = { ...e }; was = entry.pin ?? null; if (version) { entry.pin = version; } else { delete entry.pin; } return entry; });
     return { ok: true, was };
   } catch (e) { return { ok: false, reason: e.message }; }
 }
 
-/** Grava a identidade do atestado Sigstore que conferiu na instalação do motor (`{repositorio, workflow, ref, integradoEm}`); sem atestado, apaga a de uma instalação anterior. */
+/** Grava a identidade do atestado Sigstore que conferiu na instalação do motor (`{repositorio, workflow, ref, integradoEm}`); sem atestado, apaga a de uma instalação anterior. Nunca lança: a falha vale na próxima instalação. */
 export function noteAttestation(name, atestado) {
-  try { updateEntry(name, (e) => ({ ...e, attestation: atestado })); } catch { /* vale na próxima instalação */ }
+  try { updateEntry(name, (e) => ({ ...e, attestation: atestado })); } catch {}
 }
 
 /** Grava `version` como a maior vista do motor, se superar a registrada; com `volta`, grava mesmo que seja menor (a versão que não subiu deixa de valer). Nunca lança: trust.json ilegível ou sem escrita vale na próxima instalação. */
 export function noteVersion(name, version, volta) {
-  try { const max = readTrust()[name]?.maxVersion; if (volta || !max || cmpVer(version, max) > 0) updateEntry(name, (e) => (!volta && e?.maxVersion && cmpVer(version, e.maxVersion) <= 0 ? e : { ...e, maxVersion: version })); } catch { /* vale na próxima instalação */ }
+  try { const max = readTrust()[name]?.maxVersion; if (volta || !max || cmpVer(version, max) > 0) updateEntry(name, (e) => (!volta && e?.maxVersion && cmpVer(version, e.maxVersion) <= 0 ? e : { ...e, maxVersion: version })); } catch {}
 }

@@ -3,11 +3,11 @@
 // Só religa o que estava no ar (runtime + pid + porta; `/health` respondendo ou lento) e que o `shutdown` do gancho `antes` encerrou de fato; daemon parado não é lançado, e o kit
 // continua sem verbo para subir motor. A subida reaproveita a do cliente compartilhado (`launchDetached`: sem janela, saída em <home>/run/boot.log)
 // e a espera pelo anúncio é a do `discover`. Ferramental do CLI: o runtime do consumidor não importa este arquivo.
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { CASA, GRAFO, discover, launchDetached } from "./client.mjs";
 import { alive, lifeOf } from "./diagnose.mjs";
-import { readRuntime } from "./lifecycle.mjs";
+import { readRuntime, fimDoLog, saiuAoSubir } from "./lifecycle.mjs";
 import { sleep, say } from "./provision.mjs";
 import { derrubarAntes } from "./ensure.mjs";
 
@@ -29,14 +29,6 @@ export const religavel = (engine) => {
 
 /** O motor é religável e tem daemon no ar agora: pid existe e o `/health` responde (VIVO) ou passa do prazo (TRAVADO, que o `shutdown` ainda derruba). */
 export const vivoParaReligar = async (engine) => religavel(engine) && ["VIVO", "TRAVADO"].includes((await lifeOf(engine)).state);
-
-/** O fim do log (até 5 linhas e 400 caracteres), sem o `token` do anúncio do daemon nem sequência de 24+ caracteres `[A-Za-z0-9+/=_-]` (hexadecimal, base64 e token de URL podem ser segredo). */
-const fimDoLog = (log, token) => {
-  try {
-    const fim = readFileSync(log, "utf8").trim().split("\n").slice(-5).join(" | ");
-    return (token ? fim.replaceAll(String(token), "[omitido]") : fim).replace(/[A-Za-z0-9+/=_-]{24,}/g, "[omitido]").slice(-400);
-  } catch { return ""; }
-};
 
 /** Versão sem o sufixo `+metadata` de semver, que não distingue versões. */
 const semMeta = (v) => String(v).replace(/^v/, "").replace(/\+.*$/, "");
@@ -91,10 +83,7 @@ async function subir(engine, versao, prazoMs, pisoMs, sondaMs) {
   const fimDoFilho = Math.max(fim, lancadoEm + Math.min(pisoMs, prazoMs));
   const up = await esperar(() => !boot.dead, fimDoFilho);
   if (up) { return up.pid && up.pid !== boot.pid && !boot.dead ? (matar(), up) : up; }
-  const morreu = () => {
-    const { code, signal, error } = boot.dead;
-    return falha(`${entry} saiu ao subir (${error ?? (signal ? `sinal ${signal}` : `código ${code}`)}); últimas linhas: ${fimDoLog(bootLog, readRuntime(engine)?.[runtime.shutdownTokenField]) || "(vazio)"}`, boot.pid);
-  };
+  const morreu = () => falha(`${entry} ${saiuAoSubir(boot.dead)}; últimas linhas: ${fimDoLog(bootLog, readRuntime(engine)?.[runtime.shutdownTokenField]) || "(vazio)"}`, boot.pid);
   const div = await divergiu();
   const outro = div?.pid && div.pid !== boot.pid;
   if (boot.dead && !(div?.ok && (outro || !div.pid))) { return morreu(); }

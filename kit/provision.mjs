@@ -52,8 +52,7 @@ export const LOCK_STALE_MS = 120000;
  * @returns {string} caminho do tar nativo ou `"tar"` (PATH).
  */
 export function tarBinary({ platform = process.platform, systemRoot = process.env.SystemRoot || process.env.windir, exists = existsSync } = {}) {
-  const native = platform === "win32" && systemRoot && join(systemRoot, "System32", "tar.exe");
-  return native && exists(native) ? native : "tar";
+  const native = platform === "win32" && systemRoot && join(systemRoot, "System32", "tar.exe"); return native && exists(native) ? native : "tar";
 }
 
 /**
@@ -77,7 +76,8 @@ export async function extractTgz(tgz, dest, tar = [tarBinary()]) {
  * `openSync` e o `finally` travaria todos os consumidores para sempre. Quem está provisionando renova o mtime (`provision`).
  */
 function claimLock(lock, staleMs) {
-  const open = () => { const fd = openSync(lock, "wx"); try { writeFileSync(lock, String(process.pid)); } catch { /* diagnóstico é best-effort */ } return fd; };
+  // o pid gravado no lock é só diagnóstico
+  const open = () => { const fd = openSync(lock, "wx"); try { writeFileSync(lock, String(process.pid)); } catch {} return fd; };
   try { return open(); } catch { dropStaleLock(lock, staleMs); }
   try { return open(); } catch { return null; }
 }
@@ -97,11 +97,9 @@ export const satisfiesPin = (installed, pinned) => String(installed).split(".")[
 async function streamToDisk(fetcher, url, part, idleMs) {
   const ac = new AbortController();
   const guard = (p) => new Promise((ok, no) => {
-    const t = setTimeout(() => { ac.abort(); no(new Error(`inatividade: ${idleMs} ms sem receber bytes`)); }, idleMs);
-    Promise.resolve(p).then(ok, no).finally(() => clearTimeout(t));
+    const t = setTimeout(() => { ac.abort(); no(new Error(`inatividade: ${idleMs} ms sem receber bytes`)); }, idleMs); Promise.resolve(p).then(ok, no).finally(() => clearTimeout(t));
   });
-  const hash = createHash("sha256");
-  const fh = await open(part, "w");
+  const hash = createHash("sha256"); const fh = await open(part, "w");
   try {
     const src = await guard(fetcher(url, idleMs, { stream: true, signal: ac.signal }));
     const it = Symbol.asyncIterator in Object(src) ? src[Symbol.asyncIterator]() : [src][Symbol.iterator]();
@@ -138,12 +136,10 @@ export async function fetchBuf(url, timeoutMs, { stream, signal } = {}) {
   const extras = tentativasDeRede();
   for (let i = 0; ; i++) {
     try {
-      const res = await fetch(url, { signal: signal ?? AbortSignal.timeout(timeoutMs) });
-      if (!res.ok) { const e = new Error(`HTTP ${res.status}`); e.status = res.status; throw e; }
+      const res = await fetch(url, { signal: signal ?? AbortSignal.timeout(timeoutMs) }); if (!res.ok) { const e = new Error(`HTTP ${res.status}`); e.status = res.status; throw e; }
       return stream ? res.body : Buffer.from(await res.arrayBuffer());
     } catch (e) {
-      if (i >= extras || signal?.aborted || (e.status < 500 && e.status !== 429)) { throw e; }
-      await sleep(500 * 2 ** i);
+      if (i >= extras || signal?.aborted || (e.status < 500 && e.status !== 429)) { throw e; } await sleep(500 * 2 ** i);
     }
   }
 }
@@ -196,15 +192,12 @@ export function installedVersion(binDir) {
  * @returns {Promise<{ok:true, signed:boolean, attested?:true, integradoEm?:string} | {ok:false, reason:string}>} nunca lança.
  */
 export async function verifyAuthenticity(engine, digest, { log, fetcher, trustedKeys, sigstoreRaiz = RAIZ, plano }) {
-  const publicKey = engine.install?.publicKey;
-  const required = engine.install?.signatureRequired === true;
-  const algorithm = engine.install?.signatureAlgorithm ?? DEFAULT_ALGORITHM;
+  const publicKey = engine.install?.publicKey; const required = engine.install?.signatureRequired === true; const algorithm = engine.install?.signatureAlgorithm ?? DEFAULT_ALGORITHM;
 
   let politica;
   if (engine.publicRegistry) {
     try {
-      const emb = embeddedEngine(engine.name);
-      politica = emb?.install?.attestation;
+      const emb = embeddedEngine(engine.name); politica = emb?.install?.attestation;
       if (politica && !engine.install?.attestation) { return refuse(engine, "registry sem atestado, mas o manifest embarcado deste engine-kit o exige → ABORT (possível comprometimento do registry)"); }
       if (!trustedKeys?.[engine.name] && !(trustedKeys = firstContactKeys(engine.name)) && (publicKey || !emb)) { return refuse(engine, `não está no manifest embarcado deste engine-kit → atualize o kit ${publicKey ? "ou fixe a chave (trustedKeys)" : "(o registry também não declara publicKey)"}`); }
     } catch (e) { return refuse(engine, `manifest embarcado ilegível (${e.message})`); }
@@ -216,14 +209,12 @@ export async function verifyAuthenticity(engine, digest, { log, fetcher, trusted
     if (trustedKeys?.[engine.name]) { return refuse(engine, `o consumidor fixou uma chave mas o registry não declara publicKey → ABORT (registry pode estar comprometido)`); }
     if (required) { return refuse(engine, `registry pede assinatura (signatureRequired) mas não declara publicKey → ABORT (manifesto inconsistente)`); }
     if (politica) { return plano ? { ok: true } : verifyAttestation(engine, digest, politica, { log, fetcher, sigstoreRaiz }); }
-    say(log, engine, `SEM assinatura no registry — integridade (sha256) verificada, AUTENTICIDADE não`);
-    return { ok: true, signed: false };
+    say(log, engine, `SEM assinatura no registry — integridade (sha256) verificada, AUTENTICIDADE não`); return { ok: true, signed: false };
   }
 
   // A chave veio do MESMO manifest que o kit baixou — sozinha, ela não prova nada contra um
   // registry comprometido. Confronta com a raiz de confiança LOCAL antes de usá-la.
-  const t = checkTrust(engine.name, publicKey, { trustedKeys, rotation: engine.install?.rotation, plano });
-  if (!t.ok || plano) { return t; }
+  const t = checkTrust(engine.name, publicKey, { trustedKeys, rotation: engine.install?.rotation, plano }); if (!t.ok || plano) { return t; }
   if (t.rotated) { say(log, engine, `chave rotacionada, assinada pela chave anterior${t.saved === false ? ` (NÃO gravada em ${trustPath()})` : ""}`); }
   else if (t.saved === false) { say(log, engine, `chave aceita, mas NÃO gravada em ${trustPath()} — o próximo ensure repete o primeiro contato`); }
   else if (t.tofu) {
@@ -236,11 +227,9 @@ export async function verifyAuthenticity(engine, digest, { log, fetcher, trusted
   let sig;
   try { sig = await fetcher(engine.signatureUrl, 15000); } catch (e) { return refuse(engine, `sidecar .sig inacessível (${e.status || e.message}) mas o registry declara publicKey → ABORT (fail-closed)`); }
 
-  const v = verifyDigest(digest, sig, publicKey, { algorithm });
-  if (!v.ok) { return refuse(engine, v.reason); }
+  const v = verifyDigest(digest, sig, publicKey, { algorithm }); if (!v.ok) { return refuse(engine, v.reason); }
 
-  say(log, engine, `assinatura Ed25519 CONFERE (${algorithm})`);
-  return { ok: true, signed: true };
+  say(log, engine, `assinatura Ed25519 CONFERE (${algorithm})`); return { ok: true, signed: true };
 }
 
 /** `attested`, `integradoEm` e `atestado` (repositório, workflow, ref e hora do Rekor) de um resultado que passou pelo atestado; vazio nos demais. */
@@ -252,8 +241,7 @@ export const atestadoDe = (r) => (r.attested ? { attested: true, integradoEm: r.
  * @returns {Promise<{ok:true, signed:true, attested:true, integradoEm:string, atestado:{repositorio:string, workflow:string, ref:string, integradoEm:string}} | {ok:false, reason:string}>} nunca lança.
  */
 async function verifyAttestation(engine, digest, politica, { log, fetcher, sigstoreRaiz }) {
-  const hex = digest.toString("hex");
-  const exige = `o motor exige atestado Sigstore e a API de atestados de ${politica.repositorio}`;
+  const hex = digest.toString("hex"); const exige = `o motor exige atestado Sigstore e a API de atestados de ${politica.repositorio}`;
   let lista;
   try { lista = JSON.parse(await fetcher(`https://api.github.com/repos/${politica.repositorio}/attestations/sha256:${hex}`, 15000)).attestations; } catch (e) { return refuse(engine, `${exige} falhou (${e.status || e.message}) → ABORT (fail-closed)`); }
   if (!Array.isArray(lista) || !lista.length) { return refuse(engine, `${exige} não listou nenhum atestado para sha256:${hex} → ABORT`); }
@@ -308,8 +296,7 @@ export function fetchRefusal(engine, dir, intoHome) {
  * @returns {Promise<{ok:true, path:string, version:string, signed:boolean, attested?:true, integradoEm?:string, atestado?:object} | {ok:false, reason:string}>} nunca lança.
  */
 export async function fetchArtifact(engine, { log = () => {}, destDir: dir = process.cwd(), idleTimeoutMs, downloadTimeoutMs, fetcher = fetchBuf, trustedKeys, intoHome = false, sigstoreRaiz } = {}) {
-  const a = engine.assetName, recusa = fetchRefusal(engine, dir, intoHome) ?? mkdirRefusal(dir, engine);
-  if (recusa) { return recusa; }
+  const a = engine.assetName, recusa = fetchRefusal(engine, dir, intoHome) ?? mkdirRefusal(dir, engine); if (recusa) { return recusa; }
 
   // .part → rename: nunca entregar um caminho que aponta para download pela metade nem não conferido.
   const part = join(dir, `${a}.part`);
@@ -321,8 +308,7 @@ export async function fetchArtifact(engine, { log = () => {}, destDir: dir = pro
   const out = join(dir, a);
   try { renameSync(part, out); }
   catch (e) { dropFile(part); return refuse(engine, `não consegui gravar ${out}: ${e?.message || e}`); }
-  log(`[engine-kit] ${engine.name} v${engine.version} verificado em ${out}`);
-  return { ok: true, path: out, version: engine.version, signed: auth.signed, ...atestadoDe(auth) };
+  log(`[engine-kit] ${engine.name} v${engine.version} verificado em ${out}`); return { ok: true, path: out, version: engine.version, signed: auth.signed, ...atestadoDe(auth) };
 }
 
 /**
@@ -331,10 +317,7 @@ export async function fetchArtifact(engine, { log = () => {}, destDir: dir = pro
  * @returns {Promise<{ok:true, entryPath:string, version:string, reused?:boolean, installed?:boolean} | {ok:false, reason:string}>}
  */
 export async function provision(engine, { log = () => {}, allowNetwork = true, onBeforeReplace, idleTimeoutMs, downloadTimeoutMs, fetcher = fetchBuf, trustedKeys, allowDowngrade, exact, keepPrevious, repair, lockStaleMs = LOCK_STALE_MS, lockWaitMs = lockStaleMs, tar, sigstoreRaiz } = {}) {
-  const home = engine.homeDir;
-  const binDir = binDirOf(engine);
-  const entryPath = join(home, engine.install.entry);
-  const lock = join(home, "provision.lock");
+  const home = engine.homeDir; const binDir = binDirOf(engine); const entryPath = join(home, engine.install.entry); const lock = join(home, "provision.lock");
   const serves = (v) => v && (exact ? v === engine.version : engine.runtime?.updatePath || satisfiesPin(v, engine.version));
 
   // Já instalado? Só reusa se a versão instalada for LEGÍVEL e satisfizer o pin.
@@ -343,8 +326,7 @@ export async function provision(engine, { log = () => {}, allowNetwork = true, o
   // Reusar aqui seria fail-open silencioso — o oposto do resto do kit — e congelaria a máquina
   // numa instalação quebrada para sempre, ignorando o pin do registry.
   if (!repair && existsSync(entryPath)) {
-    const inst = installedVersion(binDir);
-    if (serves(inst)) { noteVersion(engine.name, inst); return { ok: true, entryPath, version: inst, reused: true }; }
+    const inst = installedVersion(binDir); if (serves(inst)) { noteVersion(engine.name, inst); return { ok: true, entryPath, version: inst, reused: true }; }
     if (!inst && engine.status !== "self-managed") {
       say(log, engine, `instalação em estado desconhecido (versão ilegível) → reprovisionando`);
       if (!allowNetwork) { return refuse(engine, `instalação em estado desconhecido (package.json ausente/corrompido em ${binDir}) e rede desabilitada: sem como reparar`); }
@@ -362,8 +344,7 @@ export async function provision(engine, { log = () => {}, allowNetwork = true, o
   if (!allowNetwork) { return refuse(engine, "ausente/desatualizado e rede desabilitada"); }
   if (engine.status === "pending-release") { return refuse(engine, "ainda não publicou release (status: pending-release)"); }
 
-  const rb = !allowDowngrade && !exact && rollbackReason(engine.name, engine.version);
-  if (rb) { return { ok: false, reason: rb }; }
+  const rb = !allowDowngrade && !exact && rollbackReason(engine.name, engine.version); if (rb) { return { ok: false, reason: rb }; }
 
   const mk = mkdirRefusal(home, engine); if (mk) { return mk; }
 
@@ -372,31 +353,27 @@ export async function provision(engine, { log = () => {}, allowNetwork = true, o
   const lockFd = claimLock(lock, lockStaleMs);
   if (lockFd === null) {
     for (const fim = Date.now() + lockWaitMs; Date.now() < fim; await sleep(1000)) {
-      const inst = existsSync(entryPath) && installedVersion(binDir);
-      if (serves(inst)) { return { ok: true, entryPath, version: inst, reused: true }; }
+      const inst = existsSync(entryPath) && installedVersion(binDir); if (serves(inst)) { return { ok: true, entryPath, version: inst, reused: true }; }
     }
     return refuse(engine, `provision-locked-timeout (outro consumidor está instalando há >${lockWaitMs / 1000}s)`);
   }
 
   // O mtime do lock acompanha a vida do processo: download e extração longos não o deixam parecer órfão.
-  const beat = setInterval(() => { const s = Date.now() / 1000; try { utimesSync(lock, s, s); } catch { /* o lock some ao fim */ } }, lockStaleMs / 3).unref();
+  // se o lock sumiu, a instalação já acabou
+  const beat = setInterval(() => { const s = Date.now() / 1000; try { utimesSync(lock, s, s); } catch {} }, lockStaleMs / 3).unref();
   try {
     // 1-3.5) Sidecar SHA256 obrigatório, integridade e AUTENTICIDADE antes de qualquer byte tocar o disco.
-    const auth = await fetchArtifact(engine, { log, destDir: home, intoHome: true, idleTimeoutMs, downloadTimeoutMs, fetcher, trustedKeys, sigstoreRaiz });
-    if (!auth.ok) { return auth; }
+    const auth = await fetchArtifact(engine, { log, destDir: home, intoHome: true, idleTimeoutMs, downloadTimeoutMs, fetcher, trustedKeys, sigstoreRaiz }); if (!auth.ok) { return auth; }
     const tgz = auth.path;
 
     // 4) Extrai em staging e faz o swap (com shutdown-first se já existe).
-    const staging = join(home, `stage-${engine.version}`);
-    rmTree(staging); mkdirSync(staging, { recursive: true });
-    const ex = await extractTgz(tgz, staging, tar);
+    const staging = join(home, `stage-${engine.version}`); rmTree(staging); mkdirSync(staging, { recursive: true }); const ex = await extractTgz(tgz, staging, tar);
     if (!ex.ok) { return refuse(engine, ex.reason); }
 
     // 4.5) VERSÃO — a assinatura prova QUEM publicou o artefato, não QUAL versão ele é. Uma release
     //      antiga, legitimamente assinada, servida no lugar da nova (replay/downgrade) passaria pelo
     //      sha256 e pela Ed25519. O package.json do artefato tem de dizer a versão que o registry pede.
-    const got = installedVersion(staging);
-    const abort = (reason) => { rmTree(staging); dropFile(tgz); return { ok: false, reason }; };
+    const got = installedVersion(staging); const abort = (reason) => { rmTree(staging); dropFile(tgz); return { ok: false, reason }; };
     if (got !== engine.version) { return abort(`${engine.name}: o artefato diz v${got ?? "? (package.json ausente/ilegível)"} e o registry pede v${engine.version} → ABORT`); }
 
     writeFileSync(join(staging, FILES_MANIFEST), JSON.stringify(hashTree(staging)));
@@ -406,8 +383,8 @@ export async function provision(engine, { log = () => {}, allowNetwork = true, o
     // EPERM e deixava a máquina sem motor nenhum. O rename falha inteiro ou passa inteiro.
     let aside = null; const from = installedVersion(binDir);
     if (existsSync(binDir)) {
-      if (onBeforeReplace) { try { await onBeforeReplace(); } catch { /* best-effort */ } }
-      aside = `${binDir}.old-${process.pid}`; rmTree(aside);
+      // o gancho é best-effort
+      if (onBeforeReplace) { try { await onBeforeReplace(); } catch {} } aside = `${binDir}.old-${process.pid}`; rmTree(aside);
       try { await renameRetry(binDir, aside); }
       catch (e) { return abort(`${engine.name}: não consegui trocar ${binDir} (${e.code || e.message}): arquivos em uso — feche quem usa o motor e rode de novo; a instalação atual ficou intacta`); }
     }
@@ -416,11 +393,11 @@ export async function provision(engine, { log = () => {}, allowNetwork = true, o
     // isto, funciona na máquina que já tem a pasta e falha justamente na máquina limpa.
     mkdirSync(dirname(binDir), { recursive: true });
     try { await renameRetry(staging, binDir); } catch (e) {
-      if (aside) { try { renameSync(aside, binDir); } catch { /* o reason abaixo diz onde ficou */ } }
+      // o reason abaixo diz onde a instalação anterior ficou
+      if (aside) { try { renameSync(aside, binDir); } catch {} }
       return refuse(engine, `swap falhou (${e.code || e.message})${aside && existsSync(aside) ? `; a instalação anterior está em ${aside}` : ""}`);
     }
-    if (aside && !keepPrevious) { try { rmTree(aside); } catch (e) { say(log, engine, `instalado, mas a versão anterior ficou em ${aside} (${e.code || e.message})`); } }
-    dropFile(tgz);
+    if (aside && !keepPrevious) { try { rmTree(aside); } catch (e) { say(log, engine, `instalado, mas a versão anterior ficou em ${aside} (${e.code || e.message})`); } } dropFile(tgz);
 
     if (!existsSync(entryPath)) { return refuse(engine, `artefato extraído incompleto (sem ${engine.install.entry})`); }
     noteVersion(engine.name, engine.version); noteAttestation(engine.name, auth.atestado); recordSwap(engine.name, from, engine.version, exact ? "version" : from ? "auto-update" : "ensure");
@@ -428,6 +405,6 @@ export async function provision(engine, { log = () => {}, allowNetwork = true, o
     return { ok: true, entryPath, version: engine.version, installed: true, signed: auth.signed, ...atestadoDe(auth), ...(keepPrevious && aside ? { previousDir: aside } : {}) };
   } catch (e) { return refuse(engine, `provision falhou: ${e?.message || e}`); } finally {
     clearInterval(beat);
-    try { closeSync(lockFd); unlinkSync(lock); } catch { /* ignore */ }
+    try { closeSync(lockFd); unlinkSync(lock); } catch {}
   }
 }

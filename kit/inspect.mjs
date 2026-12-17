@@ -1,13 +1,16 @@
-// engine-kit/inspect.mjs — verbos de leitura do CLI (`history`, `check`, `url`) e o relatório do `doctor --report`.
+// engine-kit/inspect.mjs — verbos de leitura do CLI (`history`, `check`, `url`, `log`) e o relatório do `doctor --report`.
 // Só lêem: não instalam, não sobem nem derrubam motor. Devolvem `{ ok:false, reason }` em vez de lançar; a exceção é `satisfiesRange`, que lança em faixa desconhecida.
 // Importáveis como `engine-kit/kit/inspect.mjs` (ver "Verbos como API" no README).
-import { readFileSync, existsSync, writeFileSync, renameSync } from "node:fs";
+import { readFileSync, existsSync, writeFileSync, renameSync, openSync, readSync, fstatSync, closeSync } from "node:fs";
 import { basename, join } from "node:path";
 import { historyPath, cmpVer, readTrust, trustPath, embeddedManifest, pinOf } from "./trust.mjs";
 import { diagnoseEngines, detailLines, pointerOf } from "./diagnose.mjs";
 import { resolve, fill, platformReason } from "./resolve.mjs";
 import { ownVersion } from "./update.mjs";
 import { discover } from "./client.mjs";
+import { readRuntime, omitir } from "./lifecycle.mjs";
+
+const JANELA_DO_LOG = 65536;
 
 /**
  * `engine-kit history [motor]`: as trocas de versão gravadas em `history.jsonl`, da mais antiga à mais nova.
@@ -222,6 +225,33 @@ export async function versionsCommand(name, { bundled } = {}) {
 export async function urlCommand(name, { manifest } = {}) {
   const d = await discover(name, manifest ? { manifest } : undefined);
   return d.ok ? { ok: true, name, url: d.url, version: d.version ?? null, pid: d.pid ?? null } : { ok: false, reason: d.reason };
+}
+
+/**
+ * `engine-kit log <motor>`: o fim do `<home>/run/boot.log`, a saída da última subida do motor feita pelo kit, sem o token do anúncio nem sequência longa que possa ser segredo.
+ * Só lê, sem rede e sem subir nada; o motor que o daemon já mantém vivo continua gravando no mesmo arquivo, por isso só os últimos 64 KiB são lidos.
+ * Sem o arquivo, `exists:false`: o kit ainda não subiu o motor por aqui. Motor fora do manifest é recusado.
+ * @param {string} name motor.
+ * @param {{bundled?:object, linhas?:number}=} opts `bundled` = manifest embarcado (testes); `linhas` = quantas linhas do fim (40).
+ * @returns {Promise<{ok:true, name:string, file:string, exists:boolean, lines:string[]} | {ok:false, reason:string}>}
+ */
+export async function logCommand(name, { bundled, linhas = 40 } = {}) {
+  let local;
+  try { local = bundled ?? embeddedManifest(); } catch (e) { return { ok: false, reason: `manifest embarcado ilegível: ${e.message}` }; }
+  if (!(local.engines ?? []).some((e) => e.name === name)) { return { ok: false, reason: `motor "${name}" não está no manifest deste engine-kit → atualize o kit (npx engine-kit@latest log ${name})` }; }
+  const r = await resolve(name, { allowNetwork: false, manifest: local });
+  if (!r.ok) { return { ok: false, reason: r.reason }; }
+  const file = join(r.engine.homeDir, "run", "boot.log");
+  let fd;
+  try { fd = openSync(file, "r"); } catch (e) { return e.code === "ENOENT" ? { ok: true, name, file, exists: false, lines: [] } : { ok: false, reason: `não consegui abrir ${file}: ${e.message}` }; }
+  try {
+    const { size } = fstatSync(fd), buf = Buffer.alloc(Math.min(size, JANELA_DO_LOG));
+    readSync(fd, buf, 0, buf.length, size - buf.length);
+    const todas = omitir(buf.toString("utf8"), readRuntime(r.engine)?.[r.engine.runtime?.shutdownTokenField]).split(/\r?\n/);
+    if (size > JANELA_DO_LOG) { todas.shift(); }
+    if (todas.at(-1) === "") { todas.pop(); }
+    return { ok: true, name, file, exists: true, lines: todas.slice(-linhas) };
+  } catch (e) { return { ok: false, reason: `não consegui ler ${file}: ${e.message}` }; } finally { closeSync(fd); }
 }
 
 /**

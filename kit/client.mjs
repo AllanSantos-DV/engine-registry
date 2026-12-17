@@ -8,11 +8,9 @@
 // O produto não guarda descoberta, instalação nem cliente REST próprios: o anúncio do motor (`runtime.runtimeFile` do descritor) diz a url,
 // e o contrato é o publicado pela casa (embed, similarity, rerank) e pelo servidor do grafo (`/api/v1/graph/*`).
 // Contrato do kit: nenhuma função lança. Falha vira `{ ok:false, reason }` com a causa e o comando que resolve; nunca resposta plausível.
-import { spawn } from "node:child_process";
-import { closeSync, mkdirSync, openSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { resolve } from "./resolve.mjs";
-import { readRuntime } from "./lifecycle.mjs";
+import { readRuntime, launchDetached, fimDoLog, saiuAoSubir } from "./lifecycle.mjs";
 import { bundledManifest } from "./ensure.mjs";
 import { ensureEngine } from "./index.mjs";
 import { probeHealth } from "./diagnose.mjs";
@@ -43,17 +41,7 @@ export async function discover(name, { manifest = bundledManifest() } = {}) {
   return { ok: true, url, shutdownToken: rt[r.engine.runtime?.shutdownTokenField], version: rt.version, pid: rt.pid, engine: r.engine };
 }
 
-/** Sobe o executável instalado (com `args`, p.ex. o script que o node executa; `opts` são opções do `spawn`, como `cwd` e `env`), sem janela, com a saída em `log`; devolve `{pid, dead}`, e `dead` ganha a causa se o processo morrer. */
-export const launchDetached = (entryPath, log, args = [], opts) => {
-  mkdirSync(join(log, ".."), { recursive: true });
-  const fd = openSync(log, "w");
-  const c = spawn(entryPath, args, { detached: true, stdio: ["ignore", fd, fd], windowsHide: true, ...opts });
-  const boot = { pid: c.pid };
-  c.once("exit", (code, signal) => { boot.dead = { code, signal }; }).once("error", (e) => { boot.dead = { error: message(e) }; });
-  closeSync(fd);
-  c.unref();
-  return boot;
-};
+export { launchDetached };
 
 /**
  * Garante o motor instalado (engine-kit) e de pé: instala o que falta, sobe quem está parado e espera o anúncio.
@@ -72,11 +60,7 @@ export async function ensureHome(name, { launch = launchDetached, bootTimeoutMs 
     let boot;
     try { boot = launch(entry, log); } catch (err) { return { ok: false, reason: `${name}: não consegui subir ${entry} (${message(err)})` }; }
     for (const fim = Date.now() + bootTimeoutMs; !d.ok && !boot?.dead && Date.now() < fim; d = await discover(name, { manifest })) { await sleep(250); }
-    if (!d.ok && boot?.dead) {
-      const { code, signal, error } = boot.dead;
-      const fim = (() => { try { return readFileSync(log, "utf8").trim().split("\n").slice(-5).join(" | "); } catch { return ""; } })();
-      return { ok: false, reason: `${name}: ${entry} saiu ao subir (${error ?? (signal ? `sinal ${signal}` : `código ${code}`)}); últimas linhas de ${log}: ${fim || "(vazio)"}` };
-    }
+    if (!d.ok && boot?.dead) { return { ok: false, reason: `${name}: ${entry} ${saiuAoSubir(boot.dead)}; últimas linhas de ${log}: ${fimDoLog(log, readRuntime(e.engine)?.[e.engine.runtime?.shutdownTokenField]) || "(vazio)"}` }; }
     if (!d.ok) { return { ok: false, reason: `${name}: ${entry} subiu mas não anunciou em ${bootTimeoutMs}ms: ${d.reason}` }; }
   }
   const { engine, ...rest } = d;

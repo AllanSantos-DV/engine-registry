@@ -20,6 +20,7 @@
 //   npx engine-kit history [motor] [--json]           # trocas de versão gravadas nesta máquina
 //   npx engine-kit check <manifesto.json>... [--json] # o bloco `engines` de um ou mais plugins contra o instalado
 //   npx engine-kit url <motor> [--json]               # endereço do daemon vivo, nunca o token
+//   npx engine-kit log <motor> [--json]               # o fim do boot.log do motor (a saída da última subida feita pelo kit), sem o token; só lê
 //   npx engine-kit ensure --de <manifesto.json>... [--json]  # instala/atualiza o que o `check` de cada manifesto reprova
 //   npx engine-kit rollback <motor> [--json]         # volta à versão anterior à última troca do histórico e fixa nela
 //   npx engine-kit trust [motor] [--json]            # o que o trust.json guarda por motor (só chave pública), sem gravar
@@ -38,7 +39,7 @@ import { planoDeArquivo } from "./de-arquivo.mjs";
 import { registerNeuralLink, unregisterNeuralLink } from "./register.mjs";
 import { fetchCommand } from "./fetch.mjs";
 import { exportCommand, importCommand, lerDocumento } from "./export-import.mjs";
-import { historyCommand, checkCommand, urlCommand, updateCommand, reportCommand, trustCommand, trustRestoreCommand, pathCommand, infoCommand, versionsCommand } from "./inspect.mjs";
+import { historyCommand, checkCommand, urlCommand, updateCommand, reportCommand, trustCommand, trustRestoreCommand, pathCommand, infoCommand, versionsCommand, logCommand } from "./inspect.mjs";
 import { completionScript, SHELLS } from "./completion.mjs";
 import { selfUpdate, autoUpdateEnabled } from "./update.mjs";
 import { DRY_RUN_SEM_FIX, JSON_FIX_SEM_DRY_RUN, quarantineOf, atestadoTexto } from "./diagnose.mjs";
@@ -82,6 +83,7 @@ const USAGE = "uso: engine-kit ensure <motor> [--version <x.y.z>] [--registry-ur
   "     engine-kit versions <motor|app> [--json]     as versões que o kit conhece do motor: a do registry (que expõe só a versão atual), a instalada e a fixada, com a release de cada uma; sem rede\n" +
   "     engine-kit path <motor> [--json]             caminho do executável do motor instalado e o estado do cli.json dele; sem rede, não sobe nada\n" +
   "     engine-kit url <motor> [--json]              endereço do daemon vivo (url, versão e pid) lido do anúncio dele; nunca imprime o token\n" +
+  "     engine-kit log <motor> [--json]              o fim do boot.log do motor (a saída da última subida feita pelo kit, em <home>/run/boot.log), sem o token do anúncio nem sequência longa que possa ser segredo; sem o arquivo diz que não há log; só lê, sem rede\n" +
   "     engine-kit export [arquivo]                  grava (ou imprime, sem arquivo) um JSON com, por motor instalado aqui, o nome, a versão instalada e o pin; nunca leva chave, assinatura, caminho, usuário nem máquina\n" +
   "     engine-kit import <arquivo|-> [--de-pasta <espelho>] [--dry-run] [--permitir-rebaixar] [--registry-url <url>] [--json]   instala a versão registrada de cada motor do documento do export (sha256 + Ed25519 como no ensure) e fixa o que estava fixado; `-` lê o documento da entrada padrão (engine-kit export | engine-kit import -); --dry-run mostra só o plano; documento inválido é recusado inteiro, um motor recusado não impede os outros (exit 1 se algum falhou); --de-pasta restaura sem rede, de uma pasta do fetch --de-export <documento> --com-assinaturas (sha256 e Ed25519 conferidos, descritor do manifest embarcado; motor atestado é recusado; com --dry-run o plano confere os arquivos)\n" +
   "     engine-kit completion <bash|zsh|powershell>  imprime o script de completion do shell (verbos, flags e motores), sem rede e sem gravar nada; ex.: eval \"$(engine-kit completion bash)\"\n" +
@@ -95,7 +97,7 @@ const USAGE = "uso: engine-kit ensure <motor> [--version <x.y.z>] [--registry-ur
 
 const args = process.argv.slice(2);
 const flag = (n) => { const i = args.indexOf(n); return i === -1 ? undefined : args[i + 1]; };
-const VERBS = ["ensure", "pin", "unpin", "fetch", "stop", "doctor", "list", "history", "check", "url", "rollback", "trust", "path", "update", "info", "export", "import", "completion", "mcp", "versions"];
+const VERBS = ["ensure", "pin", "unpin", "fetch", "stop", "doctor", "list", "history", "check", "url", "rollback", "trust", "path", "update", "info", "export", "import", "completion", "mcp", "versions", "log"];
 const NOME_OPCIONAL = ["doctor", "list", "history", "trust", "export", "mcp"];
 const [cmd, name] = args;
 const nomeOpcional = name?.startsWith("-") ? undefined : name;
@@ -115,6 +117,7 @@ const FLAGS = {
   history: ["--json"],
   check: ["--json", "--rede", "--registry-url", "--retry"],
   url: ["--json"],
+  log: ["--json"],
   rollback: ["--registry-url", "--json", "--retry", "--dry-run"],
   trust: ["--json", "--restaurar", "--dry-run"],
   path: ["--json"],
@@ -337,6 +340,13 @@ if (cmd === "--help" || cmd === "-h") {
       for (const v of r.versions) { console.log(`  v${v.version.padEnd(10)} ${[v.registry && "registry", v.installed && "instalada", v.pinned && "fixada"].filter(Boolean).join(", ").padEnd(26)} ${v.release ?? "-"}`); }
       console.log(`nota: ${r.nota}`);
     }
+    if (!r.ok) { process.exitCode = 1; }
+  } else if (cmd === "log") {
+    const r = await logCommand(name);
+    if (asJson) { console.log(JSON.stringify(r, null, 2)); }
+    else if (!r.ok) { console.error(`FALHOU log ${name}: ${r.reason}`); }
+    else if (!r.exists) { console.log(`SEM LOG ${name}: não há ${r.file}; o kit ainda não subiu este motor por aqui (o arquivo nasce na primeira subida feita pelo kit)`); }
+    else { console.log(r.lines.length ? r.file : `${r.file} (vazio)`); for (const l of r.lines) { console.log(l); } }
     if (!r.ok) { process.exitCode = 1; }
   } else if (cmd === "path") {
     const r = await pathCommand(name);

@@ -12,18 +12,11 @@
 //              delega a um daemon próprio; o kit não o sobe, só o derruba (`shutdown`, via
 //              `runtime.shutdownPath`) antes de trocar a instalação.
 import { spawn } from "node:child_process";
-import { readFileSync, statSync } from "node:fs";
+import { closeSync, mkdirSync, openSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { resolve } from "./resolve.mjs";
 import { sleep, refuse, say } from "./provision.mjs";
 
-
-/**
- * Janela padrão de frescor quando o motor não declara `heartbeatMs`.
- * NUNCA usar Infinity aqui: um `runtime.json` de dias atrás passaria como "vivo" e o
- * lifecycle devolveria um motor morto. Sem heartbeat declarado, 2 minutos é o teto.
- */
-const DEFAULT_STALE_MS = 120000;
 
 /** Resposta `available:false` do ciclo de vida, com o motivo. */
 export const unavailable = (reason) => ({ available: false, reason });
@@ -37,8 +30,8 @@ export function readRuntime(engine) {
 
 /** Lê o runtime.json do motor SE estiver fresco (heartbeat vivo). null se ausente/obsoleto. */
 export function readFreshRuntime(engine, { staleMs } = {}) {
-  const hb = engine.runtime?.heartbeatMs;
-  const limit = staleMs ?? (hb ? hb * 3 : DEFAULT_STALE_MS);
+  // Sem heartbeat declarado o teto é de 2 minutos (120000 ms): NUNCA Infinity, ou um runtime.json de dias atrás passaria como "vivo" e o lifecycle devolveria um motor morto.
+  const hb = engine.runtime?.heartbeatMs; const limit = staleMs ?? (hb ? hb * 3 : 120000);
   try { return Date.now() - statSync(runtimeFile(engine)).mtimeMs > limit ? null : readRuntime(engine); } catch { return null; }
 }
 
@@ -54,19 +47,15 @@ export function readFreshRuntime(engine, { staleMs } = {}) {
  * continua seguro: o handshake não reconhece e o fluxo segue para o spawn.
  */
 export async function findAlive(engine, healthCheck) {
-  const rt = readRuntime(engine);
-  if (!rt) { return null; }
-  let health = null;
-  try { health = await healthCheck(rt); } catch { /* healthCheck do consumidor que lança = motor não saudável */ }
+  const rt = readRuntime(engine); if (!rt) { return null; }
+  // healthCheck do consumidor que lança = motor não saudável
+  let health = null; try { health = await healthCheck(rt); } catch {}
   return health ? { runtime: rt, health } : null;
 }
 
 /** Repete `done()` a cada 500 ms até dar verdadeiro (true) ou passar `ms` (false). */
 async function until(done, ms) {
-  for (const fim = Date.now() + ms; ; await sleep(500)) {
-    if (await done()) { return true; }
-    if (Date.now() >= fim) { return false; }
-  }
+  for (const fim = Date.now() + ms; ; await sleep(500)) { if (await done()) { return true; } if (Date.now() >= fim) { return false; } }
 }
 
 /** Espera o processo sair (até `ms`). true = saiu. */
@@ -88,8 +77,7 @@ const portClosed = (port, ms) => until(() => fetch(`http://127.0.0.1:${port}/`, 
  */
 const NADA = { ok: true, stopped: false };
 export async function shutdown(engine, { log = () => {}, timeoutMs = 90000, waitBusyMs = 120000, semRelaunch = false } = {}) {
-  const declared = engine.runtime?.shutdownPath;
-  if (!declared) { return NADA; }
+  const declared = engine.runtime?.shutdownPath; if (!declared) { return NADA; }
   const path = semRelaunch ? declared.replace(/([?&])relaunch=1&?/, "$1").replace(/[?&]$/, "") : declared;
 
   // Runtime SEM gate de frescor: um motor que só escreve o arquivo no boot (caso do mcp-gateway)
@@ -105,8 +93,7 @@ export async function shutdown(engine, { log = () => {}, timeoutMs = 90000, wait
     const res = await fetch(`http://127.0.0.1:${rt.port}${path}`, { method: "POST", headers, signal: AbortSignal.timeout(timeoutMs) });
     // 202 = aceito, mas o motor está ocupado e só fecha quando o trabalho em curso acabar (vxk com build rodando);
     // 503 = já está fechando. Nos dois o swap só é seguro depois que o processo sair.
-    const adiado = res.status === 202 || res.status === 503;
-    if (!res.ok && !adiado) { return refuse(engine, `shutdown respondeu HTTP ${res.status}`); }
+    const adiado = res.status === 202 || res.status === 503; if (!res.ok && !adiado) { return refuse(engine, `shutdown respondeu HTTP ${res.status}`); }
     say(log, engine, `shutdown pedido (pid ${rt.pid ?? "?"}, HTTP ${res.status})`);
     if (adiado) { say(log, engine, `ocupado, aguardando até ${waitBusyMs / 1000}s o trabalho em curso acabar`); }
     // O motor responde ANTES de sair. Sem esta espera, o swap ainda encontra o arquivo em uso.
@@ -122,49 +109,59 @@ export async function shutdown(engine, { log = () => {}, timeoutMs = 90000, wait
  * @returns {Promise<{ok:true, stopped:boolean, staleCache?:true} | {ok:false, reason:string}>} nunca lança; `staleCache` = registry inacessível, descritor do cache.
  */
 export async function stopEngine(name, { registryUrl, manifest, log } = {}) {
-  const r = await resolve(name, { registryUrl, refresh: true, ...(manifest ? { manifest } : {}) });
-  if (!r.ok) { return r; }
+  const r = await resolve(name, { registryUrl, refresh: true, ...(manifest ? { manifest } : {}) }); if (!r.ok) { return r; }
   if (!r.engine.runtime?.shutdownPath) {
-    const por = r.engine.kind === "cli" ? "é kind=cli, roda por evento e não tem processo para desligar" : "o kit não sabe desligá-lo (quem o sobe é o consumidor ou o próprio motor)";
-    return { ok: false, reason: `${name} não declara shutdownPath no registry: ${por}` };
+    const por = r.engine.kind === "cli" ? "é kind=cli, roda por evento e não tem processo para desligar" : "o kit não sabe desligá-lo (quem o sobe é o consumidor ou o próprio motor)"; return { ok: false, reason: `${name} não declara shutdownPath no registry: ${por}` };
   }
-  const s = await shutdown(r.engine, { log, semRelaunch: true });
-  return s.ok && r.engine.staleCache ? { ...s, staleCache: true } : s;
+  const s = await shutdown(r.engine, { log, semRelaunch: true }); return s.ok && r.engine.staleCache ? { ...s, staleCache: true } : s;
 }
 
-/** Sobe o motor destacado, com ambiente limpo (fora do fork do host). */
-function spawnEngine(nodePath, entryPath, log, extraEnv) {
-  try { spawn(nodePath, [entryPath], { detached: true, stdio: "ignore", windowsHide: true, env: { ...process.env, NODE_OPTIONS: "", COPILOT_SDK_PATH: "", ...extraEnv } }).unref(); log(`[engine-kit] motor disparado: ${nodePath} ${entryPath}`); return true; } catch (e) { log(`[engine-kit] falha ao subir motor (sinalizado): ${e?.message || e}`); return false; }
-}
+/** Sobe o executável (com `args`, p.ex. o script que o node executa; `opts` são opções do `spawn`, como `cwd` e `env`), sem janela, com a saída em `log`; devolve `{pid, dead}`, e `dead` ganha a causa se o processo morrer. */
+export const launchDetached = (entryPath, log, args = [], opts) => {
+  mkdirSync(join(log, ".."), { recursive: true }); const fd = openSync(log, "w"); const c = spawn(entryPath, args, { detached: true, stdio: ["ignore", fd, fd], windowsHide: true, ...opts });
+  const boot = { pid: c.pid };
+  c.once("exit", (code, signal) => { boot.dead = { code, signal }; }).once("error", (e) => { boot.dead = { error: e?.cause?.code ?? e?.message ?? String(e) }; }); closeSync(fd); c.unref();
+  return boot;
+};
+
+/** Tira do texto o `token` do anúncio do daemon e qualquer sequência de 24+ caracteres `[A-Za-z0-9+/=_-]` (hexadecimal, base64 e token de URL podem ser segredo). */
+export const omitir = (texto, token) => (token ? texto.replaceAll(String(token), "[omitido]") : texto).replace(/[A-Za-z0-9+/=_-]{24,}/g, "[omitido]");
+
+/** O fim do log (até 5 linhas e 400 caracteres, numa linha só) sem segredo; `""` se o log não existe ou não abre. */
+export const fimDoLog = (log, token) => {
+  try { return omitir(readFileSync(log, "utf8").trim().split("\n").slice(-5).join(" | "), token).slice(-400); } catch { return ""; }
+};
+
+/** O texto de um filho lançado que saiu (o `dead` do `launchDetached`): "saiu ao subir (código N | sinal S | causa do erro)". */
+export const saiuAoSubir = ({ code, signal, error }) => `saiu ao subir (${error ?? (signal ? `sinal ${signal}` : `código ${code}`)})`;
 
 /**
  * Garante o motor vivo.
  * @param engine   descritor resolvido (resolve.mjs)
  * @param entryPath caminho do entrypoint instalado (provision.mjs)
  * @param healthCheck (runtimeInfo) => Promise<object|null> — validação de saúde/protocolo DO MOTOR.
+ * A saída do motor que sobe vai para `<home>/run/boot.log` (`engine-kit log <motor>` mostra o fim dele); se ele sai ao subir ou não anuncia no prazo, a razão traz esse fim, sem o token; a saída do filho encerra a espera na hora.
  * @returns {Promise<{available:true, runtime:object, health:object} | {available:false, reason:string}>}
  */
 export async function lifecycle(engine, entryPath, { healthCheck, log = () => {}, bootTimeoutMs = 60000, nodePath = process.execPath, env } = {}) {
   // 0) MOTOR CLI: não existe daemon a subir nem runtime a esperar — o binário provisionado É a
   //    entrega. Sai ANTES da exigência de healthCheck: cobrar handshake de quem não tem protocolo
   //    de rede seria uma barreira artificial.
-  if (engine.kind === "cli") {
-    say(log, engine, `motor kind=cli (invocado por evento) — sem processo para manter vivo`);
-    return { available: true, kind: "cli", bin: entryPath, runtime: null, health: null };
-  }
+  if (engine.kind === "cli") { say(log, engine, `motor kind=cli (invocado por evento) — sem processo para manter vivo`); return { available: true, kind: "cli", bin: entryPath, runtime: null, health: null }; }
 
   if (typeof healthCheck !== "function") { return unavailable("healthCheck é obrigatório (o kit não adivinha o protocolo do motor)"); }
 
   // 1) FAST PATH: já vivo? (runtime diz onde; o handshake do motor prova que sim)
-  const alive = await findAlive(engine, healthCheck);
-  if (alive) { say(log, engine, `fast-path (já vivo)`); return { available: true, ...alive }; }
+  const alive = await findAlive(engine, healthCheck); if (alive) { say(log, engine, `fast-path (já vivo)`); return { available: true, ...alive }; }
 
   // 2) SOBE. A corrida por singleton é resolvida DENTRO do motor (port-lock/bind); quem perde sai.
-  if (!spawnEngine(nodePath, entryPath, log, env)) { return unavailable(`${engine.name}: spawn falhou`); }
+  // Ambiente limpo (fora do fork do host), saída em `bootLog`.
+  const bootLog = join(engine.homeDir, "run", "boot.log"); let boot;
+  try { boot = launchDetached(nodePath, bootLog, [entryPath], { env: { ...process.env, NODE_OPTIONS: "", COPILOT_SDK_PATH: "", ...env } }); log(`[engine-kit] motor disparado: ${nodePath} ${entryPath}`); } catch (e) { log(`[engine-kit] falha ao subir motor (sinalizado): ${e?.message || e}`); return unavailable(`${engine.name}: spawn falhou`); }
 
-  for (const fim = Date.now() + bootTimeoutMs; Date.now() < fim; await sleep(1000)) {
-    const up = await findAlive(engine, healthCheck);
-    if (up) { return { available: true, ...up }; }
+  for (const fim = Date.now() + bootTimeoutMs; ; await sleep(1000)) {
+    const saiu = boot.dead, up = await findAlive(engine, healthCheck); if (up) { return { available: true, ...up }; }
+    if (saiu || Date.now() >= fim) { break; }
   }
-  return unavailable(`${engine.name}: não anunciou em ${bootTimeoutMs}ms`);
+  return unavailable(`${engine.name}: ${boot.dead ? saiuAoSubir(boot.dead) : `não anunciou em ${bootTimeoutMs}ms`}; fim de ${bootLog}: ${fimDoLog(bootLog, readRuntime(engine)?.[engine.runtime?.shutdownTokenField]) || "(vazio)"}`);
 }

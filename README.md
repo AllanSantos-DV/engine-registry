@@ -179,6 +179,7 @@ npx engine-kit check meu-plugin/plugin.json --rede   # além do check: diz se a 
 npx engine-kit check meu-plugin/plugin.json [outro/plugin.json ...] [--json]   # confere o bloco `engines` de um ou mais manifestos de plugin contra o instalado; com vários, --json devolve { ok, manifests }
 npx engine-kit ensure --de meu-plugin/plugin.json [outro/plugin.json ...] [--registry-url <url>] [--json]   # instala ou atualiza o que o check reprova e reconfere
 npx engine-kit url casa-de-embeddings [--json]    # endereço do daemon vivo (url, versão, pid); nunca imprime o token
+npx engine-kit log <motor> [--json]               # o fim do boot.log do motor (<home>/run/boot.log, a saída da última subida feita pelo kit), até 40 linhas, sem o token do anúncio nem sequência longa que possa ser segredo; sem o arquivo diz que não há log; só lê, sem rede
 npx engine-kit ensure|pin|fetch|check|rollback ... --retry <0-5>   # repete a conexão que caiu, o 5xx e o 429 com espera crescente (ou ENGINE_KIT_RETRY=<0-5>); desligado por padrão
 npx engine-kit ensure|pin|fetch|stop <motor> --json   # um objeto JSON por chamada, na forma das linhas do doctor (name, ok, state, detail, warns, pin), também na falha
 ```

@@ -20,7 +20,7 @@ export {
 export { SIGNING_DIR, keyPathFor } from "./keystore.mjs";
 
 import { resolve, platformReason } from "./resolve.mjs";
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { provision, satisfiesPin, installedVersion, autoUpdateEnabled, renameRetry, rmTree, binDirOf } from "./provision.mjs";
 import { lifecycle, findAlive, shutdown, unavailable } from "./lifecycle.mjs";
@@ -42,10 +42,8 @@ export const pin = setPin;
 async function vivoSemRegistry(name, healthCheck, reason) {
   if (typeof healthCheck !== "function") { return null; }
   try {
-    const { engine } = await resolve(name, { manifest: embeddedManifest() });
-    if (!engine) { return null; }
-    const alive = await findAlive(engine, healthCheck);
-    if (!alive) { return null; }
+    const { engine } = await resolve(name, { manifest: embeddedManifest() }); if (!engine) { return null; }
+    const alive = await findAlive(engine, healthCheck); if (!alive) { return null; }
     return { available: true, ...alive, engine: { ...engine, installedVersion: installedVersion(binDirOf(engine)), registryReason: reason } };
   } catch { return null; }
 }
@@ -84,10 +82,8 @@ export async function ensureEngine(name, opts = {}) {
   const r = await resolve(name, { version: pin ?? version, allowNetwork, registryUrl, refresh });
   if (!r.ok) { return await vivoSemRegistry(name, healthCheck, r.reason) ?? unavailable(r.reason); }
 
-  const fora = platformReason(r.engine);
-  if (fora) { return unavailable(fora); }
-  const entryPath = join(r.engine.homeDir, r.engine.install.entry), bin = binDirOf(r.engine);
-  const previous = existsSync(entryPath) ? installedVersion(bin) : null;
+  const fora = platformReason(r.engine); if (fora) { return unavailable(fora); }
+  const entryPath = join(r.engine.homeDir, r.engine.install.entry), bin = binDirOf(r.engine); const previous = existsSync(entryPath) ? installedVersion(bin) : null;
   const ruim = !version && !pin && previous && failedVersions(name).includes(r.engine.version);
   const keep = (!autoUpdateEnabled({ ...process.env, ...env }) || r.engine.runtime?.updatePath || ruim) && !version && !pin && previous && !satisfiesPin(previous, r.engine.version);
   let installed = previous, updateAvailable, previousDir, quarantined;
@@ -97,22 +93,19 @@ export async function ensureEngine(name, opts = {}) {
       ? async () => { const s = await shutdown(r.engine, { log }); if (!s.ok) { log(`aviso: ${s.reason} — o swap pode falhar com o motor vivo`); } }
       : onBeforeReplace || undefined;
     const p = await provision(r.engine, { log, allowNetwork, onBeforeReplace: antes, trustedKeys, keepPrevious: true, exact: Boolean(pin) || (allowDowngrade && Boolean(version)), ...(fetcher ? { fetcher } : {}) });
-    if (!p.ok) { return unavailable(p.reason); }
-    installed = p.version;
-    previousDir = p.previousDir;
+    if (!p.ok) { return unavailable(p.reason); } installed = p.version; previousDir = p.previousDir;
   }
 
-  const live = () => lifecycle(r.engine, entryPath, { healthCheck, log, bootTimeoutMs, env });
-  let l = await live(), rolledBack;
+  const live = () => lifecycle(r.engine, entryPath, { healthCheck, log, bootTimeoutMs, env }); let l = await live(), rolledBack;
   if (!l.available && previousDir) {
     const failed = { version: installed, reason: l.reason };
     try { await shutdown(r.engine, { log }); rmTree(bin); await renameRetry(previousDir, bin); } catch (e) { return unavailable(`${l.reason}; a volta para v${previous} falhou (${e.code || e.message}); a versão anterior está em ${previousDir}`); }
-    installed = previous;
-    recordSwap(name, failed.version, previous, "rollback");
-    log(`[engine-kit] ${name}: v${failed.version} não subiu (${failed.reason}) — voltei para v${previous}`);
-    l = await live();
-    rolledBack = failed;
-  } else if (previousDir) { try { rmTree(previousDir); } catch { /* sobra limpa pelo doctor --fix */ } }
+    installed = previous; recordSwap(name, failed.version, previous, "rollback"); log(`[engine-kit] ${name}: v${failed.version} não subiu (${failed.reason}) — voltei para v${previous}`);
+    l = await live(); rolledBack = failed;
+  } else if (previousDir) {
+    // a sobra é limpa pelo doctor --fix
+    try { rmTree(previousDir); } catch {}
+  }
   if (!l.available) { return l; }
 
   const tofu = registryUrl && !trustedKeys?.[name];
