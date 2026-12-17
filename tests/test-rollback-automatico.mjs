@@ -72,7 +72,7 @@ oferecida = "1.1.0";
 const logs = [];
 const ruim = await ensure((m) => logs.push(m));
 check("a v1.1.0 não sobe e o ensure devolve o motor anterior no ar", ruim.available === true && ruim.engine.installedVersion === "1.0.0", JSON.stringify(ruim).slice(0, 300));
-check("o retorno diz qual versão falhou e por quê", ruim.engine?.rolledBack?.version === "1.1.0" && /não anunciou/.test(ruim.engine.rolledBack.reason), JSON.stringify(ruim.engine?.rolledBack));
+check("o retorno diz qual versão falhou e por quê", ruim.engine?.rolledBack?.version === "1.1.0" && /saiu ao subir/.test(ruim.engine.rolledBack.reason), JSON.stringify(ruim.engine?.rolledBack));
 check("o disco voltou para a v1.0.0", instalada() === "1.0.0");
 check("o log avisa a volta", logs.some((m) => /voltei para v1\.0\.0/.test(m)), logs.join(" | "));
 check("não sobra pasta .old nem staging", sobras().length === 0, sobras().join(","));
