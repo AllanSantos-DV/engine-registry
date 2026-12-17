@@ -4,7 +4,8 @@
 // Quem confere o que chega é o `ensureCommand` da máquina de destino (sha256, Ed25519 e a chave do manifest embarcado), como em qualquer instalação.
 // NUNCA lança: devolve { ok, reason }.
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
-import { ensureCommand, embarcado, listCommand, pinCommand, pinDaInstalacao, semDuplicados } from "./ensure.mjs";
+import { ensureCommand, embarcado, listCommand, pinCommand, pinDaInstalacao, semDuplicados, fetcherDePasta, logDeDisco, recusaAtestado } from "./ensure.mjs";
+import { planoDeArquivo } from "./de-arquivo.mjs";
 import { cmpVer, dropFile, readTrust } from "./trust.mjs";
 import { ownVersion } from "./update.mjs";
 
@@ -96,13 +97,16 @@ export function exportCommand(file, { bundled } = {}) {
  * Versão abaixo da maior entre a instalada e a maior já vista no `trust.json` é recusada sem `permitirRebaixar`. Se o ensure instalou mas o daemon não subiu, o pin do documento é gravado
  * mesmo assim e a razão (ok:false) diz se foi aplicado.
  * Com `dryRun` devolve o plano do `ensure --dry-run` (com `fixar` quando havia pin), sem baixar, instalar nem fixar.
+ * Com `dePasta` (a pasta do `fetch --de-export <documento> --com-assinaturas --dest <pasta>`) o artefato e os sidecars de cada motor saem dela, sem rede: o descritor é o do manifest embarcado (ou o do `registryUrl`, se dado),
+ * a política de rebaixamento, o pin e a conferência são os de sempre, e motor atestado é recusado como no `ensure --de-arquivo`. No `dryRun` o plano confere o artefato da pasta (`planoDeArquivo`).
  * @param {string} file documento do `export`; `-` lê a entrada padrão.
- * @param {object=} opts as do `ensureCommand`, menos `version`.
+ * @param {object=} opts as do `ensureCommand`, menos `version`, mais `dePasta` e `permitirRebaixar`.
  * @returns {Promise<{ok:boolean, dryRun?:true, engines:[string, object][]} | {ok:false, reason:string}>} `engines` traz, na ordem do documento, o retorno do ensure de cada motor (com `pinned` se fixou).
  */
-export async function importCommand(file, opts = {}) {
+export async function importCommand(file, { dePasta, ...dado } = {}) {
   const lido = lerDocumento(file);
   if (!lido.ok) { return lido; }
+  const opts = dePasta ? { ...dado, fetcher: fetcherDePasta(dePasta), log: logDeDisco(dado.log, dePasta), ...(dado.registryUrl || dado.manifest ? {} : { manifest: embarcado(dado.bundled).local }) } : dado;
   const { doc } = lido;
   const engines = [];
   const l = listCommand({ bundled: opts.bundled });
@@ -116,7 +120,7 @@ export async function importCommand(file, opts = {}) {
       engines.push([name, { ok: false, reason: `${name}: o documento pede v${version}, abaixo da v${ref} já instalada → rebaixar exige --permitir-rebaixar` }]);
       continue;
     }
-    let r = await ensureCommand(name, { ...opts, version });
+    let r = !dePasta ? await ensureCommand(name, { ...opts, version }) : opts.dryRun ? await planoDeArquivo(name, opts.fetcher, { ...opts, version }) : recusaAtestado(name, opts) ?? await ensureCommand(name, { ...opts, version });
     if (r.ok && pin && opts.dryRun) { r = { ...r, plan: PLANO_COM_PIN[r.plan], pinned: pin }; }
     else if (pin && (r.ok || r.entryPath)) {
       const p = await pinCommand(name, opts);

@@ -25,7 +25,7 @@
 //   npx engine-kit trust [motor] [--json]            # o que o trust.json guarda por motor (só chave pública), sem gravar
 //   npx engine-kit trust --restaurar [--dry-run [--json]]  # devolve o trust.json a partir do .bak; --dry-run valida a cópia e diz o que restauraria, sem gravar
 //   npx engine-kit export [arquivo]                  # os motores instalados aqui (nome, versão, pin) num documento JSON, sem chave nem caminho
-//   npx engine-kit import <arquivo|-> [--dry-run]    # instala a versão registrada de cada motor do documento (sha256 + Ed25519) e refixa o que estava fixado; `-` lê a entrada padrão
+//   npx engine-kit import <arquivo|-> [--dry-run] [--de-pasta <espelho>]    # instala a versão registrada de cada motor do documento (sha256 + Ed25519) e refixa o que estava fixado; `-` lê a entrada padrão
 //   npx engine-kit completion <bash|zsh|powershell>  # imprime o script de completion do shell, sem rede e sem gravar nada
 //   npx engine-kit mcp                               # servidor MCP (stdio) só de leitura sobre os verbos acima
 //
@@ -33,7 +33,8 @@
 // ENGINE_KIT_NO_AUTO_UPDATE=1 desliga os dois e deixa só o aviso de versão nova (ver update.mjs).
 // Exit code: 0 = motor instalado (ou reusado). 1 = recusou/falhou, com o motivo na saída de erro.
 import { existsSync } from "node:fs";
-import { ensureCommand, ensureDeCommand, pinCommand, unpinCommand, stopCommand, listCommand, rollbackCommand, instaladosAtualizaveis, ensureDeArquivo, planoEm } from "./ensure.mjs";
+import { ensureCommand, ensureDeCommand, pinCommand, unpinCommand, stopCommand, listCommand, rollbackCommand, instaladosAtualizaveis, ensureDeArquivo, fetcherDeArquivo, planoEm } from "./ensure.mjs";
+import { planoDeArquivo } from "./de-arquivo.mjs";
 import { registerNeuralLink, unregisterNeuralLink } from "./register.mjs";
 import { fetchCommand } from "./fetch.mjs";
 import { exportCommand, importCommand, lerDocumento } from "./export-import.mjs";
@@ -47,6 +48,7 @@ const USAGE = "uso: engine-kit ensure <motor> [--version <x.y.z>] [--registry-ur
   "     engine-kit update <motor> [--check] [--json]   pede ao updater do daemon vivo (motor com runtime.updatePath) que se atualize; --check só compara as versões\n" +
   "     engine-kit ensure <motor> --dry-run [--version <x.y.z>] [--registry-url <url>] [--json] [--falhar-se-desatualizado]   diz o que o ensure faria (instalaria, atualizaria, reusaria, manteria) sem baixar o artefato nem criar a pasta; vale também com vários motores e com --de; --falhar-se-desatualizado (não vale com --de) sai com 1 se algum motor teria plano diferente de reusar\n" +
   "     engine-kit ensure <motor> --de-arquivo <artefato.tgz> [--version <x.y.z>] [--registry-url <url>] [--json]   instala do artefato local (com <artefato>.sha256 e <artefato>.sig ao lado, os três assets da release), sem baixá-lo; sha256, Ed25519 e versão continuam obrigatórios; troca o motor instalado mesmo com a atualização automática desligada\n" +
+  "     engine-kit ensure <motor> --de-arquivo <artefato.tgz> --dry-run [--json]   o plano do ensure conferindo o artefato local (sha256, Ed25519, versão) numa pasta temporária apagada depois; não troca a instalação, não religa daemon nem grava o trust.json; motor atestado é recusado\n" +
   "     engine-kit ensure --instalados [--dry-run] [--registry-url <url>] [--json] [--falhar-se-desatualizado]   atualiza, numa chamada, os motores instalados aqui (pin respeitado; self-managed e motor de outra plataforma ficam de fora); sem nomes, sem --version; com --dry-run, --falhar-se-desatualizado sai com 1 se algum teria plano diferente de reusar\n" +
   "     engine-kit ensure <motor> <motor>... [--registry-url <url>] [--json]   vários motores numa chamada; uma falha não esconde os outros (exit 1 se algum falhou; --json devolve { ok, engines })\n" +
   "     engine-kit pin <motor> [--version <x.y.z>] [--registry-url <url>]   fixa a versão instalada (ou instala e fixa x.y.z)\n" +
@@ -81,7 +83,7 @@ const USAGE = "uso: engine-kit ensure <motor> [--version <x.y.z>] [--registry-ur
   "     engine-kit path <motor> [--json]             caminho do executável do motor instalado e o estado do cli.json dele; sem rede, não sobe nada\n" +
   "     engine-kit url <motor> [--json]              endereço do daemon vivo (url, versão e pid) lido do anúncio dele; nunca imprime o token\n" +
   "     engine-kit export [arquivo]                  grava (ou imprime, sem arquivo) um JSON com, por motor instalado aqui, o nome, a versão instalada e o pin; nunca leva chave, assinatura, caminho, usuário nem máquina\n" +
-  "     engine-kit import <arquivo|-> [--dry-run] [--permitir-rebaixar] [--registry-url <url>] [--json]   instala a versão registrada de cada motor do documento do export (sha256 + Ed25519 como no ensure) e fixa o que estava fixado; `-` lê o documento da entrada padrão (engine-kit export | engine-kit import -); --dry-run mostra só o plano; documento inválido é recusado inteiro, um motor recusado não impede os outros (exit 1 se algum falhou)\n" +
+  "     engine-kit import <arquivo|-> [--de-pasta <espelho>] [--dry-run] [--permitir-rebaixar] [--registry-url <url>] [--json]   instala a versão registrada de cada motor do documento do export (sha256 + Ed25519 como no ensure) e fixa o que estava fixado; `-` lê o documento da entrada padrão (engine-kit export | engine-kit import -); --dry-run mostra só o plano; documento inválido é recusado inteiro, um motor recusado não impede os outros (exit 1 se algum falhou); --de-pasta restaura sem rede, de uma pasta do fetch --de-export <documento> --com-assinaturas (sha256 e Ed25519 conferidos, descritor do manifest embarcado; motor atestado é recusado; com --dry-run o plano confere os arquivos)\n" +
   "     engine-kit completion <bash|zsh|powershell>  imprime o script de completion do shell (verbos, flags e motores), sem rede e sem gravar nada; ex.: eval \"$(engine-kit completion bash)\"\n" +
   "     engine-kit mcp                               servidor MCP (stdio) que não instala nem fixa nada: engine_list, engine_history, engine_check, engine_path, engine_url, engine_trust, engine_doctor, engine_info, engine_versions, engine_export, engine_report e, com rede, engine_plan e engine_check com rede:true (atualizam só o cache do descritor); não atualiza o kit\n" +
   "     engine-kit doctor [--fix|--json|--verify] [--engine <motor>] [--local] [--registry-url <url>]   diagnostica os motores instalados (--fix instala o que falta e atualiza o que está velho)\n" +
@@ -97,7 +99,7 @@ const VERBS = ["ensure", "pin", "unpin", "fetch", "stop", "doctor", "list", "his
 const NOME_OPCIONAL = ["doctor", "list", "history", "trust", "export", "mcp"];
 const [cmd, name] = args;
 const nomeOpcional = name?.startsWith("-") ? undefined : name;
-const COM_VALOR = ["--version", "--registry-url", "--dest", "--engine", "--de", "--de-arquivo", "--de-export", "--retry"];
+const COM_VALOR = ["--version", "--registry-url", "--dest", "--engine", "--de", "--de-arquivo", "--de-export", "--de-pasta", "--retry"];
 const deManifesto = cmd === "ensure" && name === "--de";
 const instalados = (cmd === "ensure" || cmd === "pin" || cmd === "fetch") && name === "--instalados";
 const deExport = cmd === "fetch" && name === "--de-export";
@@ -119,7 +121,7 @@ const FLAGS = {
   info: ["--json"],
   versions: ["--json"],
   export: [],
-  import: ["--json", "--dry-run", "--registry-url", "--retry", "--permitir-rebaixar"],
+  import: ["--json", "--dry-run", "--registry-url", "--retry", "--permitir-rebaixar", "--de-pasta"],
   update: ["--json", "--check"],
   completion: [],
   mcp: [],
@@ -169,7 +171,7 @@ const jsonOf = (verb, name, r) => {
     ...(r.pointer && !["OK", "AUSENTE"].includes(r.pointer.state) ? [`ponteiro cli.json ${r.pointer.state}: ${r.pointer.detail}`] : []),
   ];
   const base = { name, ok: true, warns, pin: r.pinned ?? null };
-  if (r.dryRun) { return { ...base, state: "PLANO", plan: r.plan, detail: planoEm(r), version: r.version, ...(r.files ? { files: r.files } : {}), ...(r.installed ? { installed: r.installed } : {}), ...(r.available ? { available: r.available } : {}), ...(r.quarantined ? { quarantined: r.quarantined } : {}), ...(r.was !== undefined ? { was: r.was } : {}) }; }
+  if (r.dryRun) { return { ...base, state: "PLANO", plan: r.plan, detail: planoEm(r), version: r.version, ...(r.files ? { files: r.files } : {}), ...(r.installed ? { installed: r.installed } : {}), ...(r.available ? { available: r.available } : {}), ...(r.quarantined ? { quarantined: r.quarantined } : {}), ...(r.was !== undefined ? { was: r.was } : {}), ...(r.conferido ? { conferido: true } : {}) }; }
   if (verb === "stop") { return { ...base, state: r.stopped ? "PARADO" : "SEM PROCESSO", detail: r.stopped ? "desligado" : "nada vivo para desligar", stopped: r.stopped }; }
   if (verb === "fetch") { return { ...base, state: "BAIXADO", detail: `v${r.version} conferido, não instalado`, version: r.version, files: r.files }; }
   if (verb === "update") { return { ...base, state: r.state, detail: r.detail, ...(r.current ? { current: r.current } : {}), ...(r.available ? { available: r.available } : {}) }; }
@@ -184,7 +186,8 @@ const done = (verb, r, text) => {
 };
 const avisoCache = (r, nome = name) => { if (r.staleCache) { console.log(`aviso: registry inacessível; ${nome} usou o descritor em cache vencido`); } };
 const avisosDoPlano = (r) => { for (const w of r.warns ?? []) { console.log(`aviso: ${w}`); } };
-const semValor = ["--dest", "--registry-url", "--engine", "--de", "--de-arquivo", "--de-export"].find((f) => args.includes(f) && (flag(f) ?? "-").startsWith("-"));
+const ausente = ["--de-arquivo", "--de-pasta"].find((f) => args.includes(f) && !existsSync(flag(f)));
+const semValor = ["--dest", "--registry-url", "--engine", "--de", "--de-arquivo", "--de-export", "--de-pasta"].find((f) => args.includes(f) && (flag(f) ?? "-").startsWith("-"));
 
 if (cmd === "--help" || cmd === "-h") {
   console.log(USAGE);
@@ -212,11 +215,11 @@ if (cmd === "--help" || cmd === "-h") {
 } else if (falharSeDesatualizado && (!dryRun || deManifesto)) {
   console.error("--falhar-se-desatualizado só vale com --dry-run e não combina com --de: engine-kit ensure <motor>... --dry-run --falhar-se-desatualizado   ou   engine-kit ensure --instalados --dry-run --falhar-se-desatualizado");
   process.exitCode = 1;
-} else if (args.includes("--de-arquivo") && (motores.length !== 1 || deManifesto || instalados || dryRun || ["--register", "--unregister"].some((f) => args.includes(f)))) {
-  console.error("--de-arquivo vale para um motor só e não combina com --dry-run, --instalados, --de, --register nem --unregister: engine-kit ensure <motor> --de-arquivo <artefato.tgz> [--version <x.y.z>] [--registry-url <url>] [--json]");
+} else if (args.includes("--de-arquivo") && (motores.length !== 1 || deManifesto || instalados || ["--register", "--unregister"].some((f) => args.includes(f)))) {
+  console.error("--de-arquivo vale para um motor só e não combina com --instalados, --de, --register nem --unregister: engine-kit ensure <motor> --de-arquivo <artefato.tgz> [--version <x.y.z>] [--registry-url <url>] [--json]");
   process.exitCode = 1;
-} else if (args.includes("--de-arquivo") && !existsSync(flag("--de-arquivo"))) {
-  console.error(`--de-arquivo: ${flag("--de-arquivo")} não existe`);
+} else if (ausente) {
+  console.error(`${ausente}: ${flag(ausente)} não existe`);
   process.exitCode = 1;
 } else if (lista && !lista.ok) {
   console.error(`FALHOU ${cmd} --instalados: ${lista.reason}`);
@@ -371,7 +374,7 @@ if (cmd === "--help" || cmd === "-h") {
     console.error("import - lê o documento do stdin: use um pipe, ex.: engine-kit export | engine-kit import -");
     process.exitCode = 1;
   } else if (cmd === "import") {
-    const r = await importCommand(name, { registryUrl: flag("--registry-url"), dryRun, permitirRebaixar: args.includes("--permitir-rebaixar"), log });
+    const r = await importCommand(name, { registryUrl: flag("--registry-url"), dryRun, permitirRebaixar: args.includes("--permitir-rebaixar"), dePasta: flag("--de-pasta"), log });
     if (!r.engines) { if (asJson) { console.log(JSON.stringify(jsonOf("import", name, r), null, 2)); } else { console.error(`FALHOU import: ${r.reason}`); } }
     else if (asJson) { console.log(JSON.stringify({ ok: r.ok, ...(r.dryRun ? { dryRun: true } : {}), engines: r.engines.map(([m, e]) => jsonOf("ensure", m, e)) }, null, 2)); }
     else {
@@ -440,7 +443,7 @@ if (cmd === "--help" || cmd === "-h") {
   } else {
     const autoUpdate = autoUpdateEnabled();
     const arquivo = flag("--de-arquivo"), pedido = { version: flag("--version"), registryUrl: flag("--registry-url"), autoUpdate, dryRun, log };
-    const r = arquivo ? await ensureDeArquivo(name, arquivo, pedido) : await ensureCommand(name, pedido);
+    const r = arquivo ? await (dryRun ? planoDeArquivo(name, fetcherDeArquivo(arquivo), pedido) : ensureDeArquivo(name, arquivo, pedido)) : await ensureCommand(name, pedido);
     if (falharSeDesatualizado && r.plan !== "reusar") { process.exitCode = 1; }
     if (asJson) { done("ensure", r); }
     else if (r.ok && r.dryRun) { console.log(`PLANO ${name}: ${planoEm(r)}`); avisoCache(r); avisosDoPlano(r); }

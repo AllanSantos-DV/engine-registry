@@ -10,7 +10,7 @@
 // verificável, e cair no TOFU calado seria justamente o buraco que o pacote fecha. Saída: atualizar o kit.
 // NUNCA lança: devolve { ok, reason } para o cli decidir o exit code.
 import { readFileSync, existsSync, createReadStream } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { resolve, fill, target, expandHome, platformReason } from "./resolve.mjs";
 export { platformReason };
 import { provision, installedVersion, satisfiesPin, atestadoDe } from "./provision.mjs";
@@ -112,7 +112,7 @@ export const planoEm = (r) => { const plano = ({
   fixar: `fixaria v${r.version} (já instalada)`, "instalar-e-fixar": `instalaria v${r.version} e fixaria`, "trocar-e-fixar": `trocaria v${r.installed} → v${r.version} e fixaria`, reverter: `reverteria v${r.installed} → v${r.version} e fixaria`,
   baixar: `baixaria v${r.version}: ${(r.files ?? []).map((f) => `${f.name} (${f.size === null ? "tamanho não informado" : `${f.size} bytes`}) em ${f.path}`).join("; ")}; nada é baixado nem gravado`,
   desligar: `desligaria o daemon vivo${r.pid ? ` (pid ${r.pid})` : ""}`, "nada-vivo": "nada vivo para desligar", soltar: `soltaria o pin v${r.was}`, "sem-pin": "nada a soltar: não está fixado",
-})[r.plan]; return plano && plano + (r.religaria ? "; derrubaria e religaria o daemon vivo" : ""); };
+})[r.plan]; return plano && plano + (r.religaria ? "; derrubaria e religaria o daemon vivo" : "") + (r.conferido ? "; artefato local conferido (sha256, assinatura, versão)" : ""); };
 
 /**
  * Fetcher de `ensureDeArquivo`: o artefato e os sidecars `<tgz>.sha256` e `<tgz>.sig` (os três assets da release) saem do disco,
@@ -120,9 +120,27 @@ export const planoEm = (r) => { const plano = ({
  * @param {string} tgz caminho do artefato.
  * @returns {Function} no formato `fetcher(url, timeoutMs, { stream })` do `provision`.
  */
-const fetcherDeArquivo = (tgz) => async (url, _prazo, { stream } = {}) => {
+export const fetcherDeArquivo = (tgz) => async (url, _prazo, { stream } = {}) => {
   const arquivo = /\.sha256$/.test(url) ? `${tgz}.sha256` : /\.sig$/.test(url) ? `${tgz}.sig` : tgz;
   return stream ? createReadStream(arquivo) : readFileSync(arquivo);
+};
+
+/**
+ * Fetcher de `import --de-pasta`: o `fetcherDeArquivo` com o artefato achado em `pasta` pelo nome do asset na URL (a pasta do `fetch --com-assinaturas`).
+ * @param {string} pasta espelho com os `.tgz`, os `.sha256` e os `.sig`.
+ */
+export const fetcherDePasta = (pasta) => (url, ...resto) => fetcherDeArquivo(join(pasta, basename(url).replace(/\.(sha256|sig)$/, "")))(url, ...resto);
+
+/** `log` que não diz "baixando": o artefato sai do disco. */
+export const logDeDisco = (log = () => {}, de) => (m) => log(m.replace(/baixando \S+/, `lendo ${de} (sem baixar)`));
+
+/**
+ * Recusa do motor atestado (`install.attestation` no manifest embarcado, registry público) nas origens locais: o atestado Sigstore sai da API do GitHub pelo sha256 do artefato, não do arquivo.
+ * @returns {{ok:false, reason:string}|null}
+ */
+export const recusaAtestado = (name, { registryUrl, bundled } = {}) => {
+  const politica = !registryUrl && embarcado(bundled).local?.engines?.find((e) => e.name === name)?.install?.attestation;
+  return politica ? { ok: false, reason: `${name}: motor atestado não instala de arquivo: o atestado vem da API do GitHub (${politica.repositorio}), não do arquivo → rode ensure sem --de-arquivo` } : null;
 };
 
 /**
@@ -133,9 +151,7 @@ const fetcherDeArquivo = (tgz) => async (url, _prazo, { stream } = {}) => {
  * @param {string} tgz artefato, com `<tgz>.sha256` e `<tgz>.sig` ao lado.
  */
 export const ensureDeArquivo = async (name, tgz, { log = () => {}, ...opts } = {}) => {
-  const politica = !opts.registryUrl && embarcado(opts.bundled).local?.engines?.find((e) => e.name === name)?.install?.attestation;
-  if (politica) { return { ok: false, reason: `${name}: motor atestado não instala de arquivo: o atestado vem da API do GitHub (${politica.repositorio}), não do arquivo → rode ensure sem --de-arquivo` }; }
-  return ensureCommand(name, { ...opts, autoUpdate: true, quarentena: false, fetcher: fetcherDeArquivo(tgz), log: (m) => log(m.replace(/baixando \S+/, `lendo ${tgz} (sem baixar)`)) });
+  return recusaAtestado(name, opts) ?? ensureCommand(name, { ...opts, autoUpdate: true, quarentena: false, fetcher: fetcherDeArquivo(tgz), log: logDeDisco(log, tgz) });
 };
 
 /**

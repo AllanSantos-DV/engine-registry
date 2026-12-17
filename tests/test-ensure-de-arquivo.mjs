@@ -4,7 +4,7 @@
 //   • o artefato vem do arquivo (e dos `.sha256` e `.sig` ao lado, os três assets da release), nada é baixado, e sha256 + Ed25519 + versão continuam obrigatórios;
 //   • artefato adulterado, assinatura de outra chave, sidecar ausente e artefato de versão diferente da do registry são recusados e não deixam o motor instalado;
 //   • um motor já instalado e mais velho é trocado mesmo com a atualização automática desligada (o arquivo foi pedido), e a versão anterior sai no resultado;
-//   • o CLI recusa arquivo inexistente e as combinações que não fazem sentido (vários motores, --dry-run, --instalados, --de), e o uso documenta a flag.
+//   • o CLI recusa arquivo inexistente e as combinações que não fazem sentido (vários motores, --instalados, --de), e o uso documenta a flag; o --dry-run tem teste próprio (test-ensure-de-arquivo-dry-run).
 // Hermético: registry de memória, o .tgz é real e assinado, HOME e ENGINE_KIT_HOME isolados, nenhum daemon, nenhuma rede.
 //
 //   node tests/test-ensure-de-arquivo.mjs
@@ -100,7 +100,7 @@ console.log("\n== pelo CLI ==");
   const sumiu = cli("ensure", "vxk", "--de-arquivo", join(RUN, "nao-existe.tgz"));
   check("arquivo inexistente: exit 1 com o caminho", sumiu.status === 1 && /nao-existe\.tgz/.test(sumiu.stderr), sumiu.stderr);
   const arq = gravar(registry({ vxk: "1.0.0" }).artefatos.vxk);
-  for (const extra of [["neural-link"], ["--dry-run"]]) {
+  for (const extra of [["neural-link"], ["--register"]]) {
     const r = cli("ensure", "vxk", ...extra, "--de-arquivo", arq);
     check(`--de-arquivo com ${extra[0]}: recusado, exit 1`, r.status === 1 && /--de-arquivo/.test(r.stderr), r.stderr);
   }
