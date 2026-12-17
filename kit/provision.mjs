@@ -194,23 +194,22 @@ export function installedVersion(binDir) {
  * Motor com `install.attestation` no manifest EMBARCADO (registry público) exige o atestado Sigstore no lugar do `.sig`, sem cair para a chave
  * quando ele falha; o registry que omite a política recusa, e a política que ele serve é ignorada.
  *
- * @param {Buffer} digest sha256 do artefato (o que a assinatura e o atestado cobrem), calculado durante o download.
+ * @param {Buffer|null} digest sha256 do artefato (o que a assinatura e o atestado cobrem), calculado durante o download; null com `plano`.
+ * @param {boolean} [opts.plano] só as recusas que se sabem sem o artefato e sem gravar a chave: o plano do `fetch --dry-run` as repete.
  * @returns {Promise<{ok:true, signed:boolean, attested?:true, integradoEm?:string} | {ok:false, reason:string}>} nunca lança.
  */
-async function verifyAuthenticity(engine, digest, { log, fetcher, trustedKeys, sigstoreRaiz = RAIZ }) {
+export async function verifyAuthenticity(engine, digest, { log, fetcher, trustedKeys, sigstoreRaiz = RAIZ, plano }) {
   const publicKey = engine.install?.publicKey;
   const required = engine.install?.signatureRequired === true;
   const algorithm = engine.install?.signatureAlgorithm ?? DEFAULT_ALGORITHM;
 
   let politica;
   if (engine.publicRegistry) {
-    try { politica = firstContactPolicy(engine.name); } catch (e) { return refuse(engine, `manifest embarcado ilegível (${e.message})`); }
-    if (politica && !engine.install?.attestation) { return refuse(engine, "registry sem atestado, mas o manifest embarcado deste engine-kit o exige → ABORT (possível comprometimento do registry)"); }
-  }
-
-  if (publicKey && engine.publicRegistry && !trustedKeys?.[engine.name]) {
-    try { trustedKeys = firstContactKeys(engine.name); } catch (e) { return refuse(engine, `manifest embarcado ilegível (${e.message})`); }
-    if (!trustedKeys) { return refuse(engine, "não está no manifest embarcado deste engine-kit, então não há chave do primeiro contato → atualize o kit ou fixe a chave (trustedKeys)"); }
+    try {
+      politica = firstContactPolicy(engine.name);
+      if (politica && !engine.install?.attestation) { return refuse(engine, "registry sem atestado, mas o manifest embarcado deste engine-kit o exige → ABORT (possível comprometimento do registry)"); }
+      if (publicKey && !trustedKeys?.[engine.name] && !(trustedKeys = firstContactKeys(engine.name))) { return refuse(engine, "não está no manifest embarcado deste engine-kit, então não há chave do primeiro contato → atualize o kit ou fixe a chave (trustedKeys)"); }
+    } catch (e) { return refuse(engine, `manifest embarcado ilegível (${e.message})`); }
   }
 
   if (!publicKey) {
@@ -218,15 +217,15 @@ async function verifyAuthenticity(engine, digest, { log, fetcher, trustedKeys, s
     // ser o atalho para instalar sem assinatura.
     if (trustedKeys?.[engine.name]) { return refuse(engine, `o consumidor fixou uma chave mas o registry não declara publicKey → ABORT (registry pode estar comprometido)`); }
     if (required) { return refuse(engine, `registry pede assinatura (signatureRequired) mas não declara publicKey → ABORT (manifesto inconsistente)`); }
-    if (politica) { return verifyAttestation(engine, digest, politica, { log, fetcher, sigstoreRaiz }); }
+    if (politica) { return plano ? { ok: true } : verifyAttestation(engine, digest, politica, { log, fetcher, sigstoreRaiz }); }
     say(log, engine, `SEM assinatura no registry — integridade (sha256) verificada, AUTENTICIDADE não`);
     return { ok: true, signed: false };
   }
 
   // A chave veio do MESMO manifest que o kit baixou — sozinha, ela não prova nada contra um
   // registry comprometido. Confronta com a raiz de confiança LOCAL antes de usá-la.
-  const t = checkTrust(engine.name, publicKey, { trustedKeys, rotation: engine.install?.rotation });
-  if (!t.ok) { return t; }
+  const t = checkTrust(engine.name, publicKey, { trustedKeys, rotation: engine.install?.rotation, plano });
+  if (!t.ok || plano) { return t; }
   if (t.rotated) { say(log, engine, `chave rotacionada, assinada pela chave anterior${t.saved === false ? ` (NÃO gravada em ${trustPath()})` : ""}`); }
   else if (t.saved === false) { say(log, engine, `chave aceita, mas NÃO gravada em ${trustPath()} — o próximo ensure repete o primeiro contato`); }
   else if (t.tofu) {
@@ -284,7 +283,7 @@ async function verifyAttestation(engine, digest, politica, { log, fetcher, sigst
  */
 export function fetchRefusal(engine, dir, intoHome) {
   const { assetName: a, version: v, name, homeDir } = engine, dentro = relative(resolvePath(homeDir), resolvePath(dir));
-  const bad = !/^[A-Za-z0-9][\w.+-]*$/.test(a) || /^(con|prn|aux|nul|(com|lpt)[1-9])(\.|$)/i.test(a) ? `asset "${a}" não é um nome de arquivo` : !SEMVER.test(v) ? `versão "${v}" não é semver (x.y.z)` : !intoHome && !dentro.startsWith("..") && !isAbsolute(dentro) && `destino ${dir} está dentro do home de ${name} (${homeDir}): o doctor --fix trata o artefato ali como sobra de instalação e o apagaria → escolha outra pasta`;
+  const bad = !/^[A-Za-z0-9][\w.+-]*$/.test(a) || /^(con|prn|aux|nul|(com|lpt)[1-9])(\.|$)/i.test(a) ? `asset "${a}" não é um nome de arquivo` : !SEMVER.test(v) ? `versão "${v}" não é semver (x.y.z)` : !intoHome && !/^\.\.([\\/]|$)/.test(dentro) && !isAbsolute(dentro) && `destino ${dir} está dentro do home de ${name} (${homeDir}): o doctor --fix trata o artefato ali como sobra de instalação e o apagaria → escolha outra pasta`;
   return bad ? refuse(engine, bad) : null;
 }
 

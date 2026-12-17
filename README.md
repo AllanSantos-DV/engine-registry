@@ -84,7 +84,7 @@ npx engine-kit fetch agent-launcher           # idem para um app de `manifest.ap
 npx engine-kit fetch vxk motor-de-grafo --com-assinaturas   # grava também o .sha256 e o .sig conferidos, para `ensure <motor> --de-arquivo`
 npx engine-kit fetch --instalados --dest espelho            # espelho em lote: baixa e confere o artefato de cada motor instalado aqui, sem instalar
 npx engine-kit fetch --de-export ambiente.json --dest espelho   # idem para cada motor do documento do `export`, na versão registrada nele
-npx engine-kit fetch <motor|app> --dry-run [--json]   # mostra o que o fetch baixaria (versão, nome do artefato, tamanho se o descritor informar, senão "tamanho não informado", e o destino), sem baixar nem gravar nada; as mesmas recusas do fetch; vale também com --instalados e --de-export; não combina com --com-assinaturas
+npx engine-kit fetch <motor|app> --dry-run [--json]   # mostra o que o fetch baixaria (versão, nome do artefato, tamanho se o descritor informar, senão "tamanho não informado", e o destino), sem baixar o artefato nem criar a pasta; as mesmas recusas do fetch (inclusive as de autenticidade); vale também com --instalados e --de-export; não combina com --com-assinaturas
 ```
 
 `fetch` grava na pasta atual (ou em `--dest <pasta>`) o artefato que passou na conferência, com a mesma chave do

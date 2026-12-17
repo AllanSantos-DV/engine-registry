@@ -94,6 +94,36 @@ console.log("\n== as recusas do fetch real valem no plano ==");
   }
 }
 
+console.log("\n== as recusas de autenticidade do fetch real valem no plano ==");
+{
+  const variante = (mexe) => { const m = structuredClone(reg.manifest); mexe(m.engines.find((e) => e.name === "dry-sem-tamanho").install); return m; };
+  const casos = [
+    ["chave do registry diferente da embarcada, sem rotação", variante((i) => { i.publicKey = "ab".repeat(32); }), /chave do registry ≠ chave FIXADA/],
+    ["registry sem publicKey com a chave embarcada fixada", variante((i) => { delete i.publicKey; }), /o registry não declara publicKey/],
+  ];
+  for (const [rotulo, manifest, esperado] of casos) {
+    const p = await fetchCommand("dry-sem-tamanho", { bundled: reg.manifest, manifest, fetcher, appGet, dryRun: true, destDir: pasta() });
+    const f = await fetchCommand("dry-sem-tamanho", { bundled: reg.manifest, manifest, fetcher: reg.fetcher, appGet, destDir: pasta() });
+    check(`${rotulo}: o plano recusa como o fetch real`, p.ok === false && esperado.test(p.reason) && p.ok === f.ok && p.reason === f.reason, `plano ${JSON.stringify(p)} / real ${JSON.stringify(f)}`);
+  }
+  const casa = homeOf("dry-sem-tamanho");
+  const irmao = (await plano("dry-sem-tamanho", { destDir: join(casa, "..x") })).r;
+  check("pasta '..x' dentro do home não escapa da recusa de destino", irmao.ok === false && /dentro do home de dry-sem-tamanho/.test(irmao.reason), JSON.stringify(irmao));
+  const fora = (await plano("dry-sem-tamanho", { destDir: join(casa, "..", "outra") })).r;
+  check("pasta irmã do home (fora dele) segue permitida", fora.ok === true, JSON.stringify(fora));
+}
+
+console.log("\n== o app: versão e política como no fetch real ==");
+{
+  const ruim = await plano("dry-app", { version: "../x" });
+  const real = await fetchCommand("dry-app", { bundled: reg.manifest, manifest: reg.manifest, appGet, destDir: pasta(), version: "../x" });
+  check("--version que não é semver é recusada no plano e no real, com a mesma mensagem", ruim.r.ok === false && /não é semver/.test(ruim.r.reason) && ruim.r.reason === real.reason, `${JSON.stringify(ruim.r)} / ${JSON.stringify(real)}`);
+  const sem = structuredClone(reg.manifest);
+  sem.apps[0].release.signatureRequired = true;
+  const p = await fetchCommand("dry-app", { bundled: sem, manifest: sem, appGet, dryRun: true, destDir: pasta() });
+  check("app com signatureRequired e sem publicKey é recusado no plano", p.ok === false && /signatureRequired sem publicKey/.test(p.reason), JSON.stringify(p));
+}
+
 console.log("\n== pelo CLI ==");
 {
   const { cli } = await criarCliOffline(RUN, { manifest: reg.manifest, artefatos: {} });
