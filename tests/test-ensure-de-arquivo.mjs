@@ -79,6 +79,18 @@ console.log("\n== recusas, fail-closed ==");
   check("artefato de outra versão que a do registry: recusado, motor não instalado", r5.ok === false && /1\.0\.0/.test(r5.reason) && /2\.0\.0/.test(r5.reason) && instalado("arq-ruim") === null, JSON.stringify(r5));
   check("nenhuma recusa tocou a rede", rede.chamadas === 0, String(rede.chamadas));
 }
+
+console.log("\n== motor atestado não instala de arquivo ==");
+{
+  const att = registry({ "arq-atestado": "2.0.0" });
+  const comPolitica = structuredClone(att.manifest);
+  comPolitica.engines[0].install.attestation = { repositorio: "dono/repo", workflow: "atestar.yml", refs: ["refs/heads/main"] };
+  const r6 = await doArquivo("arq-atestado", att, gravar(att.artefatos["arq-atestado"]), { bundled: comPolitica });
+  check("motor com política de atestado embarcada: recusa explícita (o atestado vem da API do GitHub), sem acusar falha da API e sem instalar", r6.ok === false && /motor atestado não instala de arquivo/.test(r6.reason) && /API do GitHub/.test(r6.reason) && !/falhou/.test(r6.reason) && instalado("arq-atestado") === null, JSON.stringify(r6));
+  const r7 = await doArquivo("arq-atestado", att, gravar(att.artefatos["arq-atestado"]), { bundled: comPolitica, registryUrl: "https://espelho.invalido/manifest.json" });
+  check("registry próprio não recebe a política embarcada: instala do arquivo pela chave, como antes", r7.ok === true && r7.signed === true && instalado("arq-atestado") === "2.0.0", JSON.stringify(r7));
+  check("nenhuma das duas tocou a rede", rede.chamadas === 0, String(rede.chamadas));
+}
 globalThis.fetch = redeAntes;
 
 console.log("\n== pelo CLI ==");

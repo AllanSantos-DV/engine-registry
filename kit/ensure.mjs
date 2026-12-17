@@ -127,11 +127,16 @@ const fetcherDeArquivo = (tgz) => async (url, _prazo, { stream } = {}) => {
 
 /**
  * `engine-kit ensure <motor> --de-arquivo <tgz>`: o `ensureCommand` com o artefato lido do disco. O arquivo foi pedido, então troca o motor instalado mesmo com a
- * atualização automática desligada. Mesmas opções do `ensureCommand`, menos `fetcher` e `autoUpdate`.
+ * atualização automática desligada. Mesmas opções do `ensureCommand`, menos `fetcher` e `autoUpdate`. Motor atestado (`install.attestation` no manifest embarcado, registry público) é recusado:
+ * o atestado Sigstore sai da API do GitHub pelo sha256 do artefato, não do arquivo.
  * @param {string} name motor.
  * @param {string} tgz artefato, com `<tgz>.sha256` e `<tgz>.sig` ao lado.
  */
-export const ensureDeArquivo = (name, tgz, { log = () => {}, ...opts } = {}) => ensureCommand(name, { ...opts, autoUpdate: true, quarentena: false, fetcher: fetcherDeArquivo(tgz), log: (m) => log(m.replace(/baixando \S+/, `lendo ${tgz} (sem baixar)`)) });
+export const ensureDeArquivo = async (name, tgz, { log = () => {}, ...opts } = {}) => {
+  const politica = !opts.registryUrl && embarcado(opts.bundled).local?.engines?.find((e) => e.name === name)?.install?.attestation;
+  if (politica) { return { ok: false, reason: `${name}: motor atestado não instala de arquivo: o atestado vem da API do GitHub (${politica.repositorio}), não do arquivo → rode ensure sem --de-arquivo` }; }
+  return ensureCommand(name, { ...opts, autoUpdate: true, quarentena: false, fetcher: fetcherDeArquivo(tgz), log: (m) => log(m.replace(/baixando \S+/, `lendo ${tgz} (sem baixar)`)) });
+};
 
 /**
  * Um motor por instalação: os que dividem home e entrada na `platform` são o mesmo binário, e fica o de nome sem o sufixo `-<plataforma>` ou, sem ele, o primeiro do manifest.

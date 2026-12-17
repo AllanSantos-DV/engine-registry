@@ -131,14 +131,14 @@ export const failedVersions = (name) => { const s = new Set(); try { for (const 
 /** O manifest embarcado no pacote. Lança se for ilegível. */
 export const embeddedManifest = () => JSON.parse(readFileSync(new URL("../manifest.json", import.meta.url), "utf8"));
 
+/** O motor no manifest embarcado, ou undefined: dele vêm a chave do primeiro contato e a política de atestado (`install.attestation`), que a do registry nunca substitui. Lança se esse manifest for ilegível. */
+export const embeddedEngine = (name) => embeddedManifest().engines.find((e) => e.name === name);
+
 /** Chave do primeiro contato: a do manifest embarcado no pacote, só no registry público. Lança se esse manifest for ilegível. */
 export function firstContactKeys(name, registryUrl) {
-  const key = !registryUrl && embeddedManifest().engines.find((e) => e.name === name)?.install?.publicKey;
+  const key = !registryUrl && embeddedEngine(name)?.install?.publicKey;
   if (key) return { [name]: key };
 }
-
-/** Política de atestado (`install.attestation`) do motor no manifest embarcado; a que o registry serve nunca vale. Lança se esse manifest for ilegível. */
-export const firstContactPolicy = (name) => embeddedManifest().engines.find((e) => e.name === name)?.install?.attestation;
 
 /** Compara versões `x.y.z` numericamente: negativo, zero ou positivo. */
 export const cmpVer = (a, b) => String(a).localeCompare(String(b), "en", { numeric: true });
@@ -170,9 +170,7 @@ export function noteAttestation(name, atestado) {
   try { updateEntry(name, (e) => ({ ...e, attestation: atestado })); } catch { /* vale na próxima instalação */ }
 }
 
-/** Grava `version` como a maior vista do motor, se superar a registrada; com `volta`, grava mesmo que seja menor (a versão que não subiu deixa de valer). */
+/** Grava `version` como a maior vista do motor, se superar a registrada; com `volta`, grava mesmo que seja menor (a versão que não subiu deixa de valer). Nunca lança: trust.json ilegível ou sem escrita vale na próxima instalação. */
 export function noteVersion(name, version, volta) {
-  const max = readTrust()[name]?.maxVersion;
-  if (!volta && max && cmpVer(version, max) <= 0) return;
-  try { updateEntry(name, (e) => (!volta && e?.maxVersion && cmpVer(version, e.maxVersion) <= 0 ? e : { ...e, maxVersion: version })); } catch { /* vale na próxima instalação */ }
+  try { const max = readTrust()[name]?.maxVersion; if (volta || !max || cmpVer(version, max) > 0) updateEntry(name, (e) => (!volta && e?.maxVersion && cmpVer(version, e.maxVersion) <= 0 ? e : { ...e, maxVersion: version })); } catch { /* vale na próxima instalação */ }
 }

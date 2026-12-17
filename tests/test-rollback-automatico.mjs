@@ -21,7 +21,8 @@ const check = (name, cond, detail = "") => { if (!cond) failures++; console.log(
 
 const HOME = join(ROOT, "motor");
 const owner = generateKeyPairHex();
-const BOOM = { "1.1.0": "process.exit(1);\n" };
+const TRUST_FILE = join(ROOT, "trust-home", "trust.json");
+const BOOM = { "1.1.0": "process.exit(1);\n", "1.3.0": 'writeFileSync(process.env.TRUST_FILE, "{ ilegível");\nprocess.exit(1);\n' };
 const motorDe = (version) => `
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -30,7 +31,7 @@ setTimeout(() => process.exit(0), 8000);
 `;
 
 const artefatos = {};
-for (const version of ["1.0.0", "1.1.0", "1.2.0"]) {
+for (const version of ["1.0.0", "1.1.0", "1.2.0", "1.3.0"]) {
   const src = join(ROOT, `src-${version}`);
   mkdirSync(src, { recursive: true });
   writeFileSync(join(src, "package.json"), JSON.stringify({ name: "motor", version }));
@@ -58,7 +59,7 @@ await new Promise((r) => registry.listen(0, "127.0.0.1", r));
 const instalada = () => JSON.parse(readFileSync(join(HOME, "bin", "package.json"), "utf8")).version;
 const healthCheck = async (rt) => (rt?.version === instalada() ? { ok: true } : null);
 const ensure = (log = () => {}) => ensureEngine("motor", {
-  healthCheck, fetcher, refresh: true, bootTimeoutMs: 5000, log, env: { FAKE_HOME: HOME },
+  healthCheck, fetcher, refresh: true, bootTimeoutMs: 5000, log, env: { FAKE_HOME: HOME, TRUST_FILE },
   registryUrl: `http://127.0.0.1:${registry.address().port}/manifest.json`, trustedKeys: { motor: owner.publicKeyHex },
 });
 const sobras = () => readdirSync(HOME).filter((f) => /^bin\.old-|^stage-/.test(f));
@@ -80,6 +81,13 @@ oferecida = "1.2.0";
 const boa = await ensure();
 check("uma versão seguinte que sobe é instalada sem rollback", boa.available === true && boa.engine.installedVersion === "1.2.0" && !boa.engine.rolledBack, JSON.stringify(boa.engine?.rolledBack ?? boa.reason));
 check("atualização boa também não deixa pasta anterior", sobras().length === 0 && instalada() === "1.2.0", sobras().join(","));
+
+console.log("\n== a volta não depende de ler o trust.json ==");
+oferecida = "1.3.0";
+let lancou = null;
+const sem = await ensure().catch((e) => { lancou = e; return null; });
+check("a v1.3.0 derruba o trust.json ao subir e não sobe: o ensure não lança e devolve a v1.2.0 no ar", lancou === null && sem?.available === true && sem.engine.installedVersion === "1.2.0" && instalada() === "1.2.0", lancou?.message ?? JSON.stringify(sem).slice(0, 300));
+check("o retorno ainda diz qual versão falhou", sem?.engine?.rolledBack?.version === "1.3.0", JSON.stringify(sem?.engine?.rolledBack));
 
 registry.close();
 await new Promise((r) => setTimeout(r, 300));

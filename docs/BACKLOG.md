@@ -5,7 +5,6 @@ Melhorias encontradas durante outro trabalho e deixadas para depois.
 ## Técnico
 
 Nenhum item aberto.
-
 ## Aguardando decisão do dono
 
 Cada item muda o uso do produto. O candidato (k) traz ganho, esforço (pequeno, médio ou grande, sem prazo), reuso e recomendação.

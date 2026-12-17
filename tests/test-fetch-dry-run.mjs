@@ -10,7 +10,7 @@
 //
 //   node tests/test-fetch-dry-run.mjs
 import "./_tmp.mjs";
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
@@ -113,6 +113,19 @@ console.log("\n== as recusas de autenticidade do fetch real valem no plano ==");
   check("pasta irmã do home (fora dele) segue permitida", fora.ok === true, JSON.stringify(fora));
 }
 
+console.log("\n== a recusa de criar o destino vale no plano ==");
+{
+  const arquivo = join(RUN, "arquivo-no-caminho");
+  writeFileSync(arquivo, "x");
+  for (const [rotulo, destDir] of [["destino que é um arquivo", arquivo], ["destino sob um arquivo", join(arquivo, "sub", "mais")]]) {
+    const p = (await plano("dry-sem-tamanho", { destDir })).r;
+    const f = await fetchCommand("dry-sem-tamanho", { bundled: reg.manifest, manifest: reg.manifest, fetcher: reg.fetcher, appGet, destDir });
+    const recusa = `dry-sem-tamanho: não consegui criar ${destDir}`;
+    check(`${rotulo}: o plano recusa como o fetch real, com a mesma causa (não consegui criar)`, p.ok === false && f.ok === false && p.reason.startsWith(recusa) && f.reason.startsWith(recusa), `plano ${JSON.stringify(p)} / real ${JSON.stringify(f)}`);
+  }
+  check("o plano não criou nada sob o arquivo", !existsSync(join(arquivo, "sub")));
+}
+
 console.log("\n== o app: versão e política como no fetch real ==");
 {
   const ruim = await plano("dry-app", { version: "../x" });
@@ -138,6 +151,9 @@ console.log("\n== pelo CLI ==");
   check("texto com tamanho informado mostra os bytes", /1234567 bytes/.test(tam.stdout), tam.stdout);
   const app = cli("fetch", "dry-app", "--dry-run", "--dest", d);
   check("app pelo CLI: PLANO com o asset", app.status === 0 && /PLANO dry-app: baixaria v3\.1\.0/.test(app.stdout) && /dry-app-3\.1\.0\.tgz/.test(app.stdout), app.stdout + app.stderr);
+  const arq = join(RUN, "destino-arquivo.txt"); writeFileSync(arq, "x");
+  const appRec = cli("fetch", "dry-app", "--dry-run", "--dest", arq);
+  check("app: o plano recusa o destino que o fetch real não poderia criar", appRec.status === 1 && /não consegui criar/.test(appRec.stderr), appRec.stdout + appRec.stderr);
   const rec = cli("fetch", "motor-que-nao-existe", "--dry-run");
   check("recusa pelo CLI: exit 1 com o motivo", rec.status === 1 && /FALHOU motor-que-nao-existe/.test(rec.stderr), rec.stderr);
   const sig = cli("fetch", "dry-sem-tamanho", "--dry-run", "--com-assinaturas", "--dest", d);
@@ -155,6 +171,7 @@ console.log("\n== documentado ==");
   check("--dry-run está em FLAGS.fetch (o completion sai dele)", /"--dry-run"/.test(flags), flags);
   check("o USAGE descreve o fetch --dry-run", /engine-kit fetch <motor\|app> --dry-run/.test(cli));
   check("o README descreve o fetch --dry-run", /engine-kit fetch <motor\|app> --dry-run/.test(readme));
+  check("o uso e o README dizem que o atestado Sigstore só é conferido no fetch real, não no plano", /atestado Sigstore só é conferido no fetch real/.test(cli) && /atestado Sigstore só é conferido no fetch real/.test(readme));
 }
 
 rmSync(RUN, { recursive: true, force: true });

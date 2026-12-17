@@ -243,6 +243,35 @@ const valido = (hex) => resposta(bundleDe(hex));
   check("schema recusa lista de refs vazia", comPolitica({ repositorio: "dono/repo", refs: [] }).length > 0);
 }
 
+console.log("\n== motor sem chave no registry público ==");
+{
+  const [dentro, fora] = [`motor-${++seq}`, `motor-${++seq}`];
+  const { manifest, fetcher } = fab.registry({ [dentro]: "1.0.0", [fora]: "1.0.0" });
+  for (const e of manifest.engines) { delete e.install.publicKey; delete e.install.signatureRequired; }
+  const instalar = async (nome, embarcados) => {
+    writeFileSync(embarcadoEm, JSON.stringify({ engines: embarcados }));
+    return K.provision({ ...(await K.resolve(nome, { manifest })).engine, publicRegistry: true }, { fetcher });
+  };
+  const noPacote = await instalar(dentro, [{ name: dentro, install: {} }]);
+  check("motor do manifest embarcado, sem chave nem no registry: segue instalando só com o sha256 (signed:false)", noPacote.ok === true && noPacote.signed === false, JSON.stringify(noPacote));
+  const foraDoPacote = await instalar(fora, []);
+  recusado("motor fora do manifest embarcado, sem chave no registry e sem trustedKeys: recusa em vez de instalar só com o sha256", foraDoPacote, /não está no manifest embarcado.*o registry também não declara publicKey/);
+  check("nada fica instalado do motor recusado", !existsSync(join(fab.homeOf(fora), "bin")));
+}
+
+console.log("\n== o plano do fetch --dry-run não confere o atestado ==");
+{
+  const nome = `motor-${++seq}`;
+  const { manifest } = fab.registry({ [nome]: "1.0.0" });
+  const { install } = manifest.engines[0];
+  install.attestation = POLITICA;
+  writeFileSync(embarcadoEm, JSON.stringify({ engines: [{ name: nome, install: { publicKey: install.publicKey, attestation: POLITICA } }] }));
+  const rede = [];
+  const motor = { ...(await K.resolve(nome, { manifest })).engine, publicRegistry: true };
+  const plano = await K.verifyAuthenticity(motor, null, { plano: true, fetcher: async (url) => { rede.push(url); throw new Error("sem rede"); }, log: () => {} });
+  check("com política de atestado e sem atestado nenhum na API, o plano passa sem consultar a rede: o atestado só é conferido no fetch real", plano.ok === true && rede.length === 0, JSON.stringify({ plano, rede }));
+}
+
 console.log("\n== a volta de versão e a cadeia vazia ==");
 {
   const { noteAttestation, recordSwap, readTrust } = await import("../kit/trust.mjs");

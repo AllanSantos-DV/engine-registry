@@ -112,9 +112,7 @@ export async function shutdown(engine, { log = () => {}, timeoutMs = 90000, wait
     // O motor responde ANTES de sair. Sem esta espera, o swap ainda encontra o arquivo em uso.
     if (!(await (rt.pid ? waitExit(rt.pid, adiado ? waitBusyMs : 15000) : portClosed(rt.port, adiado ? waitBusyMs : 15000)))) { return refuse(engine, "ainda ocupado após o pedido; rode de novo depois"); }
     return { ok: true, stopped: true };
-  } catch (e) {
-    return refuse(engine, `shutdown falhou (${e?.message || e})`);
-  }
+  } catch (e) { return refuse(engine, `shutdown falhou (${e?.message || e})`); }
 }
 
 /**
@@ -136,8 +134,7 @@ export async function stopEngine(name, { registryUrl, manifest, log } = {}) {
 
 /** Sobe o motor destacado, com ambiente limpo (fora do fork do host). */
 function spawnEngine(nodePath, entryPath, log, extraEnv) {
-  try { spawn(nodePath, [entryPath], { detached: true, stdio: "ignore", windowsHide: true, env: { ...process.env, NODE_OPTIONS: "", COPILOT_SDK_PATH: "", ...extraEnv } }).unref(); log(`[engine-kit] motor disparado: ${nodePath} ${entryPath}`); return true; }
-  catch (e) { log(`[engine-kit] falha ao subir motor (sinalizado): ${e?.message || e}`); return false; }
+  try { spawn(nodePath, [entryPath], { detached: true, stdio: "ignore", windowsHide: true, env: { ...process.env, NODE_OPTIONS: "", COPILOT_SDK_PATH: "", ...extraEnv } }).unref(); log(`[engine-kit] motor disparado: ${nodePath} ${entryPath}`); return true; } catch (e) { log(`[engine-kit] falha ao subir motor (sinalizado): ${e?.message || e}`); return false; }
 }
 
 /**

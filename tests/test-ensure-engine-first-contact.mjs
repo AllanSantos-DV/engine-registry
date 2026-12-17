@@ -7,7 +7,7 @@
 //   node tests/test-ensure-engine-first-contact.mjs
 import "./_tmp.mjs";
 import { createServer } from "node:http";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { createHash } from "node:crypto";
@@ -61,6 +61,11 @@ const semChave = { engines: [{ ...entry("neural-link", undefined), install: { ..
 writeFileSync(join(ROOT, ".engine-kit", "manifest.json"), JSON.stringify(semChave));
 const derrubada = await ensureEngine("neural-link", { fetcher });
 check("registry público que omite a publicKey de um motor do pacote é ABORT, não instalação sem assinatura", derrubada.available === false && /não declara publicKey/.test(derrubada.reason), derrubada.reason);
+
+const foraSemChave = { engines: [{ ...entry("motor-fora-do-pacote"), install: { ...entry("motor-fora-do-pacote").install, publicKey: undefined, signatureRequired: undefined } }] };
+writeFileSync(join(ROOT, ".engine-kit", "manifest.json"), JSON.stringify(foraSemChave));
+const foraSem = await ensureEngine("motor-fora-do-pacote", { fetcher });
+check("registry público sem publicKey para motor fora do manifest embarcado: recusa em vez de instalar só com o sha256", foraSem.available === false && /não está no manifest embarcado.*o registry também não declara publicKey/.test(foraSem.reason) && !existsSync(join(ROOT, "motor-fora-do-pacote", "bin")), foraSem.reason);
 
 registry.close();
 rmSync(ROOT, { recursive: true, force: true });

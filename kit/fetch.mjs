@@ -5,12 +5,12 @@
 // embarcado, conferidos por `verifyAppRelease`. O que passou na conferência vai para `destDir`; nada é extraído nem
 // executado, e o HOME do motor não é tocado. NUNCA lança: devolve { ok, reason }.
 import { resolve } from "./resolve.mjs";
-import { fetchArtifact, fetchRefusal, verifyAuthenticity, fetchBuf, extractTgz, installedVersion, rmTree, SEMVER } from "./provision.mjs";
+import { fetchArtifact, fetchRefusal, mkdirRefusal, verifyAuthenticity, fetchBuf, extractTgz, installedVersion, rmTree, SEMVER } from "./provision.mjs";
 import { dropFile } from "./trust.mjs";
 import { verifyDigest, DEFAULT_ALGORITHM } from "./signature.mjs";
-import { createReadStream, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { accessSync, createReadStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { join } from "node:path";
+import { dirname, join, resolve as absoluto } from "node:path";
 import { verifyAppRelease, findApp, appAssetUrls } from "./app-release.mjs";
 import { embarcado, pinFor } from "./ensure.mjs";
 import { verifyRoot } from "./diagnose.mjs";
@@ -21,6 +21,14 @@ const digestDe = async (arquivo) => {
   const h = createHash("sha256");
   for await (const pedaco of createReadStream(arquivo)) { h.update(pedaco); }
   return h.digest();
+};
+
+/** O que `mkdirSync(dir, { recursive: true })` recusaria, sem criar nada: o primeiro ancestral existente de `dir` tem de ser uma pasta gravável. Lança como o `mkdirSync`. */
+const mkdirSemCriar = (dir) => {
+  let d = absoluto(dir);
+  while (!existsSync(d) && d !== dirname(d)) { d = dirname(d); }
+  if (!statSync(d).isDirectory()) { throw new Error(`${d} não é uma pasta`); }
+  accessSync(d, 2);
 };
 
 /**
@@ -87,7 +95,7 @@ export async function salvarSidecars(arquivo, { sha256, sig, publicKey, algorith
  * @param {Function=} opts.fetcher download injetável do motor (testes).
  * @param {Function=} opts.appGet download injetável do app (testes).
  * @param {boolean=} opts.soMotor recusa o que não é motor do manifest embarcado (o app que um documento do `export` citasse).
- * @param {boolean=} opts.dryRun só planeja: resolve o descritor como o fetch, repete as recusas do `fetchArtifact` (`fetchRefusal` e as de autenticidade que se sabem sem baixar: `verifyAuthenticity` com `plano`) e devolve `{ ok, dryRun, plan:"baixar", kind, version, files:{name, path, size}[] }` sem baixar o artefato nem criar a pasta de destino (consulta o registry e atualiza o cache do descritor); `size` só vem de `install.size` do descritor do motor, senão null.
+ * @param {boolean=} opts.dryRun só planeja: resolve o descritor como o fetch, repete as recusas do `fetchArtifact` (`fetchRefusal`, a pasta de destino que não se poderia criar, conferida sem criá-la, e as de autenticidade que se sabem sem baixar: `verifyAuthenticity` com `plano`; o atestado Sigstore só é conferido no fetch real, com o artefato baixado) e devolve `{ ok, dryRun, plan:"baixar", kind, version, files:{name, path, size}[] }` sem baixar o artefato nem criar a pasta de destino (consulta o registry e atualiza o cache do descritor); `size` só vem de `install.size` do descritor do motor, senão null.
  * @param {boolean=} opts.comAssinaturas só motor: grava também `<artefato>.sha256` e `<artefato>.sig`, os que foram conferidos (`salvarSidecars`); o motor atestado não tem .sig e grava só o .sha256, e os lista em `files` com `sidecar`.
  * @returns {Promise<{ok:true, kind:"engine"|"app", version:string, files:{path:string, signed?:boolean, sidecar?:string}[]} | {ok:false, reason:string}>}
  */
@@ -105,7 +113,7 @@ export async function fetchCommand(name, { version, registryUrl, destDir = proce
     const r = await resolve(name, { version: version ?? pin, registryUrl, refresh: true, ...(manifest ? { manifest } : {}) });
     if (r.ok && r.engine.status === "pending-release") { return { ok: false, reason: `${name} ainda não publicou release (status: pending-release)` }; }
     if (!r.ok) { return { ok: false, reason: r.reason }; }
-    if (dryRun) { const recusa = fetchRefusal(r.engine, destDir); if (recusa) { return recusa; } let auth; try { auth = await verifyAuthenticity(r.engine, null, { plano: true, trustedKeys: { [name]: publicKey } }); } catch (e) { auth = { ok: false, reason: `${name}: ${e.message}` }; } if (!auth.ok) { return auth; } return { ok: true, dryRun: true, plan: "baixar", kind: "engine", version: r.engine.version, files: [{ name: r.engine.assetName, path: join(destDir, r.engine.assetName), size: Number.isSafeInteger(r.engine.install.size) && r.engine.install.size >= 0 ? r.engine.install.size : null }], ...(r.engine.staleCache ? { staleCache: true } : {}) }; }
+    if (dryRun) { const recusa = fetchRefusal(r.engine, destDir) ?? mkdirRefusal(destDir, r.engine, mkdirSemCriar); if (recusa) { return recusa; } let auth; try { auth = await verifyAuthenticity(r.engine, null, { plano: true, trustedKeys: { [name]: publicKey } }); } catch (e) { auth = { ok: false, reason: `${name}: ${e.message}` }; } if (!auth.ok) { return auth; } return { ok: true, dryRun: true, plan: "baixar", kind: "engine", version: r.engine.version, files: [{ name: r.engine.assetName, path: join(destDir, r.engine.assetName), size: Number.isSafeInteger(r.engine.install.size) && r.engine.install.size >= 0 ? r.engine.install.size : null }], ...(r.engine.staleCache ? { staleCache: true } : {}) }; }
     const vistos = {};
     const guarda = async (url, ...resto) => {
       const bytes = await (fetcher ?? fetchBuf)(url, ...resto);
@@ -136,7 +144,7 @@ export async function fetchCommand(name, { version, registryUrl, destDir = proce
   if (version && !SEMVER.test(version)) { return { ok: false, reason: `${name}: versão "${version}" não é semver (x.y.z)` }; }
   const app = version ? { ...found.app, version } : found.app;
   if (app.release.signatureRequired && !app.release.publicKey) { return { ok: false, reason: `${name}: signatureRequired sem publicKey na entrada do app` }; }
-  if (dryRun) { return { ok: true, dryRun: true, plan: "baixar", kind: "app", version: app.version, files: appAssetUrls(app).assets.map((a) => ({ name: a.name, path: join(destDir, a.name), size: null })) }; }
+  if (dryRun) { const recusa = mkdirRefusal(destDir, app, mkdirSemCriar); if (recusa) { return recusa; } return { ok: true, dryRun: true, plan: "baixar", kind: "app", version: app.version, files: appAssetUrls(app).assets.map((a) => ({ name: a.name, path: join(destDir, a.name), size: null })) }; }
   const v = await verifyAppRelease(app, { log, destDir, ...(appGet ? { get: appGet } : {}) });
   return v.ok ? { ok: true, kind: "app", version: app.version, files: v.assets.map((a) => ({ path: a.path, signed: a.signed })) } : v;
 }
