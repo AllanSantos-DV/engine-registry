@@ -115,9 +115,11 @@ for (const r of pending) {
     console.log(d.falha ? ` FALHA ${r.name} — ${d.motivo}` : `  PULADO ${r.name}${d.por === "quarentena" ? ":" : " —"} ${d.motivo}`);
     continue;
   }
-  const rel = religador(r.engine, { log });
-  const p = await provision(r.engine, {
-    exact: Boolean(r.pin),
+  const alvo = d.versao ? await r.engineEm(d.versao) : { ok: true, engine: r.engine };
+  if (!alvo.ok) { failures++; console.log(` FALHA ${r.name} — ${alvo.reason}`); continue; }
+  const rel = religador(alvo.engine, { log });
+  const p = await provision(alvo.engine, {
+    exact: Boolean(r.pin || d.versao),
     repair: d.acao === "reparar",
     trustedKeys: firstContactKeys(r.name),
     log,

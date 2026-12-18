@@ -2,14 +2,14 @@
 //
 // Importado e chamado ANTES de o teste isolar HOME e LOCALAPPDATA: depois disso o `homedir()` e a pasta temporária dos testes já apontam para a pasta isolada.
 import { pastaTmpDoProduto } from "./_tmp.mjs";
-import { readdirSync, statSync } from "node:fs";
+import { lstatSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
 const tmpDosTestes = pastaTmpDoProduto();
 
 /**
- * Caminho e mtime de tudo sob `raiz`, ordenados, menos a pasta temporária dos testes (`_tmp.mjs`). Raiz inexistente é `<raiz>|ausente`; o erro de leitura de uma pasta ou de uma entrada
+ * Caminho e mtime de tudo sob `raiz`, ordenados, menos a pasta temporária dos testes (`_tmp.mjs`). Link é registrado como entrada e não é seguido (um laço de links não prende a varredura). Raiz inexistente é `<raiz>|ausente`; o erro de leitura de uma pasta ou de uma entrada
  * vira `<caminho>|ilegível:<código>` naquela linha e a varredura segue: nenhum erro é engolido nem faz duas fotografias diferentes parecerem iguais.
  */
 export const arvore = (raiz) => {
@@ -21,7 +21,7 @@ export const arvore = (raiz) => {
     for (const n of nomes) {
       const p = join(d, n);
       if (p === tmpDosTestes) { continue; }
-      try { const s = statSync(p); out.push(`${p}|${s.mtimeMs}`); if (s.isDirectory()) { anda(p); } } catch (e) { out.push(`${p}|ilegível:${e.code ?? "?"}`); }
+      try { const s = lstatSync(p); out.push(`${p}|${s.mtimeMs}`); if (s.isDirectory()) { anda(p); } } catch (e) { out.push(`${p}|ilegível:${e.code ?? "?"}`); }
     }
   };
   anda(raiz);

@@ -1,14 +1,14 @@
 // test-doctor-fix-ilegivel.mjs — `doctor --verify --fix` repara a instalação que a conferência marca ILEGÍVEL, como a ADULTERADA.
 //
 // O que precisa ser verdade:
-//   • instalação com package.json legível e o registro de hashes corrompido (ou com link em bin) é ILEGÍVEL só no --verify; o plano do --fix --dry-run diz `reparar`
+//   • instalação com package.json legível e o registro de hashes corrompido (ou com link, físico ou simbólico, em bin) é ILEGÍVEL só no --verify; o plano do --fix --dry-run diz `reparar`
 //     e o --fix de verdade reprovisiona (não reusa a instalação por ter o package.json legível), sai 0 e o --verify seguinte fica OK;
 //   • ILEGÍVEL com a versão oferecida em quarentena não é reparado: o --fix diz isso, conta falha e sai 1, como o ADULTERADO.
 // Hermético: HOME, USERPROFILE, APPDATA, LOCALAPPDATA e ENGINE_KIT_HOME isolados, registry e downloads de memória (o .tgz é real), o CLI roda numa cópia do kit sem rede.
 //
 //   node tests/test-doctor-fix-ilegivel.mjs
 import "./_tmp.mjs";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
@@ -29,14 +29,16 @@ const json = (s) => { try { return JSON.parse(s); } catch { return null; } };
 const bin = (n) => join(homeOf(n), "bin");
 const comRegistro = (n) => { preinstalar(n, "1.0.0"); writeFileSync(join(bin(n), FILES_MANIFEST), JSON.stringify(hashTree(bin(n)))); };
 
-const reg = registry({ "i-manifesto": "1.0.0", "i-link": "1.0.0", "i-quar": "1.1.0" });
+const reg = registry({ "i-manifesto": "1.0.0", "i-link": "1.0.0", "i-fisico": "1.0.0", "i-quar": "1.1.0" });
 comRegistro("i-manifesto");
 comRegistro("i-link");
+comRegistro("i-fisico");
 comRegistro("i-quar");
 
+linkSync(join(bin("i-fisico"), "package.json"), join(bin("i-fisico"), "atalho.json"));
 let linkCriado = true;
 try { symlinkSync(join(bin("i-link"), "package.json"), join(bin("i-link"), "atalho.json"), "file"); }
-catch (e) { linkCriado = false; console.log(`AVISO symlinkSync não permitido neste ambiente (${e.code}): caso do link PULADO`); }
+catch (e) { linkCriado = false; console.log(`AVISO symlinkSync não permitido neste ambiente (${e.code}): caso do link simbólico PULADO`); }
 writeFileSync(join(bin("i-manifesto"), FILES_MANIFEST), "{corrompido");
 recordSwap("i-quar", "1.1.0", "1.0.0", "rollback");
 writeFileSync(join(bin("i-quar"), FILES_MANIFEST), "{corrompido");
@@ -44,7 +46,7 @@ writeFileSync(join(bin("i-quar"), FILES_MANIFEST), "{corrompido");
 const { cli } = await criarCliOffline(RUN, { manifest: reg.manifest, artefatos: reg.artefatos, kitHome: KIT_HOME, env: { ENGINE_KIT_NO_AUTO_UPDATE: "0" } });
 const verify = (n) => cli("doctor", "--engine", n, "--verify", "--exit-por-erro", "--json");
 
-const casos = [["registro de hashes corrompido", "i-manifesto"], ...(linkCriado ? [["link em bin", "i-link"]] : [])];
+const casos = [["registro de hashes corrompido", "i-manifesto"], ["link físico em bin", "i-fisico"], ...(linkCriado ? [["link simbólico em bin", "i-link"]] : [])];
 for (const [rotulo, n] of casos) {
   console.log(`\n== ${rotulo}, package.json legível ==`);
   const antes = json(verify(n).stdout);

@@ -3,7 +3,7 @@
 // O que precisa ser verdade:
 //   • pasta-raiz inexistente é um estado explícito (`ausente`), diferente de pasta vazia;
 //   • raiz que não se lê por outro motivo (aqui, um arquivo no lugar da pasta) vira `ilegível:<código>`, comparável, e não texto vazio;
-//   • erro numa entrada (link quebrado) é registrado como `ilegível:<código>` naquela entrada e a varredura segue pelas demais;
+//   • link (quebrado ou para uma pasta) é registrado como entrada, sem ser seguido: a varredura segue pelas demais entradas e um laço de links termina;
 //   • o que muda de verdade muda a fotografia.
 // Hermético: HOME, USERPROFILE, APPDATA, LOCALAPPDATA e ENGINE_KIT_HOME isolados; só cria pastas na tmp da rodada.
 //
@@ -30,14 +30,20 @@ const mista = join(RUN, "mista");
 mkdirSync(mista);
 writeFileSync(join(mista, "a.txt"), "a");
 writeFileSync(join(mista, "c.txt"), "c");
-let linkCriado = true;
-try { symlinkSync(join(RUN, "nao-existe"), join(mista, "b-quebrado"), "file"); }
-catch (e) { linkCriado = false; console.log(`AVISO symlinkSync não permitido (${e.code}): caso do link quebrado PULADO`); }
+// Junction não exige privilégio no Windows (no POSIX vira link simbólico): o caso do link roda sempre.
+const alvo = join(RUN, "alvo-do-link");
+mkdirSync(alvo);
+symlinkSync(alvo, join(mista, "b-link"), "junction");
+rmSync(alvo, { recursive: true });
 const foto = arvore(mista);
 check("as entradas legíveis entram na fotografia", foto.includes("a.txt|") && foto.includes("c.txt|"), foto);
-if (linkCriado) {
-  check("link quebrado: a entrada vira `ilegível:<código>` e a varredura segue até a última", /b-quebrado\|ilegível:\w+/.test(foto) && foto.includes("c.txt|"), foto);
-}
+check("link quebrado: a entrada é registrada e a varredura segue até a última", /b-link\|\d/.test(foto) && foto.includes("c.txt|"), foto);
+
+const laco = join(RUN, "laco");
+mkdirSync(join(laco, "sub"), { recursive: true });
+symlinkSync(laco, join(laco, "sub", "volta"), "junction");
+const entradasDoLaco = arvore(laco).split("\n");
+check("link para pasta não é seguido: o laço termina com duas entradas", entradasDoLaco.length === 2 && entradasDoLaco.some((l) => /volta\|\d/.test(l)), entradasDoLaco.slice(0, 4).join(" ; "));
 writeFileSync(join(mista, "d.txt"), "d");
 check("arquivo novo muda a fotografia", arvore(mista) !== foto);
 

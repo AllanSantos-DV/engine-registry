@@ -136,7 +136,7 @@ export function staleVerify(now = Date.now()) {
 
 /**
  * Confere a pasta instalada contra os hashes gravados na extração: arquivo alterado ou sumido é ADULTERADO.
- * Arquivos novos não contam (o motor pode criar estado dentro da pasta). Instalação anterior ao registro volta SEM-REGISTRO.
+ * Arquivos novos não contam (o motor pode criar estado dentro da pasta). Instalação anterior ao registro volta SEM-REGISTRO; registro que não é um objeto não vazio de caminho → sha256 volta ILEGÍVEL.
  * Nunca lança.
  * @returns {{state:"OK"|"ADULTERADO"|"SEM-REGISTRO"|"ILEGÍVEL", detail:string, changed?:string[], missing?:string[]}}
  */
@@ -145,6 +145,8 @@ export function verifyInstall(engine) {
   let expected;
   try { expected = JSON.parse(readFileSync(join(bin, FILES_MANIFEST), "utf8")); }
   catch (e) { return e.code === "ENOENT" ? { state: "SEM-REGISTRO", detail: "instalação anterior ao registro de hashes: reprovisionar para poder conferir" } : { state: "ILEGÍVEL", detail: `registro de hashes corrompido: ${e.message}` }; }
+  const hashes = expected && typeof expected === "object" && !Array.isArray(expected) ? Object.values(expected) : [];
+  if (!hashes.length || !hashes.every((h) => typeof h === "string")) return { state: "ILEGÍVEL", detail: "registro de hashes inválido: esperava caminho → sha256" };
   let actual;
   try { actual = hashTree(bin); } catch (e) { return { state: "ILEGÍVEL", detail: `não consegui ler ${bin}: ${e.message}` }; }
   const missing = Object.keys(expected).filter((f) => !(f in actual));
@@ -221,7 +223,7 @@ export async function diagnoseEngines({ only = null, local = false, verify = fal
     if (quarantined) warns.push(quarantineWarn(quarantined.version));
     const left = engine.status === "self-managed" ? [] : leftovers(engine);
     if (left.length) warns.push(`${left.length} sobra(s) de instalação interrompida em ${engine.homeDir}: doctor --fix as remove`);
-    rows.push({ name, state, detail, warns, integrity, installed: inst, engine, pin, quarantined, left, attestation: inst ? gravado?.attestation : undefined, hooks: name === "neural-link" ? hooksOf() : undefined, needsWork: !SEM_ACAO.includes(state) });
+    rows.push({ name, state, detail, warns, integrity, installed: inst, engine, pin, quarantined, left, attestation: inst ? gravado?.attestation : undefined, hooks: name === "neural-link" ? hooksOf() : undefined, needsWork: !SEM_ACAO.includes(state), engineEm: (version) => resolve(name, { ...opts, version }) });
   }
   return { ok: true, rows };
 }
@@ -263,13 +265,15 @@ export const JSON_FIX_SEM_DRY_RUN = "--json e --fix não combinam: o --fix impri
  * (ADULTERADO ou ILEGÍVEL em quarentena) e `por` diz qual dos dois pulos foi.
  * @param {object} row linha de `diagnoseEngines`.
  * @param {boolean} autoUpdate `autoUpdateEnabled()` (false = `ENGINE_KIT_NO_AUTO_UPDATE`).
- * @returns {{acao:"instalar"|"atualizar"|"reparar"|"pular", motivo:string, falha?:true, por?:"auto-update"|"quarentena"}}
+ * Com `ENGINE_KIT_NO_AUTO_UPDATE` o reparo reinstala a versão instalada (`versao`), não a do registry.
+ * @returns {{acao:"instalar"|"atualizar"|"reparar"|"pular", motivo:string, falha?:true, por?:"auto-update"|"quarentena", versao?:string}}
  */
 export function decisaoDoFix(row, autoUpdate) {
   const q = row.quarantined?.version, reparo = ["ADULTERADO", "ILEGÍVEL"].includes(row.state);
   if (row.state === "DESATUALIZADO" && !autoUpdate) { return { acao: "pular", por: "auto-update", motivo: `ENGINE_KIT_NO_AUTO_UPDATE desliga a troca de versão; engine-kit ensure ${row.name} --version ${row.engine.version} atualiza de propósito` }; }
   if (q) { return reparo ? { acao: "pular", por: "quarentena", falha: true, motivo: `${row.state} e v${q} em quarentena: nada foi reparado (--version ${q} reinstala)` } : { acao: "pular", por: "quarentena", motivo: `v${q} em quarentena (--version ${q} força)` }; }
-  return { acao: reparo ? "reparar" : row.installed ? "atualizar" : "instalar", motivo: row.detail };
+  const versao = reparo && !autoUpdate && !row.pin && row.installed !== row.engine.version ? row.installed : undefined;
+  return { acao: reparo ? "reparar" : row.installed ? "atualizar" : "instalar", motivo: row.detail + (versao ? ` (ENGINE_KIT_NO_AUTO_UPDATE: reinstala v${versao})` : ""), ...(versao && { versao }) };
 }
 
 /**

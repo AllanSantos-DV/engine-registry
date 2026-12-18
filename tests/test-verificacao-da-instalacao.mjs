@@ -13,7 +13,7 @@ const ROOT = mkdtempSync(join(tmpdir(), "ee-verifica-"));
 const env = { ...process.env, HOME: ROOT, USERPROFILE: ROOT, ENGINE_KIT_HOME: join(ROOT, "trust-home") };
 Object.assign(process.env, env);
 const { provision, generateKeyPairHex, signBlob } = await import("../kit/index.mjs");
-const { tarBinary } = await import("../kit/provision.mjs");
+const { tarBinary, hashTree, FILES_MANIFEST } = await import("../kit/provision.mjs");
 const { diagnoseEngines, verifyInstall } = await import("../kit/diagnose.mjs");
 
 let failures = 0;
@@ -62,6 +62,16 @@ check("depois do reparo volta a conferir", r.state === "OK" && r.integrity.state
 
 rmSync(join(engine.homeDir, "bin", ".engine-kit-files.json"));
 check("instalação sem registro de hashes é SEM-REGISTRO, não ADULTERADO", verifyInstall(engine).state === "SEM-REGISTRO");
+
+const registro = join(engine.homeDir, "bin", FILES_MANIFEST);
+const invalidos = { "null": "null", "lista vazia": "[]", "objeto vazio": "{}", "número": "5", "lista": '["a"]', "valor que não é string": '{"package.json":1}' };
+for (const [rotulo, conteudo] of Object.entries(invalidos)) {
+  writeFileSync(registro, conteudo);
+  const v = verifyInstall(engine);
+  check(`registro de hashes ${rotulo} é ILEGÍVEL, sem lançar`, v.state === "ILEGÍVEL" && /registro de hashes/.test(v.detail), JSON.stringify(v));
+}
+writeFileSync(registro, JSON.stringify(hashTree(join(engine.homeDir, "bin"))));
+check("registro de hashes válido volta a conferir OK", verifyInstall(engine).state === "OK");
 
 const cli = spawnSync(process.execPath, [join(import.meta.dirname, "..", "kit", "doctor.mjs"), "--local", "--verify", "--json", "--engine", "embed-house"], { env, encoding: "utf8", windowsHide: true });
 check("o doctor aceita --verify sem erro de uso", cli.status === 0 || cli.status === 1, cli.stderr);
