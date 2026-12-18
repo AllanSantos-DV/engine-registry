@@ -13,6 +13,7 @@
 // ENGINE_KIT_HOME isolados, e as pastas reais do dono são conferidas antes e depois.
 //
 //   node tests/test-list-registry.mjs
+import "./_tmp.mjs";
 import { fotografarPastasReais } from "./_pastas-reais.mjs";
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:http";

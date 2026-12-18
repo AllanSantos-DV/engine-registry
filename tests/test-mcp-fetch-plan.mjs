@@ -9,6 +9,7 @@
 // Hermético: HOME, USERPROFILE, APPDATA, LOCALAPPDATA e ENGINE_KIT_HOME isolados, manifest injetado; as pastas reais do dono são conferidas antes e depois.
 //
 //   node tests/test-mcp-fetch-plan.mjs
+import "./_tmp.mjs";
 import { fotografarPastasReais } from "./_pastas-reais.mjs";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
