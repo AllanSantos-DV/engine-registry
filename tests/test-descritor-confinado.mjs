@@ -277,6 +277,27 @@ console.log("\n== o provision não troca nem apaga pasta que não é instalaçã
   const q2 = await provision(perdida, { fetcher, repair: false }).catch(lancou);
   check("instalação do kit sem package.json nem entry (o doctor --fix a marca AUSENTE), com entrada do motor no trust: reinstala", q1.ok === true && q2.ok === true && q2.installed === true && existsSync(join(pastaPerdida, "m.mjs")), JSON.stringify({ q1, q2 }));
 
+  rmSync(join(pastaPerdida, "package.json")); rmSync(join(pastaPerdida, "m.mjs"));
+  const q2b = await provision(perdida, { fetcher, repair: true }).catch(lancou);
+  check("a mesma instalação perdida, com repair: reinstala", q2b.ok === true && q2b.installed === true && existsSync(join(pastaPerdida, "m.mjs")), JSON.stringify(q2b));
+
+  const doTrust = motor("pasta-do-trust"), pastaDoTrust = join(doTrust.homeDir, "Projetos");
+  const t1 = await provision(doTrust, { fetcher }).catch(lancou);
+  rmSync(pastaDoTrust, { recursive: true, force: true });
+  mkdirSync(join(pastaDoTrust, "src"), { recursive: true });
+  writeFileSync(join(pastaDoTrust, "package.json"), JSON.stringify({ name: "outro", version: "3.0.0" }));
+  writeFileSync(join(pastaDoTrust, "src", "app.js"), "trabalho do usuário");
+  const antesT = baixou, t2 = await provision(doTrust, { fetcher }).catch(lancou);
+  check("motor com versão registrada no trust.json, pasta alheia que apareceu depois no extractTo: recusa dizendo o que fazer", t1.ok === true && t2.ok === false && /^pasta-do-trust: .*não é uma instalação do kit.*(mova|apague)/.test(t2.reason), JSON.stringify({ t1: t1.ok, t2 }));
+  check("a pasta alheia continua intacta, sem .old-<pid>, e nada foi baixado", le(join(pastaDoTrust, "src", "app.js")) === "trabalho do usuário" && !existsSync(`${pastaDoTrust}.old-${process.pid}`) && baixou === antesT, `baixou=${baixou - antesT}`);
+
+  const ruim = motor("trust-ilegivel"), trustFile = join(KIT_HOME, "trust.json"), trustAntes = existsSync(trustFile) ? le(trustFile) : null;
+  writeFileSync(trustFile, "{ ilegivel");
+  const tr = await provision(ruim, { fetcher }).catch(lancou), tr2 = await provision(doTrust, { fetcher, exact: true }).catch(lancou);
+  trustAntes === null ? rmSync(trustFile) : writeFileSync(trustFile, trustAntes);
+  check("trust.json ilegível: o provision não lança, recusa com a razão", tr.ok === false && /ilegível/.test(tr.reason), JSON.stringify(tr));
+  check("trust.json ilegível com a pasta alheia: recusa sem lançar, pasta intacta", tr2.ok === false && le(join(pastaDoTrust, "src", "app.js")) === "trabalho do usuário", JSON.stringify(tr2));
+
   const antiga = motor("pasta-antiga"), pastaAntiga = join(antiga.homeDir, "Projetos");
   mkdirSync(pastaAntiga, { recursive: true });
   writeFileSync(join(pastaAntiga, "m.mjs"), "");

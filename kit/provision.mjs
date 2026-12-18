@@ -15,7 +15,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { verifyDigest, DEFAULT_ALGORITHM, ko } from "./signature.mjs";
-import { checkTrust, trustPath, cmpVer, rollbackReason, noteVersion, readTrust, firstContactKeys, embeddedEngine, recordSwap, noteAttestation, dropStaleLock, dropFile } from "./trust.mjs";
+import { checkTrust, trustPath, cmpVer, rollbackReason, noteVersion, firstContactKeys, embeddedEngine, recordSwap, noteAttestation, dropStaleLock, dropFile } from "./trust.mjs";
 import { verificarAtestado } from "./sigstore.mjs";
 import { RAIZ } from "./sigstore-raiz.mjs";
 
@@ -238,7 +238,7 @@ export async function fetchArtifact(engine, { log = () => {}, destDir: dir = pro
 
 /**
  * Garante o motor instalado. `onBeforeReplace` é o gancho de shutdown do MOTOR (o kit nunca
- * adivinha como derrubar um daemon: quem sabe é o descritor/consumidor). A pasta `extractTo` que já existe é do kit se o motor tem versão registrada no trust.json (`maxVersion`, que o próprio kit grava) ou, nas instalações anteriores a esse registro, se tem o `entry`; senão é recusada, nunca renomeada nem apagada.
+ * adivinha como derrubar um daemon: quem sabe é o descritor/consumidor). A pasta `extractTo` que já existe é do kit se tem o `entry` ou o `.engine-kit-files.json` que o próprio kit grava nela (prova ligada à pasta; a instalação antiga sem o arquivo só vale com o `entry`); senão é recusada, nunca renomeada nem apagada.
  * @returns {Promise<{ok:true, entryPath:string, version:string, reused?:boolean, installed?:boolean} | {ok:false, reason:string}>}
  */
 export async function provision(engine, { log = () => {}, allowNetwork = true, onBeforeReplace, idleTimeoutMs, downloadTimeoutMs, fetcher = fetchBuf, trustedKeys, allowDowngrade, exact, keepPrevious, repair, lockStaleMs = LOCK_STALE_MS, lockWaitMs = lockStaleMs, tar, sigstoreRaiz } = {}) { const bad = descritorRecusado(engine, 0, 1); if (bad) return bad; const home = engine.homeDir, binDir = binDirOf(engine), entryPath = join(home, engine.install.entry), lock = join(home, "provision.lock"); const serves = (v) => v && (exact ? v === engine.version : engine.runtime?.updatePath || satisfiesPin(v, engine.version));
@@ -260,9 +260,9 @@ export async function provision(engine, { log = () => {}, allowNetwork = true, o
 
   if (!allowNetwork) return refuse(engine, "ausente/desatualizado e rede desabilitada"); if (engine.status === "pending-release") return refuse(engine, "ainda não publicou release (status: pending-release)");
 
-  const rb = !allowDowngrade && !exact && rollbackReason(engine.name, engine.version); if (rb) return ko(rb);
+  let rb; try { rb = !allowDowngrade && !exact && rollbackReason(engine.name, engine.version); } catch (e) { return ko(e.message); } if (rb) return ko(rb);
 
-  const mk = mkdirRefusal(home, engine); if (mk) return mk; if (existsSync(binDir) && !existsSync(entryPath) && !readTrust()[engine.name]?.maxVersion) return refuse(engine, `${binDir} existe e não é uma instalação do kit (sem registro dele em ${trustPath()}): mova ou apague a pasta para o kit instalar`);
+  const mk = mkdirRefusal(home, engine); if (mk) return mk; if (existsSync(binDir) && !existsSync(entryPath) && !existsSync(join(binDir, FILES_MANIFEST))) return refuse(engine, `${binDir} existe e não é uma instalação do kit (sem o entry nem ${FILES_MANIFEST}): mova ou apague a pasta para o kit instalar`);
 
   // LOCK atômico: só um consumidor provisiona; os demais aguardam o resultado dele.
   // Um lock órfão (processo morto) é reclamado por idade — não trava a máquina para sempre.
