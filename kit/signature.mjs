@@ -50,7 +50,7 @@ export function publicKeyFromHex(hex) { return createPublicKey({ key: Buffer.con
 export function privateKeyFromHex(hex) { return createPrivateKey({ key: Buffer.concat([PKCS8_PREFIX, rawOf(hex, "privada")]), format: "der", type: "pkcs8" }); }
 
 /** Gera um par novo. Devolve as duas metades em hex cru (32 bytes cada). */
-export function generateKeyPairHex() { const { publicKey, privateKey } = generateKeyPairSync("ed25519"), pub = spkiRaw(publicKey); const priv = privateKey.export({ type: "pkcs8", format: "der" }).subarray(PKCS8_PREFIX.length); if (pub.length !== RAW_KEY_BYTES || priv.length !== RAW_KEY_BYTES) throw new Error(`envelope DER inesperado (pub=${pub.length}B, priv=${priv.length}B) — Node incompatível`); return { publicKeyHex: pub.toString("hex"), privateKeyHex: priv.toString("hex") };
+export function generateKeyPairHex() { const { publicKey, privateKey } = generateKeyPairSync("ed25519"), pub = spkiRaw(publicKey), priv = privateKey.export({ type: "pkcs8", format: "der" }).subarray(PKCS8_PREFIX.length); if (pub.length !== RAW_KEY_BYTES || priv.length !== RAW_KEY_BYTES) throw new Error(`envelope DER inesperado (pub=${pub.length}B, priv=${priv.length}B) — Node incompatível`); return { publicKeyHex: pub.toString("hex"), privateKeyHex: priv.toString("hex") };
 }
 
 /** Deriva a chave PÚBLICA (hex cru) a partir da privada — para provar a assinatura aqui mesmo. */

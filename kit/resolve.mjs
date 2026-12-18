@@ -35,7 +35,7 @@ function readCache(file) { try { return { manifest: JSON.parse(readFileSync(file
  *        conferir a release contra o manifest LOCAL que ele acabou de escrever, e por testes.
  * @returns {Promise<{ok:true, engine:object} | {ok:false, reason:string}>}
  */
-export async function resolve(name, { registryUrl = DEFAULT_REGISTRY_URL, allowNetwork = true, timeoutMs = 10000, version, manifest: given, refresh } = {}) { let manifest = null; const cacheAt = cacheFile(registryUrl), cached = given ? null : readCache(cacheAt);
+export async function resolve(name, { registryUrl = DEFAULT_REGISTRY_URL, allowNetwork = true, timeoutMs = 10000, version, manifest: given, refresh } = {}) { let manifest = null, cacheAt = cacheFile(registryUrl), cached = given ? null : readCache(cacheAt);
   // Sinalizações marcadas ONDE acontecem (não deduzidas depois):
   //  • degraded  → tentou a rede, falhou, e caiu num cache VENCIDO (descritor pode estar velho);
   //  • offline   → não se falou com o registry nesta resolução (rede desabilitada ou falha).
@@ -53,18 +53,12 @@ export async function resolve(name, { registryUrl = DEFAULT_REGISTRY_URL, allowN
         // o cache é best-effort
         try { mkdirSync(CACHE_DIR, { recursive: true }); writeFileSync(cacheAt, JSON.stringify(manifest, null, 2)); } catch {} } catch (e) { if (!cached) return ko(`registry inacessível (${e.message}) e sem cache`); } } else if (!cached) return ko("sem cache do registry e rede desabilitada");
     // AQUI é a degradação real: sem rede (ou rede falhou) e o cache está vencido
-    if (!manifest) { manifest = cached.manifest; offline = true; degraded = cached.stale; } }
+    if (!manifest) { manifest = cached.manifest; offline = true; degraded = cached.stale; } } const found = (manifest.engines ?? []).find((e) => e.name === name); if (!found) return ko(`motor "${name}" não existe no registry`);
 
-  const found = (manifest.engines ?? []).find((e) => e.name === name); if (!found) return ko(`motor "${name}" não existe no registry`);
-
-  const v = version ?? found.version, vars = { version: v, platform: process.platform, arch: process.arch }; const install = { ...found.install, ...found.install?.byPlatform?.[target()] }, asset = fill(install.asset, vars); const base = `https://github.com/${install.repo}/releases/download/${fill(install.tag, vars)}`;
+  const v = version ?? found.version, vars = { version: v, platform: process.platform, arch: process.arch }, install = { ...found.install, ...found.install?.byPlatform?.[target()] }, asset = fill(install.asset, vars), base = `https://github.com/${install.repo}/releases/download/${fill(install.tag, vars)}`;
   // Sidecar de assinatura: template opcional, default `<asset>.sig`. A URL é sempre montada —
   // quem decide se ela é OBRIGATÓRIA é o provision, olhando publicKey/signatureRequired.
-  const sigName = fill(install.signature ?? "{asset}.sig", { ...vars, asset });
-
-  const homeDir = expandHome(String(found.home));
-
-  const engine = { ...found, install, version: v, homeDir, assetName: asset, assetUrl: `${base}/${asset}`, checksumUrl: `${base}/${fill(install.checksum, { ...vars, asset })}`, signatureName: sigName, signatureUrl: `${base}/${sigName}`,
+  const sigName = fill(install.signature ?? "{asset}.sig", { ...vars, asset }); const homeDir = expandHome(String(found.home)); const engine = { ...found, install, version: v, homeDir, assetName: asset, assetUrl: `${base}/${asset}`, checksumUrl: `${base}/${fill(install.checksum, { ...vars, asset })}`, signatureName: sigName, signatureUrl: `${base}/${sigName}`,
     /** true = o descritor veio do registry público (nem manifest entregue, nem `registryUrl` próprio). */
     publicRegistry: !given && registryUrl === DEFAULT_REGISTRY_URL,
     /** true = o descritor veio de um cache VENCIDO porque o registry não respondeu. */
