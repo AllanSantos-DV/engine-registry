@@ -68,7 +68,7 @@ function conferir({ bundle, digestHex, politica, raiz, agora }) { const b = type
  * relógio; `agora` só recusa entrada de log datada no futuro. O sujeito é buscado no algoritmo que o tamanho de `digestHex` indica.
  *
  * @param {object} p
- * @param {object|string|Buffer} p.bundle bundle Sigstore v0.2 ou v0.3 (objeto ou JSON).
+ * @param {object|string|Buffer} p.bundle bundle Sigstore (objeto ou JSON).
  * @param {string} p.digestHex sha256 (64) ou sha512 (128) do artefato, em hexadecimal.
  * @param {{ emissor: string, repositorio: string, workflow: string, refs: string[] }} p.politica identidade exigida (todos os campos obrigatórios).
  * @param {object} p.raiz raiz de confiança (formato de `kit/sigstore-raiz.mjs`).
