@@ -436,8 +436,8 @@ console.log("\n== a razão só diz 'o daemon anterior foi religado' se a instala
   const sem = async (url) => (url.endsWith(".sha256") ? Buffer.from(`${createHash("sha256").update(tgz).digest("hex")}  ${e.name}.tgz\n`) : url.endsWith(".sig") ? sig : tgz);
   const r2 = await ensureCommand(e.name, { ...e.r2.opts, fetcher: sem, religarPrazoMs: 5000 });
   guardar(r2);
-  check("artefato novo sem o executável (a anterior já apagada): o ensure falha e a razão não promete um daemon", r2.ok === false && /extraído incompleto/.test(r2.reason ?? ""), r2.reason);
-  check("a razão diz que a instalação anterior não existe mais e que o daemon NÃO está no ar, sem 'religado' nem 'anuncia vX'", /a troca falhou e a instalação anterior não existe mais: o daemon NÃO está no ar/.test(r2.reason ?? "") && !/foi religado|anuncia v/.test(r2.reason ?? "") && !existsSync(e.bootLog), r2.reason);
+  check("artefato novo sem o executável: o ensure falha antes do swap", r2.ok === false && /extraído incompleto/.test(r2.reason ?? ""), r2.reason);
+  check("a instalação anterior fica no lugar (o artefato incompleto não a troca) e a razão não diz que ela sumiu", instalado(e.name) === "1.0.0" && existsSync(join(e.home, "bin", `${e.name}.mjs`)) && !/não existe mais/.test(r2.reason ?? ""), r2.reason);
 }
 
 console.log("\n== anúncio sem pid: ninguém é encerrado e a razão diz que o anúncio não traz pid ==");

@@ -16,7 +16,10 @@
 //   • `extractTo`, `entry` e `runtimeFile` com barra final ou com segmento que termina em espaço ou ponto (que o Windows lê como outro nome, `.. ` como o pai) são recusados; `.` e `..` como segmento seguem valendo;
 //   • `shutdownPath`, `updatePath` e `healthPath` que começam com `//` são recusados como os demais;
 //   • o `ensureHome` do cliente compartilhado não lança o executável de um descritor assim;
-//   • o `provision` não troca nem apaga uma pasta existente que não é instalação do kit (sem `maxVersion` do motor no trust.json nem o `entry`; um package.json legível sozinho não prova nada), como a pasta do usuário que um `extractTo` mal escolhido aponta: recusa com a razão e o que fazer, antes de baixar, sem renomear para `.old-<pid>`; a pasta ausente (primeira instalação), a instalada pelo kit (mesmo sem package.json nem entry, com o motor no trust.json) e a antiga (com o `entry`, sem registro) seguem sendo instaladas e atualizadas;
+//   • `entry` fora da pasta do artefato (`extractTo`) é recusado, salvo no motor self-managed, que o kit não instala;
+//   • o `provision` não troca nem apaga uma pasta existente que não é instalação do kit (sem o `entry` nem o `.engine-kit-files.json` que o próprio kit grava nela; um package.json legível sozinho não prova nada), como a pasta do usuário que um `extractTo` mal escolhido aponta: recusa com a razão e o que fazer, antes de baixar, sem renomear para `.old-<pid>`; a pasta ausente (primeira instalação), a instalada pelo kit (mesmo sem package.json nem entry, com o `.engine-kit-files.json`) e a antiga (com o `entry`, sem o arquivo: o update passa e o grava) seguem sendo instaladas e atualizadas; a pasta que perdeu o `entry` e não tem o arquivo é recusada de propósito;
+//   • o `provision` não segue link do pacote ao gravar o `.engine-kit-files.json`, confere o `entry` no staging antes do swap (a instalação anterior fica) e limpa staging e artefato se não consegue gravar o arquivo;
+//   • o `rollbackReason` com trust.json ilegível devolve a razão em vez de lançar;
 //   • a razão do home ausente (descritor sem `homeDir`) não cita o valor `undefined`;
 //   • o descritor legítimo continua passando: todo motor do manifest embarcado resolve (inclusive o self-managed com `extractTo: "."`).
 // Hermético: HOME e ENGINE_KIT_HOME isolados; o daemon "do outro lado" é um servidor HTTP em 127.0.0.1:0; nenhum daemon real é tocado.
@@ -25,7 +28,7 @@
 import "./_tmp.mjs";
 import { execFile, execFileSync } from "node:child_process";
 import { createServer } from "node:http";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
@@ -38,6 +41,7 @@ Object.assign(process.env, { HOME: RUN, USERPROFILE: RUN, ENGINE_KIT_HOME: KIT_H
 const { resolve } = await import("../kit/resolve.mjs");
 const { shutdown, lifecycle } = await import("../kit/lifecycle.mjs");
 const { provision, tarBinary } = await import("../kit/provision.mjs");
+const { rollbackReason } = await import("../kit/trust.mjs");
 const { ensureHome, discover } = await import("../kit/client.mjs");
 
 let failures = 0;
@@ -92,6 +96,8 @@ console.log("\n== o resolve recusa o descritor que escapa ==");
     ["updatePath que muda a porta", { runtime: { updatePath: "5/x" } }, /runtime\.updatePath/],
     ["healthPath com URL inteira", { runtime: { healthPath: "https://evil.example/x" } }, /runtime\.healthPath/],
     ["entry com ..", { install: { entry: "../fora.mjs" } }, /\.\.\/fora\.mjs/],
+    ["entry fora da pasta do artefato, dentro do home", { install: { entry: "outro/m.mjs" } }, /"outro\/m\.mjs" não serve no home/],
+    ["entry que sobe da pasta do artefato por ..", { install: { entry: "bin/../m.mjs" } }, /"bin\/\.\.\/m\.mjs" não serve no home/],
     ["entry absoluto", { install: { entry: join(RUN, "fora.mjs") } }, /fora\.mjs/],
     ["extractTo com ..", { install: { extractTo: "../vitima" } }, /\.\.\/vitima/],
     ["extractTo igual ao home", { install: { extractTo: "." } }, /não serve no home/],
@@ -261,7 +267,7 @@ console.log("\n== o provision não troca nem apaga pasta que não é instalaçã
   writeFileSync(join(pastaProjeto, "package.json"), JSON.stringify({ name: "meu-projeto", version: "2.0.0" }));
   writeFileSync(join(pastaProjeto, "src", "app.js"), "trabalho do usuário");
   const antesP = baixou, rp0 = await provision(projeto, { fetcher }).catch(lancou);
-  check("pasta alheia com package.json legível, sem entry nem entrada do motor no trust: recusa dizendo o que fazer", rp0.ok === false && /^pasta-projeto: .*Projetos.*não é uma instalação do kit.*(mova|apague)/.test(rp0.reason), JSON.stringify(rp0));
+  check("pasta alheia com package.json legível, sem entry nem .engine-kit-files.json: recusa dizendo o que fazer", rp0.ok === false && /^pasta-projeto: .*Projetos.*não é uma instalação do kit.*(mova|apague)/.test(rp0.reason), JSON.stringify(rp0));
   check("a pasta com package.json continua intacta, sem .old-<pid>, e nada foi baixado", le(join(pastaProjeto, "src", "app.js")) === "trabalho do usuário" && existsSync(join(pastaProjeto, "package.json")) && !existsSync(`${pastaProjeto}.old-${process.pid}`) && baixou === antesP, `baixou=${baixou - antesP}`);
 
   const nova = motor("pasta-ausente");
@@ -275,7 +281,7 @@ console.log("\n== o provision não troca nem apaga pasta que não é instalaçã
   rmSync(join(pastaPerdida, "package.json")); rmSync(join(pastaPerdida, "m.mjs"));
   writeFileSync(join(pastaPerdida, "sobra.txt"), "x");
   const q2 = await provision(perdida, { fetcher, repair: false }).catch(lancou);
-  check("instalação do kit sem package.json nem entry (o doctor --fix a marca AUSENTE), com entrada do motor no trust: reinstala", q1.ok === true && q2.ok === true && q2.installed === true && existsSync(join(pastaPerdida, "m.mjs")), JSON.stringify({ q1, q2 }));
+  check("instalação do kit sem package.json nem entry (o doctor --fix a marca AUSENTE), com o .engine-kit-files.json: reinstala", q1.ok === true && q2.ok === true && q2.installed === true && existsSync(join(pastaPerdida, "m.mjs")), JSON.stringify({ q1, q2 }));
 
   rmSync(join(pastaPerdida, "package.json")); rmSync(join(pastaPerdida, "m.mjs"));
   const q2b = await provision(perdida, { fetcher, repair: true }).catch(lancou);
@@ -288,22 +294,24 @@ console.log("\n== o provision não troca nem apaga pasta que não é instalaçã
   writeFileSync(join(pastaDoTrust, "package.json"), JSON.stringify({ name: "outro", version: "3.0.0" }));
   writeFileSync(join(pastaDoTrust, "src", "app.js"), "trabalho do usuário");
   const antesT = baixou, t2 = await provision(doTrust, { fetcher }).catch(lancou);
-  check("motor com versão registrada no trust.json, pasta alheia que apareceu depois no extractTo: recusa dizendo o que fazer", t1.ok === true && t2.ok === false && /^pasta-do-trust: .*não é uma instalação do kit.*(mova|apague)/.test(t2.reason), JSON.stringify({ t1: t1.ok, t2 }));
+  check("motor já instalado pelo kit, pasta alheia que apareceu depois no extractTo: recusa dizendo o que fazer", t1.ok === true && t2.ok === false && /^pasta-do-trust: .*não é uma instalação do kit.*(mova|apague)/.test(t2.reason), JSON.stringify({ t1: t1.ok, t2 }));
   check("a pasta alheia continua intacta, sem .old-<pid>, e nada foi baixado", le(join(pastaDoTrust, "src", "app.js")) === "trabalho do usuário" && !existsSync(`${pastaDoTrust}.old-${process.pid}`) && baixou === antesT, `baixou=${baixou - antesT}`);
 
   const ruim = motor("trust-ilegivel"), trustFile = join(KIT_HOME, "trust.json"), trustAntes = existsSync(trustFile) ? le(trustFile) : null;
   writeFileSync(trustFile, "{ ilegivel");
-  const tr = await provision(ruim, { fetcher }).catch(lancou), tr2 = await provision(doTrust, { fetcher, exact: true }).catch(lancou);
+  const tr = await provision(ruim, { fetcher }).catch(lancou), tr2 = await provision(doTrust, { fetcher }).catch(lancou);
+  const rbIlegivel = (() => { try { return rollbackReason("trust-ilegivel", "1.0.0"); } catch (e) { return `lançou: ${e.message}`; } })();
   trustAntes === null ? rmSync(trustFile) : writeFileSync(trustFile, trustAntes);
-  check("trust.json ilegível: o provision não lança, recusa com a razão", tr.ok === false && /ilegível/.test(tr.reason), JSON.stringify(tr));
-  check("trust.json ilegível com a pasta alheia: recusa sem lançar, pasta intacta", tr2.ok === false && le(join(pastaDoTrust, "src", "app.js")) === "trabalho do usuário", JSON.stringify(tr2));
+  check("trust.json ilegível: o provision não lança, recusa com a razão e o nome do motor", tr.ok === false && /^trust-ilegivel: .*ilegível/.test(tr.reason), JSON.stringify(tr));
+  check("trust.json ilegível com a pasta alheia: recusa citando o trust ilegível, sem lançar, pasta intacta", tr2.ok === false && /^pasta-do-trust: .*ilegível/.test(tr2.reason) && le(join(pastaDoTrust, "src", "app.js")) === "trabalho do usuário", JSON.stringify(tr2));
+  check("rollbackReason com trust.json ilegível devolve a razão em vez de lançar", /^trust-ilegivel: .*ilegível/.test(rbIlegivel), rbIlegivel);
 
   const antiga = motor("pasta-antiga"), pastaAntiga = join(antiga.homeDir, "Projetos");
   mkdirSync(pastaAntiga, { recursive: true });
   writeFileSync(join(pastaAntiga, "m.mjs"), "");
   writeFileSync(join(pastaAntiga, "package.json"), JSON.stringify({ name: "antiga", version: "0.9.0" }));
   const q3 = await provision(antiga, { fetcher }).catch(lancou);
-  check("instalação antiga (package.json legível e entry, sem entrada no trust): atualiza", q3.ok === true && q3.installed === true, JSON.stringify(q3));
+  check("instalação antiga (package.json legível e entry, sem .engine-kit-files.json): atualiza e grava o arquivo", q3.ok === true && q3.installed === true && existsSync(join(pastaAntiga, ".engine-kit-files.json")), JSON.stringify(q3));
 
   const quebrada = motor("pasta-quebrada");
   mkdirSync(join(quebrada.homeDir, "Projetos"), { recursive: true });
@@ -311,6 +319,53 @@ console.log("\n== o provision não troca nem apaga pasta que não é instalaçã
   writeFileSync(join(quebrada.homeDir, "Projetos", "package.json"), "{corrompido");
   const p3 = await provision(quebrada, { fetcher }).catch(lancou);
   check("instalação do kit com package.json ilegível (tem o entry): reprovisiona", p3.ok === true && p3.installed === true, JSON.stringify(p3));
+}
+
+console.log("\n== o provision confere o pacote antes do swap e não segue link do pacote ==");
+{
+  const motor = (nome, install = {}) => ({ name: nome, version: "1.0.0", kind: "cli", homeDir: join(RUN, "homes", nome), assetName: `${nome}.tgz`, assetUrl: `https://example.invalid/${nome}.tgz`, checksumUrl: `https://example.invalid/${nome}.tgz.sha256`, signatureUrl: `https://example.invalid/${nome}.tgz.sig`, install: { entry: "Projetos/m.mjs", extractTo: "Projetos", ...install } });
+  const pacote = (nome, monta) => {
+    const d = join(RUN, "pacotes", nome);
+    mkdirSync(d, { recursive: true });
+    writeFileSync(join(d, "package.json"), JSON.stringify({ name: "x", version: "1.0.0" }));
+    monta(d);
+    execFileSync(tarBinary(), ["-czf", `${d}.tgz`, "-C", d, "."], { stdio: "ignore", windowsHide: true });
+    const t = readFileSync(`${d}.tgz`), h = createHash("sha256").update(t).digest("hex");
+    return { lista: execFileSync(tarBinary(), ["-tvzf", `${d}.tgz`], { encoding: "utf8", windowsHide: true }), fetch: async (url) => { baixou++; return url.endsWith(".sha256") ? Buffer.from(`${h}  a.tgz\n`) : t; } };
+  };
+  const MANIFESTO = ".engine-kit-files.json";
+
+  const alvo = join(RUN, "dado-do-usuario.txt");
+  writeFileSync(alvo, "intocado");
+  const comLink = pacote("link-manifesto", (d) => { writeFileSync(join(d, "m.mjs"), ""); symlinkSync(alvo, join(d, MANIFESTO)); });
+  const lk = motor("link-manifesto"), rl = await provision(lk, { fetcher: comLink.fetch }).catch(lancou);
+  const dentro = join(lk.homeDir, "Projetos", MANIFESTO);
+  check("o pacote de teste traz mesmo o manifesto como link", /\.engine-kit-files\.json -> /.test(comLink.lista), comLink.lista);
+  check("pacote com o manifesto como link: instala", rl.ok === true && rl.installed === true, JSON.stringify(rl));
+  check("o arquivo do usuário para onde o link apontava continua como estava", le(alvo) === "intocado", le(alvo));
+  check("o manifesto instalado é arquivo regular, não link, com os hashes", existsSync(dentro) && !lstatSync(dentro).isSymbolicLink() && "m.mjs" in JSON.parse(le(dentro)), le(dentro));
+
+  const dirManifesto = pacote("dir-manifesto", (d) => { writeFileSync(join(d, "m.mjs"), ""); mkdirSync(join(d, MANIFESTO)); writeFileSync(join(d, MANIFESTO, "y"), "y"); });
+  const dm = motor("dir-manifesto"), rd = await provision(dm, { fetcher: dirManifesto.fetch }).catch(lancou);
+  check("pacote em que o manifesto é diretório: recusa com a razão", rd.ok === false && /^dir-manifesto: /.test(rd.reason), JSON.stringify(rd));
+  check("a recusa limpa o staging e o artefato e não instala nada", !existsSync(join(dm.homeDir, "stage-1.0.0")) && !existsSync(join(dm.homeDir, "dir-manifesto.tgz")) && !existsSync(join(dm.homeDir, "Projetos")), JSON.stringify(rd));
+
+  const semEntry = pacote("sem-entry-no-pacote", (d) => writeFileSync(join(d, "outro.txt"), "x"));
+  const se = motor("sem-entry-no-pacote"), s1 = await provision(se, { fetcher }).catch(lancou), pastaSe = join(se.homeDir, "Projetos");
+  writeFileSync(join(pastaSe, "marca.txt"), "instalação anterior");
+  const s2 = await provision(se, { fetcher: semEntry.fetch, repair: true }).catch(lancou);
+  check("pacote sem o entry: recusa dizendo que o artefato está incompleto", s1.ok === true && s2.ok === false && /^sem-entry-no-pacote: .*incompleto.*m\.mjs/.test(s2.reason), JSON.stringify({ s1: s1.ok, s2 }));
+  check("a instalação anterior permanece, sem .old-<pid> nem staging sobrando", le(join(pastaSe, "marca.txt")) === "instalação anterior" && existsSync(join(pastaSe, "m.mjs")) && !existsSync(`${pastaSe}.old-${process.pid}`) && !existsSync(join(se.homeDir, "stage-1.0.0")), JSON.stringify(s2));
+
+  const sumiu = motor("entry-e-manifesto-sumidos"), pastaSumiu = join(sumiu.homeDir, "Projetos");
+  const u1 = await provision(sumiu, { fetcher }).catch(lancou);
+  for (const x of ["m.mjs", "package.json", MANIFESTO]) { rmSync(join(pastaSumiu, x)); }
+  writeFileSync(join(pastaSumiu, "sobra.txt"), "x");
+  const antesU = baixou, u2 = await provision(sumiu, { fetcher }).catch(lancou);
+  check("sem o entry e sem o manifesto a pasta é recusada de propósito, mesmo com o motor no trust.json", u1.ok === true && u2.ok === false && /não é uma instalação do kit/.test(u2.reason) && le(join(pastaSumiu, "sobra.txt")) === "x" && baixou === antesU, JSON.stringify({ u1: u1.ok, u2 }));
+
+  const irmao = motor("entry-irmao", { entry: "outro/m.mjs" }), antesI = baixou, ri = await provision(irmao, { fetcher }).catch(lancou);
+  check("entry fora da pasta do artefato: o provision recusa antes de baixar", ri.ok === false && /^entry-irmao: .*"outro\/m\.mjs" não serve no home/.test(ri.reason) && baixou === antesI, JSON.stringify(ri));
 }
 
 console.log("\n== o home fora do home do usuário é recusado no provision, no lifecycle e no shutdown, não só no resolve ==");

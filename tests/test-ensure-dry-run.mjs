@@ -6,13 +6,14 @@
 //   • motor self-managed e entrada sem release são recusados com o motivo, como no ensure;
 //   • motor em pending-release com instalada que serve: plano reusar, como o ensure; sem instalada que sirva, a mesma recusa e a mesma razão;
 //   • o plano recusa, com a mesma razão do ensure, a versão do registry abaixo da maior já vista no trust.json (anti-rollback), exceto com `--version`;
+//   • com o trust.json ilegível o plano recusa com a razão do arquivo, sem lançar;
 //   • `--de` traz uma ação por motor (instalaria, atualizaria, reusado, pulado) e não instala nenhum;
 //   • sem a flag o ensure instala de verdade, e a flag não combina com `--register` nem `--unregister` e não vale para os verbos sem plano.
 // Hermético: registry e downloads de memória (o .tgz é real), HOME e ENGINE_KIT_HOME isolados, nenhum daemon.
 //
 //   node tests/test-ensure-dry-run.mjs
 import "./_tmp.mjs";
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -117,6 +118,17 @@ console.log("\n== anti-rollback: o plano recusa o que o ensure recusaria ==");
   check("o ensure real não trocou nada: nada baixado, ausente segue ausente e a velha segue na 1.0.0", Object.keys(baixo.baixados).length === 0 && !existsSync(homeOf("ar-ausente")) && instalado("ar-velho") === "1.0.0", JSON.stringify(baixo.baixados));
   const exato = await dry("ar-ausente", { version: "1.0.0" });
   check("com --version o downgrade é pedido: o plano segue instalar", exato.ok && exato.plan === "instalar" && exato.version === "1.0.0", JSON.stringify(exato));
+}
+
+console.log("\n== trust.json ilegível: o plano recusa com a razão, não lança ==");
+{
+  preinstalar("ti-velho", "1.0.0");
+  const reg = registry({ "ti-velho": "2.0.0" });
+  const trust = join(KIT_HOME, "trust.json"), antes = existsSync(trust) ? readFileSync(trust, "utf8") : null;
+  writeFileSync(trust, "{ ilegivel");
+  const plano = await ensureCommand("ti-velho", { ...reg.opts, dryRun: true }).catch((e) => ({ ok: "lançou", reason: e.message }));
+  antes === null ? rmSync(trust) : writeFileSync(trust, antes);
+  check("plano com trust.json ilegível: recusa citando o arquivo, sem lançar", plano.ok === false && /ilegível/.test(plano.reason), JSON.stringify(plano));
 }
 
 console.log("\n== ensure --de --dry-run ==");

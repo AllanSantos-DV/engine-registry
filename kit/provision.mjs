@@ -69,7 +69,7 @@ export async function extractTgz(tgz, dest, tar = [tarBinary()]) { const run = (
  */
 function claimLock(lock, staleMs) {
   // o pid gravado no lock é só diagnóstico
-  const open = () => { const fd = openSync(lock, "wx"); try { writeFileSync(lock, String(process.pid)); } catch {} return fd; }; try { return open(); } catch { dropStaleLock(lock, staleMs); } try { return open(); } catch { return null; }
+  for (let i = 0; i < 2; i++) try { const fd = openSync(lock, "wx"); try { writeFileSync(lock, String(process.pid)); } catch {} return fd; } catch { if (!i) dropStaleLock(lock, staleMs); } return null;
 }
 
 /** `ENGINE_KIT_NO_AUTO_UPDATE` ligado ("1", "true" ou "yes") desliga a troca automática de versão. */
@@ -183,13 +183,14 @@ const RUIM = /(^|[\\/])(?!\.\.?([\\/]|$))[^\\/]*[ .]([\\/]|$)|[\\/]$|:|(^|[\\/])
  * A recusa do descritor que escapa, ou null. O `home` precisa ser texto absoluto e ficar dentro do home do usuário, sem ser ele nem a pasta de estado do kit (a do trust.json, que o religar e o doctor mexem). `extractTo`, `entry` e `runtime.runtimeFile` são recusados
  * se não são texto, se ficam fora do home ou são o próprio home (o kit renomeia, apaga, lança e lê o anúncio ali; `extractTo` igual ao home só vale no motor self-managed, que o kit não instala),
  * ou se casam com {@link RUIM}. O `runtimeFile` também não pode ser o `entry` nem ficar dentro da pasta do artefato (`extractTo`, que o swap troca; no self-managed com `extractTo` igual ao home só vale o `entry`).
+ * O `entry` também fica dentro de `extractTo` (o `provision` o confere no staging), salvo no motor self-managed, que o kit não instala.
  * `shutdownPath`, `updatePath` e `healthPath` (nulo vale como ausente) precisam ser caminho do servidor local: começam com um único `/` e não têm `@`, espaço nem `\` (senão o token mudaria de host ou de porta).
  * @param {object} engine descritor resolvido.
  * @param {boolean} [soCaminhos] confere só o `home`, o `runtimeFile` e os caminhos do servidor.
  * @param {boolean} [exigeEntry] recusa o descritor sem `install.entry` (ou com `install` nulo), que o `provision` e o consumidor do `resolve` juntam a `homeDir`.
  * @returns {{ok:false, reason:string}|null}
  */
-export function descritorRecusado(engine, soCaminhos, exigeEntry) { const { homeDir: h, home = h ?? "" } = engine, r = engine.runtime ?? {}, i = engine.install ?? {}, u = homedir(), at = (x) => join(h, `${x}`); if (typeof h != "string" || !isAbsolute(h) || foraDoHome(u, join(h, ".."))) return refuse(engine, `home "${home}" não fica dentro de ${u}`); if (!relative(h, dirname(trustPath()))) return refuse(engine, `home "${home}" é a pasta de estado do kit`); if (exigeEntry && i.entry == null) return refuse(engine, "install.entry ausente"); const l = [i.extractTo ?? "bin", i.entry, r.runtimeFile], bin = at(l[0]), p = l.find((x, n) => x != null && (n > 1 || !soCaminhos) && (typeof x != "string" || RUIM.test(x) || foraDoHome(h, !n && engine.status === "self-managed" ? x : join(x, "..")) || n > 1 && (!relative(at(i.entry), at(x)) || relative(h, bin) && !foraDoHome(bin, at(x))))), k = Object.keys(r).find((x) => /Path$/.test(x) && !/^\/(?!\/)[^@\s\\]*$/.test(r[x] ?? "/")); return p != null || k ? refuse(engine, p != null ? `"${p}" não serve no home ${h}` : `runtime.${k} "${r[k]}" não é caminho do servidor local`) : null;
+export function descritorRecusado(engine, soCaminhos, exigeEntry) { const { homeDir: h, home = h ?? "" } = engine, r = engine.runtime ?? {}, i = engine.install ?? {}, u = homedir(), at = (x) => join(h, `${x}`), s = engine.status === "self-managed"; if (typeof h != "string" || !isAbsolute(h) || foraDoHome(u, join(h, ".."))) return refuse(engine, `home "${home}" não fica dentro de ${u}`); if (!relative(h, dirname(trustPath()))) return refuse(engine, `home "${home}" é a pasta de estado do kit`); if (exigeEntry && i.entry == null) return refuse(engine, "install.entry ausente"); const l = [i.extractTo ?? "bin", i.entry, r.runtimeFile], bin = at(l[0]), p = l.find((x, n) => x != null && (n > 1 || !soCaminhos) && (typeof x != "string" || RUIM.test(x) || foraDoHome(h, !n && s ? x : join(x, "..")) || n == 1 && !s && foraDoHome(bin, at(x)) || n > 1 && (!relative(at(i.entry), at(x)) || relative(h, bin) && !foraDoHome(bin, at(x))))), k = Object.keys(r).find((x) => /Path$/.test(x) && !/^\/(?!\/)[^@\s\\]*$/.test(r[x] ?? "/")); return p != null || k ? refuse(engine, p != null ? `"${p}" não serve no home ${h}` : `runtime.${k} "${r[k]}" não é caminho do servidor local`) : null;
 }
 
 /**
@@ -238,7 +239,7 @@ export async function fetchArtifact(engine, { log = () => {}, destDir: dir = pro
 
 /**
  * Garante o motor instalado. `onBeforeReplace` é o gancho de shutdown do MOTOR (o kit nunca
- * adivinha como derrubar um daemon: quem sabe é o descritor/consumidor). A pasta `extractTo` que já existe é do kit se tem o `entry` ou o `.engine-kit-files.json` que o próprio kit grava nela (prova ligada à pasta; a instalação antiga sem o arquivo só vale com o `entry`); senão é recusada, nunca renomeada nem apagada.
+ * adivinha como derrubar um daemon: quem sabe é o descritor/consumidor). A pasta `extractTo` que já existe é do kit se tem o `entry` ou o `.engine-kit-files.json` que o próprio kit grava nela (prova ligada à pasta; a instalação antiga sem o arquivo só vale com o `entry` e o update a grava; a pasta sem o `entry` e sem o arquivo é recusada de propósito); senão é recusada, nunca renomeada nem apagada. O `entry` do artefato é conferido no staging antes do swap: faltando, a instalação anterior fica.
  * @returns {Promise<{ok:true, entryPath:string, version:string, reused?:boolean, installed?:boolean} | {ok:false, reason:string}>}
  */
 export async function provision(engine, { log = () => {}, allowNetwork = true, onBeforeReplace, idleTimeoutMs, downloadTimeoutMs, fetcher = fetchBuf, trustedKeys, allowDowngrade, exact, keepPrevious, repair, lockStaleMs = LOCK_STALE_MS, lockWaitMs = lockStaleMs, tar, sigstoreRaiz } = {}) { const bad = descritorRecusado(engine, 0, 1); if (bad) return bad; const home = engine.homeDir, binDir = binDirOf(engine), entryPath = join(home, engine.install.entry), lock = join(home, "provision.lock"); const serves = (v) => v && (exact ? v === engine.version : engine.runtime?.updatePath || satisfiesPin(v, engine.version));
@@ -260,7 +261,7 @@ export async function provision(engine, { log = () => {}, allowNetwork = true, o
 
   if (!allowNetwork) return refuse(engine, "ausente/desatualizado e rede desabilitada"); if (engine.status === "pending-release") return refuse(engine, "ainda não publicou release (status: pending-release)");
 
-  let rb; try { rb = !allowDowngrade && !exact && rollbackReason(engine.name, engine.version); } catch (e) { return ko(e.message); } if (rb) return ko(rb);
+  const rb = !allowDowngrade && !exact && rollbackReason(engine.name, engine.version); if (rb) return ko(rb);
 
   const mk = mkdirRefusal(home, engine); if (mk) return mk; if (existsSync(binDir) && !existsSync(entryPath) && !existsSync(join(binDir, FILES_MANIFEST))) return refuse(engine, `${binDir} existe e não é uma instalação do kit (sem o entry nem ${FILES_MANIFEST}): mova ou apague a pasta para o kit instalar`);
 
@@ -282,7 +283,7 @@ export async function provision(engine, { log = () => {}, allowNetwork = true, o
     //      sha256 e pela Ed25519. O package.json do artefato tem de dizer a versão que o registry pede.
     const got = installedVersion(staging); if (got !== engine.version) return abort(`o artefato diz v${got ?? "? (package.json ausente/ilegível)"} e o registry pede v${engine.version} → ABORT`);
 
-    writeFileSync(join(staging, FILES_MANIFEST), JSON.stringify(hashTree(staging)));
+    const m = join(staging, FILES_MANIFEST); try { if (!existsSync(join(staging, relative(binDir, entryPath)))) throw Error(`artefato extraído incompleto (sem ${engine.install.entry})`); rmSync(m, { force: true }); writeFileSync(m, JSON.stringify(hashTree(staging))); } catch (e) { return abort(e.message); }
 
     // A instalação atual sai do caminho por RENAME, não por rmSync: no Windows, com o motor em uso
     // (sem shutdownPath, ou um host segurando o processo), o rmSync apagava metade da pasta antes do
@@ -297,5 +298,5 @@ export async function provision(engine, { log = () => {}, allowNetwork = true, o
       // o reason abaixo diz onde a instalação anterior ficou
       if (aside) try { renameSync(aside, binDir); } catch {} return refuse(engine, `swap falhou (${e.code || e.message})${aside && existsSync(aside) ? `; a instalação anterior está em ${aside}` : ""}`); } if (aside && !keepPrevious) try { rmTree(aside); } catch (e) { say(log, engine, `instalado, mas a versão anterior ficou em ${aside} (${e.code || e.message})`); } dropFile(tgz);
 
-    if (!existsSync(entryPath)) return refuse(engine, `artefato extraído incompleto (sem ${engine.install.entry})`); noteVersion(engine.name, engine.version); noteAttestation(engine.name, auth.atestado); recordSwap(engine.name, from, engine.version, exact ? "version" : from ? "auto-update" : "ensure"); log(`[engine-kit] ${engine.name} instalado em ${binDir} (v${engine.version})`); return { ok: true, entryPath, version: engine.version, installed: true, signed: auth.signed, ...atestadoDe(auth), ...(keepPrevious && aside && { previousDir: aside }) }; } catch (e) { return refuse(engine, `provision falhou: ${e?.message || e}`); } finally { clearInterval(beat); try { closeSync(lockFd); unlinkSync(lock); } catch {} }
+    noteVersion(engine.name, engine.version); noteAttestation(engine.name, auth.atestado); recordSwap(engine.name, from, engine.version, exact ? "version" : from ? "auto-update" : "ensure"); log(`[engine-kit] ${engine.name} instalado em ${binDir} (v${engine.version})`); return { ok: true, entryPath, version: engine.version, installed: true, signed: auth.signed, ...atestadoDe(auth), ...(keepPrevious && aside && { previousDir: aside }) }; } catch (e) { return refuse(engine, `provision falhou: ${e?.message || e}`); } finally { clearInterval(beat); try { closeSync(lockFd); unlinkSync(lock); } catch {} }
 }

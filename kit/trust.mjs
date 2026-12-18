@@ -56,7 +56,7 @@ export const dropStaleLock = (lock, ms) => { try { if (Date.now() - statSync(loc
 export const rotationBlob = (name, key) => Buffer.from(`engine-kit:rotate:${name}:${String(key).toLowerCase()}`);
 
 /** A chave nova é legítima só se `anchor` (a que a máquina já confia) a assinou em `rotation: {from, signature}`. */
-const rotationSigned = (name, publicKey, rotation, anchor) => Boolean(anchor && String(rotation?.from).toLowerCase() === anchor && verifyBlob(rotationBlob(name, publicKey), Buffer.from(String(rotation?.signature), "hex"), anchor).ok);
+const rotationSigned = (name, publicKey, rotation, anchor) => !!(anchor && String(rotation?.from).toLowerCase() === anchor && verifyBlob(rotationBlob(name, publicKey), Buffer.from(String(rotation?.signature), "hex"), anchor).ok);
 
 /** `k` em minúsculas (a chave hex vale sem distinguir caixa); o doctor compara chaves por aqui, como o `checkTrust`. */
 export const lc = (k) => k?.toLowerCase?.();
@@ -100,8 +100,8 @@ export function firstContactKeys(name, registryUrl) { const key = !registryUrl &
 /** Compara versões `x.y.z` numericamente: negativo, zero ou positivo. */
 export const cmpVer = (a, b) => String(a).localeCompare(String(b), "en", { numeric: true });
 
-/** Motivo do ABORT se `version` é menor que a maior já instalada do motor (anti-rollback); falsy se pode seguir. */
-export function rollbackReason(name, version) { const max = readTrust()[name]?.maxVersion; return max && cmpVer(version, max) < 0 && `${name}: v${version} < v${max} já instalada → ABORT (rollback; downgrade só com --version)`; }
+/** Motivo do ABORT se `version` é menor que a maior já instalada do motor (anti-rollback); falsy se pode seguir. Com trust.json ilegível devolve a razão do erro (não lança). */
+export function rollbackReason(name, version) { try { const max = readTrust()[name]?.maxVersion; return max && cmpVer(version, max) < 0 && `${name}: v${version} < v${max} já instalada → ABORT (rollback; downgrade só com --version)`; } catch (e) { return `${name}: ${e.message}`; } }
 
 /** Versão em que o dono fixou o motor nesta máquina (`engine-kit pin`), ou undefined. */
 export const pinOf = (name) => readTrust()[name]?.pin;

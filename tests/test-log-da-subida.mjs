@@ -3,7 +3,8 @@
 // O que precisa ser verdade:
 //   • `lifecycle` grava a saída do motor que sobe em <home>/run/boot.log (a do motor que sobe e a do que morre);
 //   • quando o motor não anuncia no prazo, a razão traz o fim do log com o token do anúncio e as sequências longas omitidos, e diz qual arquivo ler; log vazio diz "(vazio)";
-//   • o motor que morre ao subir encerra a espera na hora (não gasta o `bootTimeoutMs`) e a razão diz "saiu ao subir (código/sinal)" com o fim do log;
+//   • o motor que morre ao subir encerra a espera logo (3 s de janela para um vencedor da corrida anunciar, não o `bootTimeoutMs`) e a razão diz "saiu ao subir (código/sinal)" com o fim do log; se outra instância anuncia nessa janela, o lifecycle devolve esse anúncio;
+//   • o token do anúncio que o motor apagou antes de falhar também é omitido do fim do log;
 //   • o boot.log é de anexar: acima de 64 KiB é aparado (truncado) antes de lançar, no limite e abaixo é preservado; o filho mudo sobre um log antigo mostra "(vazio)", nunca o fim da subida anterior, e o que o filho escreve aparece; `launchDetached` devolve `from`, o tamanho do log antes de lançar, e `fimDoLog` lê dali em diante;
 //   • `fimDoLog` insiste na leitura quando o sistema devolve menos bytes que o pedido;
 //   • `launchDetached` mora no lifecycle (que o runtime já carrega) e o cliente compartilhado o reexporta: é a mesma função; `fimDoLog` também sai do lifecycle;
@@ -113,6 +114,31 @@ console.log("\n== boot.log acima de 64 KiB é aparado antes de lançar ==");
   const boot = L.launchDetached(process.execPath, log, ["-e", "console.log('so-da-subida-nova')"]);
   for (const fim = Date.now() + 15000; !/so-da-subida-nova/.test(readFileSync(log, "utf8")) && Date.now() < fim; await new Promise((r) => setTimeout(r, 100)));
   check("log aparado: o que o filho escreve aparece e o antigo some", boot.from === 0 && readFileSync(log, "utf8").trim() === "so-da-subida-nova" && L.fimDoLog(log, TOKEN, boot.from) === "so-da-subida-nova", readFileSync(log, "utf8").slice(-80));
+}
+
+console.log("\n== o filho que perdeu a corrida e saiu: a espera segue uma janela curta pelo vencedor ==");
+{
+  const m = motor("perdeu-corrida", "process.exit(0);");
+  const anuncio = join(m.engine.homeDir, "run", "daemon.json");
+  const vencedor = setTimeout(() => { mkdirSync(join(m.engine.homeDir, "run"), { recursive: true }); writeFileSync(anuncio, JSON.stringify({ port: 4242, pid: process.pid })); }, 1500);
+  const r = await L.lifecycle(m.engine, m.entry, { healthCheck: async (rt) => (rt.port ? { ok: true } : null), bootTimeoutMs: 20000 });
+  clearTimeout(vencedor);
+  check("o vencedor anuncia depois da saída do filho: o lifecycle o devolve", r.available === true && r.runtime?.port === 4242, JSON.stringify(r));
+}
+
+console.log("\n== o token anunciado e apagado antes da falha também é omitido ==");
+{
+  const m = motor("token-apagado", [
+    'import { mkdirSync, writeFileSync, unlinkSync } from "node:fs";',
+    'import { dirname } from "node:path";',
+    `const f = ${JSON.stringify(join(RUN, "homes", "token-apagado", "run", "daemon.json"))};`,
+    "mkdirSync(dirname(f), { recursive: true });",
+    'writeFileSync(f, JSON.stringify({ shutdownToken: "tk-curto" }));',
+    'console.log("token=tk-curto");',
+    "setTimeout(() => { unlinkSync(f); process.exit(1); }, 1800);",
+  ].join("\n"));
+  const r = await L.lifecycle(m.engine, m.entry, { healthCheck: semSaude, bootTimeoutMs: 20000 });
+  check("o motor anunciou, escreveu o token no log, apagou o anúncio e saiu: a razão não traz o token", r.available === false && /saiu ao subir/.test(r.reason) && /token=\[omitido\]/.test(r.reason) && !r.reason.includes("tk-curto"), JSON.stringify(r));
 }
 
 console.log("\n== motor vivo que não anuncia: vale o prazo ==");

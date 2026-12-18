@@ -21,5 +21,5 @@ export const SIGNING_DIR = join(homedir(), ".engine-signing");
 export const envVarFor = (engine) => `ENGINE_SIGNING_KEY_${String(engine).replace(/-/g, "_").toUpperCase()}`;
 
 /** Caminho canônico da chave privada de um motor (respeita o override por ambiente). */
-export function keyPathFor(engine) { const override = process.env[envVarFor(engine)]?.trim(); if (override) { return override; } return join(SIGNING_DIR, `${engine}_ed25519_private.key`); }
+export function keyPathFor(engine) { const override = process.env[envVarFor(engine)]?.trim(); return override || join(SIGNING_DIR, `${engine}_ed25519_private.key`); }
 
