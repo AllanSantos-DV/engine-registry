@@ -7,6 +7,8 @@
 //     `provision` (antes de qualquer rename ou rmTree) e pelo `lifecycle` (que não lança o executável de fora), sem tocar o que há fora;
 //     o `discover` não lê o anúncio de outro motor por um `runtimeFile` que sobe do home; o motor self-managed também não escapa por `extractTo`;
 //   • o `home` do descritor fica dentro do home do usuário (nunca o próprio home dele, nunca relativo), e isso vale também no `provision`, no `lifecycle` e no `shutdown`, não só no `resolve`;
+//     o `home` igual à pasta de estado do kit (a do trust.json) é recusado com a razão, e o trust.json fica intacto; descritor sem `homeDir` vira recusa, nunca TypeError;
+//   • `healthPath: null` vale como ausente no `discover` (sonda /health, não "null") e `updatePath` sem `runtimeFile` não faz o `update` lançar;
 //   • `entry` e `runtimeFile` vazios ou iguais ao próprio home são recusados; o `runtimeFile` que é o `entry` ou fica dentro da pasta do artefato (que o swap troca) também, salvo a pasta quando ela é o próprio home (self-managed);
 //   • nome reservado de dispositivo do Windows (NUL, CON, COM1...) e `:` em `extractTo`, `entry` e `runtimeFile` são recusados;
 //   • `runtime: null` e caminho do servidor nulo (`shutdownPath: null`) valem como ausentes: o `resolve` não lança;
@@ -14,14 +16,15 @@
 //   • `extractTo`, `entry` e `runtimeFile` com barra final ou com segmento que termina em espaço ou ponto (que o Windows lê como outro nome, `.. ` como o pai) são recusados; `.` e `..` como segmento seguem valendo;
 //   • `shutdownPath`, `updatePath` e `healthPath` que começam com `//` são recusados como os demais;
 //   • o `ensureHome` do cliente compartilhado não lança o executável de um descritor assim;
+//   • o `provision` não troca nem apaga uma pasta existente que não é instalação do kit (sem package.json legível nem o `entry`), como a pasta do usuário que um `extractTo` mal escolhido aponta: recusa com a razão antes de baixar, sem renomear para `.old-<pid>`; a pasta ausente (primeira instalação) e a instalada pelo kit seguem sendo instaladas e atualizadas;
 //   • o descritor legítimo continua passando: todo motor do manifest embarcado resolve (inclusive o self-managed com `extractTo: "."`).
 // Hermético: HOME e ENGINE_KIT_HOME isolados; o daemon "do outro lado" é um servidor HTTP em 127.0.0.1:0; nenhum daemon real é tocado.
 //
 //   node tests/test-descritor-confinado.mjs
 import "./_tmp.mjs";
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { createServer } from "node:http";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
@@ -111,6 +114,8 @@ console.log("\n== o resolve recusa o descritor que escapa ==");
     ["home que é o próprio home do usuário", { home: "~" }, /home "~" não fica dentro de /],
     ["home que sobe do home do usuário", { home: "~/../fora" }, /home "~\/\.\.\/fora" não fica dentro de /],
     ["home relativo", { home: "pasta-relativa" }, /home "pasta-relativa" não fica dentro de /],
+    ["home igual à pasta de estado do kit com runtimeFile trust.json", { home: "~/kit-home", runtime: { runtimeFile: "trust.json" } }, /home "~\/kit-home" é a pasta de estado do kit/],
+    ["home igual à pasta de estado do kit (sem runtimeFile no conflito)", { home: "~/kit-home" }, /home "~\/kit-home" é a pasta de estado do kit/],
     ["home que não é texto", { home: 5 }, /home "5" não fica dentro de /],
     ["install sem entry", { install: { entry: undefined } }, /install\.entry/],
     ["runtimeFile igual ao entry", { runtime: { runtimeFile: "bin/m.mjs" } }, /"bin\/m\.mjs" não serve no home/],
@@ -240,6 +245,30 @@ console.log("\n== o provision recusa antes de renomear ou apagar ==");
   check("nada foi baixado por esses descritores", baixou === 0, `baixou=${baixou}`);
 }
 
+console.log("\n== o provision não troca nem apaga pasta que não é instalação do kit ==");
+{
+  const motor = (nome) => ({ name: nome, version: "1.0.0", kind: "cli", homeDir: join(RUN, "homes", nome), assetName: `${nome}.tgz`, assetUrl: `https://example.invalid/${nome}.tgz`, checksumUrl: `https://example.invalid/${nome}.tgz.sha256`, signatureUrl: `https://example.invalid/${nome}.tgz.sig`, install: { entry: "Projetos/m.mjs", extractTo: "Projetos" } });
+  const alheio = motor("pasta-alheia"), pasta = join(alheio.homeDir, "Projetos");
+  mkdirSync(join(pasta, "meu-app"), { recursive: true });
+  writeFileSync(join(pasta, "meu-app", "dados.txt"), "trabalho do usuário");
+  const antes = baixou, r = await provision(alheio, { fetcher }).catch(lancou);
+  check("pasta existente sem marca do kit: recusa com a razão", r.ok === false && /^pasta-alheia: .*Projetos.*não é uma instalação do kit/.test(r.reason), JSON.stringify(r));
+  check("a pasta do usuário continua intacta, sem .old-<pid>, e nada foi baixado", le(join(pasta, "meu-app", "dados.txt")) === "trabalho do usuário" && !existsSync(`${pasta}.old-${process.pid}`) && baixou === antes, `baixou=${baixou - antes}`);
+
+  const nova = motor("pasta-ausente");
+  const p1 = await provision(nova, { fetcher }).catch(lancou);
+  check("pasta ausente (primeira instalação): instala", p1.ok === true && p1.installed === true && existsSync(join(nova.homeDir, "Projetos", "m.mjs")), JSON.stringify(p1));
+  const p2 = await provision({ ...nova, version: "1.0.0" }, { fetcher, repair: true }).catch(lancou);
+  check("pasta instalada pelo kit: troca (reinstala sobre a instalação anterior)", p2.ok === true && p2.installed === true, JSON.stringify(p2));
+
+  const quebrada = motor("pasta-quebrada");
+  mkdirSync(join(quebrada.homeDir, "Projetos"), { recursive: true });
+  writeFileSync(join(quebrada.homeDir, "Projetos", "m.mjs"), "");
+  writeFileSync(join(quebrada.homeDir, "Projetos", "package.json"), "{corrompido");
+  const p3 = await provision(quebrada, { fetcher }).catch(lancou);
+  check("instalação do kit com package.json ilegível (tem o entry): reprovisiona", p3.ok === true && p3.installed === true, JSON.stringify(p3));
+}
+
 console.log("\n== o home fora do home do usuário é recusado no provision, no lifecycle e no shutdown, não só no resolve ==");
 {
   const fora = (nome) => join(RUN, "..", `${nome}-fora`);
@@ -284,6 +313,61 @@ console.log("\n== o ensureHome não sobe o executável de um descritor que escap
   check("recusa citando o caminho que escapa", h.ok === false && /fora-client\.mjs/.test(h.reason) && /não serve no home/.test(h.reason), JSON.stringify(h));
   check("nada foi lançado", lancados.length === 0 && !existsSync(marcador), JSON.stringify(lancados));
   registro.close();
+}
+
+console.log("\n== home igual à pasta de estado do kit: o trust.json não é tocado e o descritor sem homeDir não lança ==");
+{
+  const trust = join(KIT_HOME, "trust.json");
+  writeFileSync(trust, '{"x":1}');
+  const e = { name: "estado", kind: "daemon", homeDir: KIT_HOME, runtime: { ...RUNTIME, runtimeFile: "trust.json" }, install: { entry: "bin/m.mjs" } };
+  const l = await lifecycle(e, join(KIT_HOME, "bin", "m.mjs"), { healthCheck: async () => null, bootTimeoutMs: 500 }).catch(lancou);
+  check("lifecycle: recusa dizendo que o home é a pasta de estado do kit", l.available === false && /pasta de estado do kit/.test(l.reason), JSON.stringify(l));
+  const s = await shutdown(e, { timeoutMs: 500 }).catch(lancou);
+  check("shutdown: recusa dizendo que o home é a pasta de estado do kit", s.ok === false && /pasta de estado do kit/.test(s.reason), JSON.stringify(s));
+  const p = await provision({ ...e, version: "1.0.0", assetName: "e.tgz", assetUrl: "https://example.invalid/e.tgz", checksumUrl: "https://example.invalid/e.tgz.sha256", signatureUrl: "https://example.invalid/e.tgz.sig" }, { fetcher }).catch(lancou);
+  check("provision: recusa dizendo que o home é a pasta de estado do kit", p.ok === false && /pasta de estado do kit/.test(p.reason), JSON.stringify(p));
+  check("o trust.json continua lá", le(trust) === '{"x":1}', le(trust));
+
+  const sem = { name: "sem-home", kind: "daemon", runtime: RUNTIME, install: { entry: "bin/m.mjs" } };
+  const rs = await shutdown(sem, { timeoutMs: 500 }).catch(lancou);
+  check("shutdown sem homeDir: recusa com a razão, não lança", rs.ok === false && /^sem-home: /.test(rs.reason), JSON.stringify(rs));
+  const rl = await lifecycle(sem, join(RUN, "x.mjs"), { healthCheck: async () => null, bootTimeoutMs: 500 }).catch(lancou);
+  check("lifecycle sem homeDir: recusa com a razão, não lança", rl.available === false && /^sem-home: /.test(rl.reason), JSON.stringify(rl));
+  const rp = await provision({ ...sem, version: "1.0.0", assetName: "s.tgz" }, { fetcher }).catch(lancou);
+  check("provision sem homeDir: recusa com a razão, não lança", rp.ok === false && /^sem-home: /.test(rp.reason), JSON.stringify(rp));
+}
+
+console.log("\n== healthPath nulo no discover vale como ausente (/health) ==");
+{
+  const pedidos = [];
+  const daemon = await escuta(0, (q, res) => { pedidos.push(q.url); res.writeHead(q.url === "/health" ? 200 : 404).end("ok"); });
+  const e = entrada("hp-nulo", { runtime: { healthPath: null } });
+  const anuncio = join(RUN, ".hp-nulo", "run");
+  mkdirSync(anuncio, { recursive: true });
+  writeFileSync(join(anuncio, "daemon.json"), JSON.stringify({ url: `http://127.0.0.1:${daemon.address().port}`, pid: process.pid }));
+  const d = await discover("hp-nulo", { manifest: { engines: [e] } }).catch(lancou);
+  check("o discover sonda /health e acha o daemon vivo", d.ok === true && pedidos.includes("/health"), JSON.stringify({ d, pedidos }));
+  daemon.close();
+}
+
+console.log("\n== updatePath sem runtimeFile: o update não lança ==");
+{
+  const kc = join(RUN, "kit-copia");
+  cpSync(new URL("../kit", import.meta.url), join(kc, "kit"), { recursive: true });
+  const manifesto = JSON.parse(readFileSync(new URL("../manifest.json", import.meta.url), "utf8"));
+  const alvo = manifesto.engines.find((x) => x.runtime?.updatePath);
+  delete alvo.runtime.runtimeFile;
+  writeFileSync(join(kc, "manifest.json"), JSON.stringify(manifesto));
+  writeFileSync(join(kc, "package.json"), readFileSync(new URL("../package.json", import.meta.url)));
+  const daemon = await escuta(0, (q, res) => res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ state: "up-to-date" })));
+  const casa = alvo.home.replace(/^~[/\\]?/, `${RUN}/`);
+  mkdirSync(casa, { recursive: true });
+  writeFileSync(join(casa, "runtime.json"), JSON.stringify({ url: `http://127.0.0.1:${daemon.address().port}`, pid: process.pid, [alvo.runtime.shutdownTokenField]: "TOKEN-FICTICIO-4" }));
+  const script = join(kc, "roda.mjs");
+  writeFileSync(script, `import { updateCommand } from "./kit/inspect.mjs"; try { console.log(JSON.stringify(await updateCommand(${JSON.stringify(alvo.name)}))); } catch (e) { console.log(JSON.stringify({ lancou: e.message })); }`);
+  const out = await new Promise((ok) => execFile(process.execPath, [script], { env: { ...process.env, HOME: RUN, USERPROFILE: RUN, ENGINE_KIT_HOME: KIT_HOME }, windowsHide: true }, (err, so, se) => ok(so || se || String(err))));
+  check("o update usa runtime.json como o discover e segue, em vez de lançar", /"ok":true/.test(out) && !/lancou/.test(out), out);
+  daemon.close();
 }
 
 process.exit(failures ? 1 : 0);

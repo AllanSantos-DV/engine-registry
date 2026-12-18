@@ -94,21 +94,18 @@ export async function shutdown(engine, { log = () => {}, timeoutMs = 90000, wait
  * @param {{registryUrl?:string, manifest?:object, log?:(m:string)=>void}} [opts]
  * @returns {Promise<{ok:true, stopped:boolean, staleCache?:true} | {ok:false, reason:string}>} nunca lança; `staleCache` = registry inacessível, descritor do cache.
  */
-export async function stopEngine(name, { registryUrl, manifest, log } = {}) { const r = await resolve(name, { registryUrl, refresh: true, ...(manifest && { manifest }) }); if (!r.ok) { return r; } if (!r.engine.runtime?.shutdownPath) {
-    const por = r.engine.kind === "cli" ? "é kind=cli, roda por evento e não tem processo para desligar" : "o kit não sabe desligá-lo (quem o sobe é o consumidor ou o próprio motor)"; return { ok: false, reason: `${name} não declara shutdownPath no registry: ${por}` };
-  } const s = await shutdown(r.engine, { log, semRelaunch: true }); return s.ok && r.engine.staleCache ? { ...s, staleCache: true } : s;
+export async function stopEngine(name, { registryUrl, manifest, log } = {}) { const r = await resolve(name, { registryUrl, refresh: true, ...(manifest && { manifest }) }); if (!r.ok) { return r; } if (!r.engine.runtime?.shutdownPath) { const por = r.engine.kind === "cli" ? "é kind=cli, roda por evento e não tem processo para desligar" : "o kit não sabe desligá-lo (quem o sobe é o consumidor ou o próprio motor)"; return { ok: false, reason: `${name} não declara shutdownPath no registry: ${por}` }; } const s = await shutdown(r.engine, { log, semRelaunch: true }); return s.ok && r.engine.staleCache ? { ...s, staleCache: true } : s;
 }
 
 /** Sobe o executável (com `args`, p.ex. o script que o node executa; `opts` são opções do `spawn`, como `cwd` e `env`), sem janela, com a saída no fim de `log`; o log acima de 64 KiB é truncado antes de lançar (o de um daemon vivo também: ele segue anexando no fim); devolve `{pid, from, dead}`: `from` é o tamanho do log antes de lançar (`fimDoLog` lê dali em diante) e `dead` ganha a causa se o processo morrer. */
-export const launchDetached = (entryPath, log, args = [], opts) => { mkdirSync(join(log, ".."), { recursive: true }); const fd = openSync(log, "a"), n = statSync(log).size, from = n > 65536 ? (truncateSync(log), 0) : n, c = spawn(entryPath, args, { detached: true, stdio: ["ignore", fd, fd], windowsHide: true, ...opts });
-  const boot = { pid: c.pid, from }; c.once("exit", (code, signal) => { boot.dead = { code, signal }; }).once("error", (e) => { boot.dead = { error: e?.cause?.code ?? e?.message ?? String(e) }; }); closeSync(fd); c.unref(); return boot;
+export const launchDetached = (entryPath, log, args = [], opts) => { mkdirSync(join(log, ".."), { recursive: true }); const fd = openSync(log, "a"), n = statSync(log).size, from = n > 65536 ? (truncateSync(log), 0) : n, c = spawn(entryPath, args, { detached: true, stdio: ["ignore", fd, fd], windowsHide: true, ...opts }); const boot = { pid: c.pid, from }; c.once("exit", (code, signal) => { boot.dead = { code, signal }; }).once("error", (e) => { boot.dead = { error: e?.cause?.code ?? e?.message ?? String(e) }; }); closeSync(fd); c.unref(); return boot;
 };
 
 /** Tira do texto o `token` do anúncio do daemon e qualquer sequência de 24+ caracteres `[A-Za-z0-9+/=_-]` (hexadecimal, base64 e token de URL podem ser segredo). */
 export const omitir = (texto, token) => (token ? texto.replaceAll(String(token), "[omitido]") : texto).replace(/[A-Za-z0-9+/=_-]{24,}/g, "[omitido]");
 
 /** O fim do log a partir do byte `from` (0: o log todo), até 5 linhas e 400 caracteres numa linha só, sem segredo; lê no máximo os últimos 64 KiB. `""` se o log não existe ou não abre. */
-export const fimDoLog = (log, token, from = 0) => { try { const n = statSync(log).size, at = Math.max(from, n - 65536), b = Buffer.alloc(n - at), fd = openSync(log); try { readSync(fd, b, { position: at }); } finally { closeSync(fd); } return omitir(String(b).trim().split("\n").slice(-5).join(" | "), token).slice(-400); } catch { return ""; } };
+export const fimDoLog = (log, token, from = 0) => { try { const n = statSync(log).size, at = Math.max(from, n - 65536), b = Buffer.alloc(n - at), fd = openSync(log); try { for (let k = 1, o = 0; k && o < b.length; o += k) { k = readSync(fd, b, o, b.length - o, at + o); } } finally { closeSync(fd); } return omitir(String(b).trim().split("\n").slice(-5).join(" | "), token).slice(-400); } catch { return ""; } };
 
 /** O texto de um filho lançado que saiu (o `dead` do `launchDetached`): "saiu ao subir (código N | sinal S | causa do erro)". */
 export const saiuAoSubir = ({ code, signal, error }) => `saiu ao subir (${error ?? (signal ? `sinal ${signal}` : `código ${code}`)})`;
@@ -134,9 +131,7 @@ export async function lifecycle(engine, entryPath, { healthCheck, log = () => {}
 
   // 2) SOBE. A corrida por singleton é resolvida DENTRO do motor (port-lock/bind); quem perde sai.
   // Ambiente limpo (fora do fork do host), saída em `bootLog`.
-  const bad = descritorRecusado(engine); if (bad) { return unavailable(bad.reason); } const bootLog = join(engine.homeDir, "run", "boot.log"); let boot;
-  try { boot = launchDetached(nodePath, bootLog, [entryPath], { env: { ...process.env, NODE_OPTIONS: "", COPILOT_SDK_PATH: "", ...env } }); log(`[engine-kit] motor disparado: ${nodePath} ${entryPath}`); } catch (e) { log(`[engine-kit] falha ao subir motor (sinalizado): ${e?.message || e}`); return unavailable(`${engine.name}: spawn falhou`); }
+  const bad = descritorRecusado(engine); if (bad) { return unavailable(bad.reason); } const bootLog = join(engine.homeDir, "run", "boot.log"); let boot; try { boot = launchDetached(nodePath, bootLog, [entryPath], { env: { ...process.env, NODE_OPTIONS: "", COPILOT_SDK_PATH: "", ...env } }); log(`[engine-kit] motor disparado: ${nodePath} ${entryPath}`); } catch (e) { log(`[engine-kit] falha ao subir motor (sinalizado): ${e?.message || e}`); return unavailable(`${engine.name}: spawn falhou`); }
 
-  for (const fim = Date.now() + bootTimeoutMs; ; await sleep(1000)) { const saiu = boot.dead, up = await findAlive(engine, healthCheck); if (up) { return { available: true, ...up }; } if (saiu || Date.now() >= fim) { break; } }
-  return unavailable(`${engine.name}: ${boot.dead ? saiuAoSubir(boot.dead) : `não anunciou em ${bootTimeoutMs}ms`}; fim de ${bootLog}: ${fimDoLog(bootLog, readRuntime(engine)?.[engine.runtime?.shutdownTokenField], boot.from) || "(vazio)"}`);
+  for (const fim = Date.now() + bootTimeoutMs; ; await sleep(1000)) { const saiu = boot.dead, up = await findAlive(engine, healthCheck); if (up) { return { available: true, ...up }; } if (saiu || Date.now() >= fim) { break; } } return unavailable(`${engine.name}: ${boot.dead ? saiuAoSubir(boot.dead) : `não anunciou em ${bootTimeoutMs}ms`}; fim de ${bootLog}: ${fimDoLog(bootLog, readRuntime(engine)?.[engine.runtime?.shutdownTokenField], boot.from) || "(vazio)"}`);
 }

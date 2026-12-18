@@ -37,7 +37,7 @@ export async function discover(name, { manifest = bundledManifest() } = {}) {
   const url = rt?.url ?? (port === undefined ? null : `http://127.0.0.1:${port}`);
   if (!url) { return { ok: false, reason: `${name} sem anúncio em ${file}: não está instalado ou não subiu → ${fix(name)}` }; }
   if (!rt.url && !(port > 0 && port < 65536 && Number.isInteger(port))) { return { ok: false, reason: `${name}: porta inválida ${JSON.stringify(port)} em ${file} (1..65535) → ${fix(name)}` }; }
-  if (!(await probeHealth(url, r.engine.runtime?.healthPath)).ok) { return { ok: false, reason: `${name}: o anúncio em ${file} aponta ${url}, que não responde${rt.pid ? ` (pid ${rt.pid})` : ""} → ${fix(name)}` }; }
+  if (!(await probeHealth(url, r.engine.runtime?.healthPath ?? "/health")).ok) { return { ok: false, reason: `${name}: o anúncio em ${file} aponta ${url}, que não responde${rt.pid ? ` (pid ${rt.pid})` : ""} → ${fix(name)}` }; }
   return { ok: true, url, shutdownToken: rt[r.engine.runtime?.shutdownTokenField], version: rt.version, pid: rt.pid, engine: r.engine };
 }
 

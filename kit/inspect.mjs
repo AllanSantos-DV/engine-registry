@@ -295,7 +295,7 @@ export async function updateCommand(name, { check = false } = {}) {
   if (!d.ok) { return { ok: false, reason: d.reason }; }
   const rt = d.engine.runtime ?? {};
   if (!rt.updatePath) { return { ok: false, reason: `${name} não tem updater próprio (runtime.updatePath); o kit o atualiza: engine-kit ensure ${name}` }; }
-  const file = join(d.engine.homeDir, rt.runtimeFile);
+  const file = join(d.engine.homeDir, rt.runtimeFile ?? "runtime.json");
   if (!d.shutdownToken) { return { ok: false, reason: `${name}: o anúncio ${file} não traz ${rt.shutdownTokenField}; sem ele o motor recusa o pedido` }; }
   let res;
   try {

@@ -29,6 +29,9 @@ export const SUPPORTED_ALGORITHMS = ["ed25519-sha256-raw"]; export const DEFAULT
 // prefixos de 12 e 16 bytes, seguidos dos 32 bytes crus da chave
 const SPKI_PREFIX = Buffer.from("302a300506032b6570032100", "hex"), PKCS8_PREFIX = Buffer.from("302e020100300506032b657004220420", "hex");
 
+/** Resultado de recusa sem prefixo de motor: `{ ok:false, reason }`. */
+export const ko = (reason) => ({ ok: false, reason });
+
 /** SHA-256 de `data` (Buffer de 32 bytes, ou string no `encoding` pedido). */
 export const sha256 = (data, encoding) => createHash("sha256").update(data).digest(encoding);
 
@@ -47,8 +50,7 @@ export function publicKeyFromHex(hex) { return createPublicKey({ key: Buffer.con
 export function privateKeyFromHex(hex) { return createPrivateKey({ key: Buffer.concat([PKCS8_PREFIX, rawOf(hex, "privada")]), format: "der", type: "pkcs8" }); }
 
 /** Gera um par novo. Devolve as duas metades em hex cru (32 bytes cada). */
-export function generateKeyPairHex() { const { publicKey, privateKey } = generateKeyPairSync("ed25519"), pub = spkiRaw(publicKey); const priv = privateKey.export({ type: "pkcs8", format: "der" }).subarray(PKCS8_PREFIX.length);
-  if (pub.length !== RAW_KEY_BYTES || priv.length !== RAW_KEY_BYTES) { throw new Error(`envelope DER inesperado (pub=${pub.length}B, priv=${priv.length}B) — Node incompatível`); } return { publicKeyHex: pub.toString("hex"), privateKeyHex: priv.toString("hex") };
+export function generateKeyPairHex() { const { publicKey, privateKey } = generateKeyPairSync("ed25519"), pub = spkiRaw(publicKey); const priv = privateKey.export({ type: "pkcs8", format: "der" }).subarray(PKCS8_PREFIX.length); if (pub.length !== RAW_KEY_BYTES || priv.length !== RAW_KEY_BYTES) { throw new Error(`envelope DER inesperado (pub=${pub.length}B, priv=${priv.length}B) — Node incompatível`); } return { publicKeyHex: pub.toString("hex"), privateKeyHex: priv.toString("hex") };
 }
 
 /** Deriva a chave PÚBLICA (hex cru) a partir da privada — para provar a assinatura aqui mesmo. */
@@ -62,9 +64,7 @@ export function signBlob(blob, privateKeyHex) { const key = privateKeyFromHex(pr
  * download em fluxo sem tê-lo inteiro em memória. FAIL-CLOSED — qualquer dúvida é `false`.
  * @returns {{ok:true} | {ok:false, reason:string}} nunca lança.
  */
-export function verifyDigest(digest, signature, publicKeyHex, { algorithm = DEFAULT_ALGORITHM } = {}) { if (!SUPPORTED_ALGORITHMS.includes(algorithm)) { return { ok: false, reason: `algoritmo de assinatura desconhecido "${algorithm}" (suportados: ${SUPPORTED_ALGORITHMS.join(", ")}) → ABORT` }; }
-  if (!isHexKey(publicKeyHex)) { return { ok: false, reason: "chave pública ausente/malformada no registry (esperado 64 chars hex) → ABORT" }; } const sig = Buffer.from(signature ?? []); if (sig.length !== SIGNATURE_BYTES) { return { ok: false, reason: `sidecar .sig com ${sig.length} bytes (esperado ${SIGNATURE_BYTES} crus, sem base64) → ABORT` }; }
-  try { if (edVerify(null, digest, publicKeyFromHex(publicKeyHex), sig)) { return { ok: true }; } return { ok: false, reason: "assinatura Ed25519 NÃO confere — artefato não veio de quem detém a chave privada → ABORT" }; } catch (e) { return { ok: false, reason: `verificação de assinatura falhou: ${e?.message || e} → ABORT` }; }
+export function verifyDigest(digest, signature, publicKeyHex, { algorithm = DEFAULT_ALGORITHM } = {}) { if (!SUPPORTED_ALGORITHMS.includes(algorithm)) { return ko(`algoritmo de assinatura desconhecido "${algorithm}" (suportados: ${SUPPORTED_ALGORITHMS.join(", ")}) → ABORT`); } if (!isHexKey(publicKeyHex)) { return ko("chave pública ausente/malformada no registry (esperado 64 chars hex) → ABORT"); } const sig = Buffer.from(signature ?? []); if (sig.length !== SIGNATURE_BYTES) { return ko(`sidecar .sig com ${sig.length} bytes (esperado ${SIGNATURE_BYTES} crus, sem base64) → ABORT`); } try { if (edVerify(null, digest, publicKeyFromHex(publicKeyHex), sig)) { return { ok: true }; } return ko("assinatura Ed25519 NÃO confere — artefato não veio de quem detém a chave privada → ABORT"); } catch (e) { return ko(`verificação de assinatura falhou: ${e?.message || e} → ABORT`); }
 }
 
 /** LADO CONSUMIDOR: verifica a assinatura de um artefato em memória (hash-then-sign). Mesmo contrato de {@link verifyDigest}. */

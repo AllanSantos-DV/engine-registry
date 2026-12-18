@@ -5,6 +5,7 @@
 //   • quando o motor não anuncia no prazo, a razão traz o fim do log com o token do anúncio e as sequências longas omitidos, e diz qual arquivo ler; log vazio diz "(vazio)";
 //   • o motor que morre ao subir encerra a espera na hora (não gasta o `bootTimeoutMs`) e a razão diz "saiu ao subir (código/sinal)" com o fim do log;
 //   • o boot.log é de anexar: acima de 64 KiB é aparado (truncado) antes de lançar, no limite e abaixo é preservado; o filho mudo sobre um log antigo mostra "(vazio)", nunca o fim da subida anterior, e o que o filho escreve aparece; `launchDetached` devolve `from`, o tamanho do log antes de lançar, e `fimDoLog` lê dali em diante;
+//   • `fimDoLog` insiste na leitura quando o sistema devolve menos bytes que o pedido;
 //   • `launchDetached` mora no lifecycle (que o runtime já carrega) e o cliente compartilhado o reexporta: é a mesma função; `fimDoLog` também sai do lifecycle;
 //   • `engine-kit log <motor>` só lê: mostra o fim do boot.log sem segredo (também de um log grande), diz com clareza quando não há log, tem --json, recusa motor fora do manifest e flag alheia;
 //   • o verbo está no uso, no completion (com os motores), no README e no backlog.
@@ -148,6 +149,13 @@ console.log("\n== launchDetached e fimDoLog ==");
   syncBuiltinESMExports();
   check("fimDoLog: log grande lê só o fim, sem carregar o arquivo inteiro, e devolve as últimas linhas", !lidos.includes(grande) && fimGrande === "[omitido] | linha-final-1 | linha-final-2", `lidos=${lidos.includes(grande)} ${fimGrande}`);
   check("fimDoLog: com from perto do fim, lê dali em diante", fimDali === "linha-final-2", fimDali);
+  const lerReal = fs.readSync, curto = (fd, b, ...a) => { const [o = 0, l = b.length - o, p = null] = a[0] !== null && typeof a[0] == "object" ? [a[0].offset, a[0].length, a[0].position] : a; return lerReal(fd, b, o, Math.min(l, 7), p); };
+  fs.readSync = curto;
+  syncBuiltinESMExports();
+  const fimCurto = L.fimDoLog(log, TOKEN), fimCurtoGrande = L.fimDoLog(grande, TOKEN, 0);
+  fs.readSync = lerReal;
+  syncBuiltinESMExports();
+  check("fimDoLog: leitura que devolve menos bytes que o pedido não deixa o fim cortado nem com bytes nulos", fimCurto === "tres | quatro | cinco | seis | segredo [omitido]" && fimCurtoGrande === "[omitido] | linha-final-1 | linha-final-2", JSON.stringify({ fimCurto, fimCurtoGrande }).slice(0, 200));
 }
 
 console.log("\n== engine-kit log <motor> ==");

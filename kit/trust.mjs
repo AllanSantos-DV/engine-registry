@@ -17,7 +17,7 @@
 //     TUF) fecha isso, e essa é decisão de produto — está registrada, não esquecida.
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { verifyBlob } from "./signature.mjs";
+import { verifyBlob, ko } from "./signature.mjs";
 import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, openSync, closeSync, unlinkSync, statSync, appendFileSync, copyFileSync } from "node:fs";
 
 // Lido a CADA chamada, não no import: assim um teste (ou um consumidor com HOME próprio) pode
@@ -30,8 +30,7 @@ const trustDir = () => process.env.ENGINE_KIT_HOME || join(homedir(), ".engine-k
  * Lê a raiz de confiança; ausente é `{}`. Existente e ilegível LANÇA: devolver `{}` faria a próxima gravação apagar
  * a chave do primeiro contato, a maior versão vista e o pin dos outros motores.
  */
-export function readTrust() { const f = trustPath(); if (!existsSync(f)) return {}; try { const v = JSON.parse(readFileSync(f, "utf8")); if (v && typeof v == "object" && !Array.isArray(v)) return v; } catch {} const bak = `${f}.bak`;
-  throw Error(`${f} ilegível: nada foi gravado; ${existsSync(bak) ? `restaure a cópia: copie ${bak} sobre ${f}; só se ela também falhar, apague-o de propósito` : `não há ${bak} para restaurar; corrija-o ou apague-o de propósito`} (apagar perde chaves e pins)`);
+export function readTrust() { const f = trustPath(); if (!existsSync(f)) return {}; try { const v = JSON.parse(readFileSync(f, "utf8")); if (v && typeof v == "object" && !Array.isArray(v)) return v; } catch {} const bak = `${f}.bak`; throw Error(`${f} ilegível: nada foi gravado; ${existsSync(bak) ? `restaure a cópia: copie ${bak} sobre ${f}; só se ela também falhar, apague-o de propósito` : `não há ${bak} para restaurar; corrija-o ou apague-o de propósito`} (apagar perde chaves e pins)`);
 }
 
 /**
@@ -44,8 +43,7 @@ export function readTrust() { const f = trustPath(); if (!existsSync(f)) return 
  */
 export function updateEntry(name, change) { mkdirSync(trustDir(), { recursive: true }); const lock = `${trustPath()}.lock`, nap = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); for (let i = 0; ; i++) { try { closeSync(openSync(lock, "wx")); break; } catch (e) {
       // EPERM: Windows, lock em remoção
-      if ((e.code !== "EEXIST" && e.code !== "EPERM") || i > 250) { throw e; } dropStaleLock(lock, 10000); nap(20); } } const tmp = `${trustPath()}.${process.pid}.tmp`;
-  try { const store = readTrust(), next = change(store[name]); writeFileSync(tmp, JSON.stringify({ ...store, [name]: next }, null, 2)); copyFileSync(tmp, `${trustPath()}.bak`); for (let t = 1; ; nap(50 * t++)) { try { renameSync(tmp, trustPath()); break; } catch (e) { if (t >= 8 || !/^(EBUSY|EPERM|EACCES)$/.test(e.code)) { throw e; } } } return next; } finally { [lock, tmp].forEach(dropFile); }
+      if ((e.code !== "EEXIST" && e.code !== "EPERM") || i > 250) { throw e; } dropStaleLock(lock, 10000); nap(20); } } const tmp = `${trustPath()}.${process.pid}.tmp`; try { const store = readTrust(), next = change(store[name]); writeFileSync(tmp, JSON.stringify({ ...store, [name]: next }, null, 2)); copyFileSync(tmp, `${trustPath()}.bak`); for (let t = 1; ; nap(50 * t++)) { try { renameSync(tmp, trustPath()); break; } catch (e) { if (t >= 8 || !/^(EBUSY|EPERM|EACCES)$/.test(e.code)) { throw e; } } } return next; } finally { [lock, tmp].forEach(dropFile); }
 }
 
 /** Remove o arquivo `p`; ausente não é erro. */
@@ -58,7 +56,7 @@ export const dropStaleLock = (lock, ms) => { try { if (Date.now() - statSync(loc
 export const rotationBlob = (name, key) => Buffer.from(`engine-kit:rotate:${name}:${String(key).toLowerCase()}`);
 
 /** A chave nova é legítima só se `anchor` (a que a máquina já confia) a assinou em `rotation: {from, signature}`. */
-const rotationSigned = (name, publicKey, rotation, anchor) => Boolean(anchor && String(rotation?.from).toLowerCase() === anchor.toLowerCase() && verifyBlob(rotationBlob(name, publicKey), Buffer.from(String(rotation?.signature), "hex"), anchor).ok);
+const rotationSigned = (name, publicKey, rotation, anchor) => Boolean(anchor && String(rotation?.from).toLowerCase() === anchor && verifyBlob(rotationBlob(name, publicKey), Buffer.from(String(rotation?.signature), "hex"), anchor).ok);
 
 /** `k` em minúsculas (a chave hex vale sem distinguir caixa); o doctor compara chaves por aqui, como o `checkTrust`. */
 export const lc = (k) => k?.toLowerCase?.();
@@ -68,14 +66,11 @@ export const lc = (k) => k?.toLowerCase?.();
  * assinada pela chave que a máquina já confia (fixada ou gravada); sem isso é ABORT.
  * @returns {{ok:true, tofu:boolean, rotated?:boolean} | {ok:false, reason:string}} lança só com trust.json ilegível (`readTrust`).
  */
-export function checkTrust(engineName, publicKey, { trustedKeys, rotation, plano, por = "consumidor" } = {}) { publicKey = lc(publicKey); const pinned = lc(trustedKeys?.[engineName]);
-  if (pinned && pinned !== publicKey && !rotationSigned(engineName, publicKey, rotation, pinned)) { return { ok: false, reason: `${engineName}: chave do registry ≠ chave FIXADA pelo ${por} → ABORT (registry pode estar comprometido)` }; }
+export function checkTrust(engineName, publicKey, { trustedKeys, rotation, plano, por = "consumidor" } = {}) { publicKey = lc(publicKey); const pinned = lc(trustedKeys?.[engineName]); if (pinned && pinned !== publicKey && !rotationSigned(engineName, publicKey, rotation, pinned)) { return ko(`${engineName}: chave do registry ≠ chave FIXADA pelo ${por} → ABORT (registry pode estar comprometido)`); }
 
-  const store = readTrust(), known = lc(store[engineName]?.publicKey); const mudou = () => ({ ok: false, reason: `${engineName}: a chave pública MUDOU desde a primeira instalação sem rotação assinada pela chave anterior → ABORT. Rotação legítima exige que o registry publique a assinatura da chave antiga; se você não rotacionou, ele pode estar comprometido (entrada em ${trustPath()}).` });
+  const store = readTrust(), known = lc(store[engineName]?.publicKey); const mudou = () => ko(`${engineName}: a chave pública MUDOU desde a primeira instalação sem rotação assinada pela chave anterior → ABORT. Rotação legítima exige que o registry publique a assinatura da chave antiga; se você não rotacionou, ele pode estar comprometido (entrada em ${trustPath()}).`);
   // Não poder gravar a raiz não impede a instalação, mas vira `saved:false`: a próxima execução repete o TOFU.
-  const grava = (change, ok) => { if (plano) { return ok; } try { return lc(updateEntry(engineName, change).publicKey) === publicKey ? ok : mudou(); } catch { return { ...ok, saved: false }; } };
-  if (known && known !== publicKey) { if (!rotationSigned(engineName, publicKey, rotation, known)) { return mudou(); } return grava((e) => (lc(e?.publicKey) === known ? { ...e, publicKey, rotatedFrom: known, rotatedAt: new Date().toISOString() } : e), { ok: true, tofu: false, rotated: true }); }
-  if (known) return { ok: true, tofu: false }; return grava((e) => (e?.publicKey ? e : { ...e, publicKey, firstSeen: new Date().toISOString(), source: pinned ? "pinned" : "tofu" }), { ok: true, tofu: true });
+  const grava = (change, ok) => { if (plano) { return ok; } try { return lc(updateEntry(engineName, change).publicKey) === publicKey ? ok : mudou(); } catch { return { ...ok, saved: false }; } }; if (known && known !== publicKey) { if (!rotationSigned(engineName, publicKey, rotation, known)) { return mudou(); } return grava((e) => (lc(e?.publicKey) === known ? { ...e, publicKey, rotatedFrom: known, rotatedAt: new Date().toISOString() } : e), { ok: true, tofu: false, rotated: true }); } if (known) return { ok: true, tofu: false }; return grava((e) => (e?.publicKey ? e : { ...e, publicKey, firstSeen: new Date().toISOString(), source: pinned ? "pinned" : "tofu" }), { ok: true, tofu: true });
 }
 
 /** `history.jsonl`, ao lado do `trust.json`: uma linha JSON por troca de versão. */
@@ -115,7 +110,7 @@ export const pinOf = (name) => readTrust()[name]?.pin;
  * Fixa (`version`) ou solta (null) um motor em trust.json; os outros motores não mudam.
  * @returns {{ok:true, was:string|null} | {ok:false, reason:string}} `was` = pin anterior; nunca lança.
  */
-export function setPin(name, version) { try { if (!version && !pinOf(name)) { return { ok: true, was: null }; } let was = null; updateEntry(name, (e) => { const entry = { ...e }; was = entry.pin ?? null; if (version) { entry.pin = version; } else { delete entry.pin; } return entry; }); return { ok: true, was }; } catch (e) { return { ok: false, reason: e.message }; } }
+export function setPin(name, version) { try { if (!version && !pinOf(name)) { return { ok: true, was: null }; } let was = null; updateEntry(name, (e) => { const entry = { ...e }; was = entry.pin ?? null; if (version) { entry.pin = version; } else { delete entry.pin; } return entry; }); return { ok: true, was }; } catch (e) { return ko(e.message); } }
 
 /** Grava a identidade do atestado Sigstore que conferiu na instalação do motor (`{repositorio, workflow, ref, integradoEm}`); sem atestado, apaga a de uma instalação anterior. Nunca lança: a falha vale na próxima instalação. */
 export function noteAttestation(name, atestado) { try { updateEntry(name, (e) => ({ ...e, attestation: atestado })); } catch {} }
