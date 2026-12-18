@@ -13,6 +13,7 @@
 //   npx engine-kit fetch <motor|app> --dry-run [--json]  # mostra versão, artefato, tamanho e destino, sem baixar o artefato nem criar a pasta
 //   npx engine-kit versions <motor|app> [--json]      # as versões que o kit conhece do motor (a do registry, a instalada, a fixada)
 //   npx engine-kit list [--json] [--apps]             # motores do pacote, plataformas que atendem e o que está instalado aqui
+//   npx engine-kit list --registry [--registry-url <url>] [--apps] [--json]  # o catálogo que o registry publica, marcado contra o manifest embarcado (novo, difere, igual)
 //   npx engine-kit doctor [--fix|--verify] [--engine <motor>]  # concilia os motores instalados com o registry
 //   npx engine-kit doctor --fix --dry-run [--json]    # o que o --fix faria (instalar, atualizar, reparar, pular, sobras), sem tocar em nada
 //   npx engine-kit doctor --exit-por-erro             # o exit 1 só para ERRO, ILEGÍVEL e ADULTERADO (motor ausente ou velho sai com 0)
@@ -34,7 +35,7 @@
 // ENGINE_KIT_NO_AUTO_UPDATE=1 desliga os dois e deixa só o aviso de versão nova (ver update.mjs).
 // Exit code: 0 = motor instalado (ou reusado). 1 = recusou/falhou, com o motivo na saída de erro.
 import { existsSync } from "node:fs";
-import { ensureCommand, ensureDeCommand, pinCommand, unpinCommand, stopCommand, listCommand, rollbackCommand, instaladosAtualizaveis, ensureDeArquivo, fetcherDeArquivo, planoEm } from "./ensure.mjs";
+import { ensureCommand, ensureDeCommand, pinCommand, unpinCommand, stopCommand, listCommand, listRegistryCommand, rollbackCommand, instaladosAtualizaveis, ensureDeArquivo, fetcherDeArquivo, planoEm } from "./ensure.mjs";
 import { planoDeArquivo } from "./de-arquivo.mjs";
 import { registerNeuralLink, unregisterNeuralLink } from "./register.mjs";
 import { fetchCommand } from "./fetch.mjs";
@@ -70,6 +71,7 @@ const USAGE = "uso: engine-kit ensure <motor> [--version <x.y.z>] [--registry-ur
   "     engine-kit stop <motor> --dry-run [--registry-url <url>] [--json]   diz se desligaria o daemon vivo ou se não há nada vivo para desligar, sem chamar o shutdown; as mesmas recusas (kind=cli, sem shutdownPath, motor fora do manifest)\n" +
   "     engine-kit ensure neural-link --register     além de instalar, registra os hooks no config global do usuário\n" +
   "     engine-kit ensure neural-link --unregister   além de instalar, desfaz esse registro (precisa de um neural-link que exponha uninstall)\n" +
+  "     engine-kit list --registry [--registry-url <url>] [--apps] [--json]   o catálogo que o registry publica (usa a rede, só lê): cada motor (e, com --apps, cada app) marcado contra o manifest embarcado: NOVO (o kit ainda não traz: atualize o kit para instalar), DIFERE (outra versão que a embarcada) ou igual; registry fora é erro, nunca a lista embarcada; --json devolve { ok, registry, platform, engines, apps? } com `marca` e `embarcada` em cada linha\n" +
   "     engine-kit list [--json] [--apps]            motores do pacote, a plataforma de cada um e a versão instalada (sem rede); --apps acrescenta os apps de manifest.apps, com a plataforma e o pin de cada um; no --json cada motor traz também o pin e, em quarentena, `quarantined` (as versões); o texto marca o motor em quarentena\n" +
   "     engine-kit history [motor] [--json]          trocas de versão gravadas nesta máquina (de → para e a origem: ensure, auto-update, version, rollback)\n" +
   "     engine-kit check <manifesto-do-plugin.json>... [--rede] [--registry-url <url>] [--json]   confere o bloco engines de um ou mais manifestos (faixas >=, >, <=, <, =, ^x.y.z) contra o instalado; exit 1 se algum não satisfaz; com vários, --json devolve { ok, manifests }; --rede diz, para o que falta ou está fora da faixa, se a versão publicada satisfaz\n" +
@@ -87,7 +89,7 @@ const USAGE = "uso: engine-kit ensure <motor> [--version <x.y.z>] [--registry-ur
   "     engine-kit export [arquivo]                  grava (ou imprime, sem arquivo) um JSON com, por motor instalado aqui, o nome, a versão instalada e o pin; nunca leva chave, assinatura, caminho, usuário nem máquina\n" +
   "     engine-kit import <arquivo|-> [--de-pasta <espelho>] [--dry-run] [--permitir-rebaixar] [--registry-url <url>] [--json]   instala a versão registrada de cada motor do documento do export (sha256 + Ed25519 como no ensure) e fixa o que estava fixado; `-` lê o documento da entrada padrão (engine-kit export | engine-kit import -); --dry-run mostra só o plano; documento inválido é recusado inteiro, um motor recusado não impede os outros (exit 1 se algum falhou); --de-pasta restaura sem rede, de uma pasta do fetch --de-export <documento> --com-assinaturas (sha256 e Ed25519 conferidos, descritor do manifest embarcado; motor atestado é recusado; com --dry-run o plano confere os arquivos)\n" +
   "     engine-kit completion <bash|zsh|powershell>  imprime o script de completion do shell (verbos, flags e motores), sem rede e sem gravar nada; ex.: eval \"$(engine-kit completion bash)\"\n" +
-  "     engine-kit mcp                               servidor MCP (stdio) que não instala nem fixa nada: engine_list, engine_history, engine_check, engine_path, engine_url, engine_trust, engine_doctor, engine_info, engine_versions, engine_export, engine_report e, com rede, engine_plan e engine_check com rede:true (atualizam só o cache do descritor); não atualiza o kit\n" +
+  "     engine-kit mcp                               servidor MCP (stdio) que não instala nem fixa nada: engine_list, engine_history, engine_check, engine_path, engine_url, engine_trust, engine_doctor, engine_info, engine_versions, engine_export, engine_report e, com rede, engine_plan, engine_fetch_plan (o plano do fetch --dry-run) e engine_check com rede:true (atualizam só o cache do descritor); não atualiza o kit\n" +
   "     engine-kit doctor [--fix|--json|--verify] [--engine <motor>] [--local] [--registry-url <url>]   diagnostica os motores instalados (--fix instala o que falta e atualiza o que está velho)\n" +
   "     engine-kit doctor --fix --dry-run [--json] [--engine <motor>] [--local] [--verify] [--registry-url <url>]   mostra o que o --fix faria sem tocar em nada: por motor instalar, atualizar, reparar ou pular (com o motivo) e as sobras que apagaria; não baixa, não derruba nem religa daemon e não apaga; exit 0 sem ação, 1 com ação ou erro; --json devolve { sobras, motores }; --dry-run sem --fix é recusado\n" +
   "     engine-kit doctor [--fix [--dry-run]] [--json] [--verify] --exit-por-erro   o exit 1 só vale para os estados ERRO, ILEGÍVEL e ADULTERADO; motor AUSENTE, desatualizado e sobras saem com 0 (no --fix --dry-run também); o --fix que falha continua saindo com 1; sem a flag o exit é o de sempre\n" +
@@ -113,7 +115,7 @@ const FLAGS = {
   fetch: ["--version", "--registry-url", "--dest", "--json", "--retry", "--com-assinaturas", "--instalados", "--de-export", "--dry-run"],
   stop: ["--registry-url", "--json", "--dry-run"],
   doctor: ["--fix", "--json", "--verify", "--report", "--engine", "--local", "--registry-url", "--dry-run", "--exit-por-erro"],
-  list: ["--json", "--apps"],
+  list: ["--json", "--apps", "--registry", "--registry-url"],
   history: ["--json"],
   check: ["--json", "--rede", "--registry-url", "--retry"],
   url: ["--json"],
@@ -138,6 +140,7 @@ const sobra = () => {
     if (!aceitas.includes(args[i])) { return `${args[i]} não vale para \`${cmd}\``; }
     if (COM_VALOR.includes(args[i])) { i++; }
   }
+  if (cmd === "list" && args.includes("--registry-url") && !args.includes("--registry")) { return "--registry-url só vale com --registry: engine-kit list --registry [--registry-url <url>]"; }
   if (args.includes("--report") && (args.includes("--json") || args.includes("--fix"))) { return "--report não combina com --json nem com --fix: o relatório é texto e só lê"; }
   if (args.includes("--json") && args.includes("--fix") && !dryRun) { return JSON_FIX_SEM_DRY_RUN; }
   if (cmd === "doctor" && dryRun && !args.includes("--fix")) { return DRY_RUN_SEM_FIX; }
@@ -271,6 +274,18 @@ if (cmd === "--help" || cmd === "-h") {
     if (r.ok) { console.log(r.text); } else { console.error(`FALHOU doctor --report: ${r.reason}`); process.exitCode = 1; }
   } else if (cmd === "doctor") {
     await import("./doctor.mjs");
+  } else if (cmd === "list" && args.includes("--registry")) {
+    const r = await listRegistryCommand({ registryUrl: flag("--registry-url"), apps: args.includes("--apps") });
+    if (asJson) { console.log(JSON.stringify(r, null, 2)); }
+    else if (!r.ok) { console.error(`FALHOU list --registry: ${r.reason}`); }
+    else {
+      const texto = (e) => e.recusado ? `RECUSADO: ${e.recusado}` : e.marca === "novo" ? "NOVO: o manifest embarcado não traz; atualize o kit (npx engine-kit@latest) para instalar" : e.marca === "difere" ? `DIFERE: o manifest embarcado traz v${e.embarcada}` : "igual ao manifest embarcado";
+      const mostra = (itens) => { const w = Math.max(0, ...itens.map((e) => e.name.length)); for (const e of itens) { console.log(`${e.supported ? "  ok  " : " fora "} ${e.name.padEnd(w)}  v${e.version.padEnd(8)} ${e.platforms.join(",")}${e.supported ? "" : ` (esta máquina: ${r.platform})`}  ${texto(e)}${e.status ? ` (${e.status})` : ""}`); } };
+      console.log(`registry ${r.registry}:`);
+      mostra(r.engines);
+      if (r.apps) { console.log("apps:"); mostra(r.apps); }
+    }
+    if (!r.ok) { process.exitCode = 1; }
   } else if (cmd === "list") {
     const r = listCommand({ apps: args.includes("--apps") });
     const quarentenaDe = (e, pin) => (pin ? undefined : quarantineOf(e.name, e.version, e.installed));

@@ -1,6 +1,6 @@
 // engine-kit/mcp.mjs — `engine-kit mcp`: servidor MCP (stdio, JSON-RPC por linha) com os verbos de LEITURA do kit.
-// Ferramental: nunca importado por consumidor. Nenhuma tool instala, atualiza, fixa, desliga ou reverte: ensure, pin, stop, update, rollback e trust --restaurar ficam de fora.
-// Leem do disco sem gravar. `engine_doctor` com `plano` só CALCULA o que o `doctor --fix` faria (sobras e ação por motor): nada é apagado, instalado nem religado. Falam com o registry engine_plan (um motor, com `version`; todos os instalados; ou, com `de`, os motores de um manifesto de plugin lido do disco) e engine_check com `rede`: a consulta atualiza o cache do descritor em ~/.engine-kit, a única escrita, e nenhum artefato é baixado.
+// Ferramental: nunca importado por consumidor. Nenhuma tool instala, atualiza, fixa, desliga ou reverte: ensure, pin, stop, update, rollback, fetch e trust --restaurar ficam de fora.
+// Leem do disco sem gravar. `engine_doctor` com `plano` só CALCULA o que o `doctor --fix` faria (sobras e ação por motor): nada é apagado, instalado nem religado; `engine_fetch_plan` só CALCULA o que o `fetch` baixaria: nada é baixado nem criado. Falam com o registry engine_plan (um motor, com `version`; todos os instalados; ou, com `de`, os motores de um manifesto de plugin lido do disco) engine_fetch_plan e engine_check com `rede`: a consulta atualiza o cache do descritor em ~/.engine-kit, a única escrita, e nenhum artefato é baixado.
 // A exceção é engine_verify_release: baixa o artefato publicado de UM motor (ou, com `todos`, de cada motor instalado, como job) para a pasta de conferência (`verify/` do ENGINE_KIT_HOME), nunca para a instalação, onde fica até o doctor --fix limpar a pasta pela idade.
 // O progresso do job (engine_verify_release_job) é só leitura do estado em memória do processo: nada vai para o disco.
 import { createInterface } from "node:readline";
@@ -13,6 +13,7 @@ import { exportCommand, importCommand } from "./export-import.mjs";
 import { historyCommand, checkCommand, trustCommand, pathCommand, urlCommand, reportCommand, infoCommand, versionsCommand } from "./inspect.mjs";
 import { ownVersion, autoUpdateEnabled } from "./update.mjs";
 import { diagnoseEngines, engineView, planoDoFix } from "./diagnose.mjs";
+import { fetchCommand } from "./fetch.mjs";
 
 const VERSOES = ["2025-06-18", "2025-03-26", "2024-11-05"];
 const str = (description) => ({ type: "string", description });
@@ -36,6 +37,7 @@ export const TOOLS = [
     return a.de !== undefined ? planoDoManifesto(a.de, o) : a.instalados === true ? planoDosInstalados(o) : planoDe(a.engine, o, a.version);
   } },
   { name: "engine_import_plan", description: "O que o `import --dry-run` faria com um documento do `export` (arquivo por caminho): instalar, trocar ou fixar cada motor, em ordem. Não instala, não fixa e não baixa artefato; usa a rede só para consultar o registry e atualizar o cache do descritor em ~/.engine-kit. Documento inválido é recusado inteiro.", inputSchema: esquema({ arquivo: str("caminho do documento gerado por engine-kit export (ou pela tool engine_export)") }, ["arquivo"]), run: (a, o) => planoDoDocumento(a.arquivo, o) },
+  { name: "engine_fetch_plan", description: "O plano do `fetch --dry-run` para um motor ou app (`engine`), o que o fetch baixaria: versão, nome do artefato, tamanho (só se o descritor informa) e destino, como o `fetch <motor|app> --dry-run`, com as mesmas recusas do fetch (asset, versão, destino dentro do home do motor, pending-release, pin). `version` pede uma versão exata e `dest` a pasta de destino (default: a pasta atual do servidor). Usa a rede só para consultar o registry e atualizar o cache do descritor em ~/.engine-kit; não baixa o artefato e não cria a pasta de destino nem a de conferência.", inputSchema: esquema({ engine: str("motor ou app"), version: str("versão exata a planejar (x.y.z)"), dest: str("pasta de destino do fetch (default: a pasta atual do servidor)") }, ["engine"]), run: (a, o) => { const reason = recusaDoPlano(a) ?? (a.dest === "" ? "argumento dest não pode ser vazio" : undefined); return reason ? { ok: false, reason } : planoDoFetch(a, o); } },
   { name: "engine_verify_release", description: "Confere a release publicada de um motor (`engine`) como um consumidor faria, igual ao `verify-release`, na versão que o manifest deste kit anuncia (a resposta diz qual): baixa o artefato (usa a rede) e confere sha256, versão no pacote e assinatura Ed25519, inclusive que um artefato adulterado é recusado; motor sem publicKey no manifest é recusado, nunca aprovado. Com `todos` true confere cada motor instalado que o kit conhece, como um JOB: devolve na hora { job, engines, pendentes } e o progresso se lê em engine_verify_release_job. Uma conferência por vez, entre motores e entre chamadas. O download vai para a pasta de conferência, nunca para a instalação; pode demorar (até 10 min por motor).", inputSchema: esquema({ engine: str("motor"), todos: bool("true = confere todo motor instalado, como um job (não combina com `engine`)") }), run: (a, o) => {
     const reason = recusaDoModo(a, "todos");
     if (reason) { return { ok: false, reason }; }
@@ -69,10 +71,11 @@ const recusaDoPlano = (a) => {
   return malformado("version") ?? (a.version !== undefined && a.engine === undefined ? "version só vale junto com engine" : recusaDoModo(a, "instalados"));
 };
 
-const planoDe = async (engine, o, version) => {
-  const r = await ensureCommand(engine, { version, bundled: o.bundled, manifest: o.manifest, registryUrl: o.registryUrl, autoUpdate: autoUpdateEnabled(), dryRun: true });
-  return r.ok ? { ...r, detail: planoEm(r) } : r;
-};
+const comDetalhe = (r) => r.ok ? { ...r, detail: planoEm(r) } : r;
+
+const planoDe = async (engine, o, version) => comDetalhe(await ensureCommand(engine, { version, bundled: o.bundled, manifest: o.manifest, registryUrl: o.registryUrl, autoUpdate: autoUpdateEnabled(), dryRun: true }));
+
+const planoDoFetch = async (a, o) => comDetalhe(await fetchCommand(a.engine, { version: a.version, destDir: a.dest, bundled: o.bundled, manifest: o.manifest, registryUrl: o.registryUrl, dryRun: true }));
 
 const planoDosInstalados = async (o) => {
   const lista = instaladosAtualizaveis({ bundled: o.bundled });

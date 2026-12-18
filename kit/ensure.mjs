@@ -11,9 +11,9 @@
 // NUNCA lança: devolve { ok, reason } para o cli decidir o exit code.
 import { readFileSync, existsSync, createReadStream } from "node:fs";
 import { basename, join } from "node:path";
-import { resolve, fill, target, expandHome, platformReason } from "./resolve.mjs";
+import { resolve, fill, target, expandHome, platformReason, DEFAULT_REGISTRY_URL } from "./resolve.mjs";
 export { platformReason };
-import { provision, installedVersion, satisfiesPin, atestadoDe } from "./provision.mjs";
+import { provision, installedVersion, satisfiesPin, atestadoDe, fetchBuf } from "./provision.mjs";
 import { shutdown, stopEngine, readRuntime, readFreshRuntime } from "./lifecycle.mjs";
 import { pinOf, setPin, rollbackReason } from "./trust.mjs";
 export { firstContactKeys } from "./trust.mjs";
@@ -104,6 +104,35 @@ export function listCommand({ bundled, platform = target(), apps = false } = {})
   try {
     return { ok: true, platform, engines, apps: (local.apps ?? []).map((a) => ({ name: a.name, version: a.version, summary: a.summary, platforms: a.platforms ?? [], supported: platformReason(a, platform) === null, pin: pinOf(a.name) ?? null })) };
   } catch (e) { return { ok: false, reason: e.message }; }
+}
+
+/**
+ * `engine-kit list --registry`: o catálogo que o registry publica agora, cada entrada marcada contra o manifest embarcado: `novo` (o kit ainda não traz: só se instala depois de atualizar o kit),
+ * `difere` (outra versão que a embarcada, que vem em `embarcada`) ou `igual`. Lê o registry direto, sem cache: registry fora, HTTP de erro ou corpo que não é manifest é `ok:false`, nunca a lista embarcada
+ * passando por catálogo. O descritor de cada motor passa pelo `resolve`; o que ele recusa vem em `recusado`, sem derrubar as outras linhas. Não grava nada. Nunca lança.
+ * @param {{bundled?:object, registryUrl?:string, platform?:string, apps?:boolean}=} opts `bundled` = manifest embarcado (testes); `registryUrl` = registry próprio (default: o público); `apps` acrescenta os apps do registry.
+ * @returns {Promise<{ok:true, registry:string, platform:string, engines:{name:string, version:string, kind:string, platforms:string[], supported:boolean, embarcada:string|null, marca:"novo"|"difere"|"igual", status?:string, recusado?:string}[], apps?:{name:string, version:string, summary:string, platforms:string[], supported:boolean, embarcada:string|null, marca:string}[]} | {ok:false, reason:string}>}
+ */
+export async function listRegistryCommand({ bundled, registryUrl = DEFAULT_REGISTRY_URL, platform = target(), apps = false } = {}) {
+  const local = listCommand({ bundled, platform, apps });
+  if (!local.ok) { return local; }
+  let remoto;
+  try { remoto = JSON.parse(await fetchBuf(registryUrl, 10000)); } catch (e) { return { ok: false, reason: `registry inacessível (${registryUrl}): ${e.message}` }; }
+  for (const campo of apps ? ["engines", "apps"] : ["engines"]) {
+    const itens = remoto?.[campo] ?? (campo === "apps" ? [] : undefined);
+    const torto = Array.isArray(itens) ? itens.findIndex((e) => typeof e?.name !== "string" || typeof e.version !== "string") : -1;
+    if (!Array.isArray(itens)) { return { ok: false, reason: `${registryUrl} não traz a lista ${campo}: não é um manifest do registry` }; }
+    if (torto >= 0) { return { ok: false, reason: `${registryUrl}: ${campo}[${torto}] sem name ou version` }; }
+  }
+  const marcada = (e, embarcados) => {
+    const embarcada = embarcados.find((x) => x.name === e.name)?.version ?? null;
+    return { platforms: e.platforms ?? [], supported: platformReason(e, platform) === null, embarcada, marca: embarcada === null ? "novo" : embarcada === e.version ? "igual" : "difere" };
+  };
+  const engines = await Promise.all(remoto.engines.map(async (e) => {
+    const r = e.status === "pending-release" ? { ok: true } : await resolve(e.name, { manifest: remoto }).catch((x) => ({ ok: false, reason: x.message }));
+    return { name: e.name, version: e.version, kind: e.kind, ...marcada(e, local.engines), ...(e.status ? { status: e.status } : {}), ...(r.ok ? {} : { recusado: r.reason }) };
+  }));
+  return { ok: true, registry: registryUrl, platform, engines, ...(apps ? { apps: (remoto.apps ?? []).map((a) => ({ name: a.name, version: a.version, summary: a.summary, ...marcada(a, local.apps) })) } : {}) };
 }
 
 /** O que o kit faria, em texto, a partir do retorno de `ensure`, `pin`, `rollback`, `stop` ou `unpin` com `dryRun:true`. */

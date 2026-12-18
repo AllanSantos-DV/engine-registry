@@ -218,10 +218,12 @@ const ROOT = resolvePath(KIT, "..");
 //   2026-12-16 tooling 148200 → 155500: os planos `--dry-run` aditivos de `doctor --fix`, `stop`, `unpin` e `trust --restaurar`, mais o argumento `plano` da tool `engine_doctor`, +7.26 KB medidos, 148146 → 155407 (kit/cli.mjs +3.06, kit/ensure.mjs +1.28, kit/diagnose.mjs +1.24, kit/doctor.mjs +0.91, kit/mcp.mjs +0.44, kit/inspect.mjs +0.33).
 //   `decisaoDoFix` e `planoDoFix` (diagnose.mjs) são a decisão que o `doctor --fix` aplica e o `--dry-run` mostra, sem cópia; `stopCommand`, `unpinCommand` e `trustRestoreCommand` ganharam `dryRun` (a validação do `.bak` foi extraída em `copiaRestauravel`, sem duplicar); o texto do uso, as recusas das combinações inválidas e as descrições da tool MCP são boa parte dos bytes. Só leitura nos planos: o runtime do consumidor não mudou (38941/39000) e o cliente segue em 10685/10700.
 //   2026-12-16 runtime 52800 → 53000: a identidade do atestado Sigstore é gravada no trust.json (`noteAttestation`) e a recusa de asset, versão e destino do `fetchArtifact` virou `fetchRefusal`, compartilhada com o plano do `fetch --dry-run`; +0.25 KB medidos, 52736 → 52985 (a cifra de 53 KB da vitrine segue), pagos em parte juntando linhas e o alias `trustPath` no mesmo fecho. Nenhum código funcional foi cortado.
+//   2026-12-18 tooling 172900 → 178000: `engine-kit list --registry` (o catálogo que o registry publica, marcado contra o manifest embarcado: novo, difere, igual; `listRegistryCommand` em kit/ensure.mjs, o verbo no kit/cli.mjs) e a tool `engine_fetch_plan` do `engine-kit mcp` (o plano do `fetch --dry-run`, kit/mcp.mjs), decididas pelo orquestrador, +5.07 KB medidos, 172781 → 177852 (kit/cli.mjs +1.91, kit/ensure.mjs +1.91, kit/mcp.mjs +1.26).
+//   Reaproveitam `listCommand`, `resolve` (valida cada descritor do registry), `fetchBuf`, `fetchCommand` com `dryRun` (as recusas compartilhadas com o `fetchArtifact`) e `planoEm`; o `comDetalhe` do mcp.mjs serve ao `engine_plan` e à tool nova. Boa parte dos bytes é texto que o agente e o usuário leem (uso da CLI, descrição da tool, mensagens de recusa). Só leitura e ferramental de autor: o runtime (53983/54000) e o `import "engine-kit"` não mudaram.
 const BUDGETS = {
   runtime: { codeBytes: 54000, baseline: 24519, loc: 900 },
   client: { codeBytes: 10700, baseline: 8500, loc: 230 },
-  tooling: { codeBytes: 172900, baseline: 16420, loc: 1050 },
+  tooling: { codeBytes: 178000, baseline: 16420, loc: 1050 },
   adapter: { codeBytes: 7800, baseline: 1859, loc: 150 },
 };
 

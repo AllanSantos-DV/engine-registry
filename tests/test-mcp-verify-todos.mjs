@@ -55,7 +55,7 @@ console.log("== o que o tools/list mostra ==");
   const j = por.engine_verify_release_job?.inputSchema;
   check("engine_verify_release_job pede só `job` (texto)", j?.required.join() === "job" && Object.keys(j.properties).join() === "job" && j.properties.job.type === "string", JSON.stringify(j));
   check("as descrições dizem que `todos` é um job e que o outro mostra o progresso", /todos/.test(por.engine_verify_release?.description ?? "") && /job/i.test(por.engine_verify_release?.description ?? "") && /progresso/i.test(por.engine_verify_release_job?.description ?? ""), [por.engine_verify_release?.description, por.engine_verify_release_job?.description].join(" | "));
-  check("nenhuma tool tem nome de escrita", !TOOLS.some((t) => /install|ensure|pin|stop|update|rollback|restaur|fetch|register/i.test(t.name)));
+  check("nenhuma tool tem nome de escrita (as _plan só planejam)", !TOOLS.filter((t) => !/_plan$/.test(t.name)).some((t) => /install|ensure|pin|stop|update|rollback|restaur|fetch|register/i.test(t.name)));
 }
 
 console.log("\n== argumentos recusados em voz alta ==");

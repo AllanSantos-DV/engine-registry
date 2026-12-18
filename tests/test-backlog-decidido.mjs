@@ -4,7 +4,8 @@
 // HOME, trust.json, LOCALAPPDATA e registries isolados; as pastas reais do dono são conferidas antes e depois. Nenhum daemon real é tocado.
 //
 //   node tests/test-backlog-decidido.mjs
-import { pastaTmpDoProduto } from "./_tmp.mjs";
+import "./_tmp.mjs";
+import { arvore as realTree } from "./_pastas-reais.mjs";
 import { mkdirSync, writeFileSync, readFileSync, mkdtempSync, rmSync, readdirSync, statSync, existsSync, utimesSync } from "node:fs";
 import { spawn, execFileSync } from "node:child_process";
 import { createServer } from "node:http";
@@ -14,13 +15,6 @@ import { tmpdir, homedir } from "node:os";
 import { pathToFileURL } from "node:url";
 
 const REAL_LOCAL = process.env.LOCALAPPDATA;
-const tmpDosTestes = pastaTmpDoProduto();
-const realTree = (root) => {
-  const out = [];
-  const walk = (d) => { try { for (const n of readdirSync(d)) { const p = join(d, n); if (p === tmpDosTestes) continue; out.push(`${p}|${statSync(p).mtimeMs}`); if (statSync(p).isDirectory()) walk(p); } } catch { /* pasta ausente */ } };
-  walk(root);
-  return out.sort().join("\n");
-};
 const realRoots = [join(homedir(), ".engine-kit"), join(REAL_LOCAL ?? join(homedir(), ".cache"), "engine-kit")];
 const realAntes = realRoots.map(realTree);
 const tmpAntes = new Set(readdirSync(tmpdir()).filter((n) => n.startsWith("engine-kit-fetch-")));

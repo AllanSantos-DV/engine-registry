@@ -51,7 +51,7 @@ console.log("== o que o tools/list mostra ==");
   check("engine_import_plan pede só `arquivo`", por.engine_import_plan?.inputSchema.required.join() === "arquivo" && Object.keys(por.engine_import_plan.inputSchema.properties).join() === "arquivo", JSON.stringify(por.engine_import_plan));
   check("engine_verify_release aceita `engine` e `todos`, nenhum obrigatório no esquema (a tool recusa a chamada sem um dos dois)", por.engine_verify_release?.inputSchema.required.length === 0 && Object.keys(por.engine_verify_release.inputSchema.properties).join() === "engine,todos", JSON.stringify(por.engine_verify_release));
   check("as descrições dizem o que cada uma usa: rede (plan, verify) e que o import_plan não instala", /rede/i.test(por.engine_plan?.description ?? "") && /rede/i.test(por.engine_verify_release?.description ?? "") && /não instala/i.test(por.engine_import_plan?.description ?? ""), [por.engine_plan?.description, por.engine_import_plan?.description, por.engine_verify_release?.description].join(" | "));
-  check("nenhuma tool nova tem nome de escrita", !TOOLS.some((t) => /ensure|pin|stop|update|rollback|restaur|fetch|register/i.test(t.name)));
+  check("nenhuma tool nova tem nome de escrita (as _plan só planejam)", !TOOLS.filter((t) => !/_plan$/.test(t.name)).some((t) => /ensure|pin|stop|update|rollback|restaur|fetch|register/i.test(t.name)));
 }
 
 console.log("\n== engine_plan com `instalados` ==");
