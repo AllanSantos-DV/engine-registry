@@ -21,7 +21,7 @@ const KIT_HOME = join(RUN, "kit-home");
 mkdirSync(KIT_HOME, { recursive: true });
 Object.assign(process.env, { HOME: RUN, USERPROFILE: RUN, ENGINE_KIT_HOME: KIT_HOME });
 delete process.env.ENGINE_KIT_NO_AUTO_UPDATE;
-const { provision, tarBinary } = await import("../kit/provision.mjs");
+const { provision, extractTgz, tarBinary } = await import("../kit/provision.mjs");
 const { resolve } = await import("../kit/resolve.mjs");
 const { fetchCommand } = await import("../kit/fetch.mjs");
 const { ensureCommand } = await import("../kit/ensure.mjs");
@@ -64,6 +64,21 @@ console.log("== link no pacote é recusado antes do swap ==");
   const ok = motor("link-nenhum");
   const r = await provision(ok, { fetcher: servir(pacote(ok.name)) });
   check("pacote sem link continua instalando", r.ok === true && r.installed === true, JSON.stringify(r));
+}
+
+console.log("\n== link no pacote é recusado antes de extrair ==");
+{
+  for (const [rotulo, prepara] of [["simbólico", (src) => symlinkSync("m.mjs", join(src, "atalho.mjs"))], ["físico", (src) => linkSync(join(src, "m.mjs"), join(src, "copia.mjs"))]]) {
+    const nome = `pre-${rotulo === "físico" ? "fis" : "sim"}`, dest = join(RUN, `dest-${nome}`);
+    pacote(nome, prepara);
+    mkdirSync(dest);
+    const r = await extractTgz(join(RUN, `src-${nome}.tgz`), dest);
+    check(`link ${rotulo}: extractTgz recusa com a razão e não extrai nada`, r.ok === false && /link/i.test(r.reason) && lista(dest).length === 0, `${JSON.stringify(r)} ${lista(dest)}`);
+  }
+  pacote("pre-nenhum");
+  mkdirSync(join(RUN, "dest-pre-nenhum"));
+  const r = await extractTgz(join(RUN, "src-pre-nenhum.tgz"), join(RUN, "dest-pre-nenhum"));
+  check("sem link: extractTgz extrai", r.ok === true && lista(join(RUN, "dest-pre-nenhum")).includes("m.mjs"), JSON.stringify(r));
 }
 
 console.log("\n== nome e versão do descritor ==");

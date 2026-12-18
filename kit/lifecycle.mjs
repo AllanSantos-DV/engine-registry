@@ -29,7 +29,7 @@ export function readRuntime(engine) { try { return JSON.parse(readFileSync(runti
 /** Lê o runtime.json do motor SE estiver fresco (heartbeat vivo). null se ausente/obsoleto. */
 export function readFreshRuntime(engine, { staleMs } = {}) {
   // Sem heartbeat declarado o teto é de 2 minutos (120000 ms): NUNCA Infinity, ou um runtime.json de dias atrás passaria como "vivo" e o lifecycle devolveria um motor morto.
-  const hb = engine.runtime?.heartbeatMs, limit = staleMs ?? (hb ? hb * 3 : 120000); try { return Date.now() - statSync(runtimeFile(engine)).mtimeMs > limit ? null : readRuntime(engine); } catch { return null; }
+const hb = engine.runtime?.heartbeatMs, limit = staleMs ?? (hb ? hb * 3 : 120000); try { return Date.now() - statSync(runtimeFile(engine)).mtimeMs > limit ? null : readRuntime(engine); } catch { return null; }
 }
 
 /**
@@ -45,7 +45,7 @@ export function readFreshRuntime(engine, { staleMs } = {}) {
  */
 export async function findAlive(engine, healthCheck) { const rt = readRuntime(engine); if (!rt) return null;
   // healthCheck do consumidor que lança = motor não saudável
-  let health = null; try { health = await healthCheck(rt); } catch {} return health ? { runtime: rt, health } : null;
+let health = null; try { health = await healthCheck(rt); } catch {} return health ? { runtime: rt, health } : null;
 }
 
 /** Repete `done()` a cada 500 ms até dar verdadeiro (true) ou passar `ms` (false). */
@@ -74,16 +74,16 @@ export async function shutdown(engine, { log = () => {}, timeoutMs = 90000, wait
   // Runtime SEM gate de frescor: um motor que só escreve o arquivo no boot (caso do mcp-gateway)
   // seria considerado "morto" aqui e o shutdown viraria no-op — e aí o swap de arquivos falharia
   // no Windows com EPERM, exatamente o problema que esta função existe para evitar.
-  const rt = readRuntime(engine);
+const rt = readRuntime(engine);
   // Sem porta, ou com pid morto, não há o que derrubar: o token não deve ir a uma porta que pode ser de outro processo.
-  if (!rt?.port || (rt.pid ? await waitExit(rt.pid, 0) : !readFreshRuntime(engine))) return NADA; const { shutdownTokenField: field, shutdownTokenHeader: header } = engine.runtime, headers = field && header && rt[field] ? { [header]: rt[field] } : {};
+if (!rt?.port || (rt.pid ? await waitExit(rt.pid, 0) : !readFreshRuntime(engine))) return NADA; const { shutdownTokenField: field, shutdownTokenHeader: header } = engine.runtime, headers = field && header && rt[field] ? { [header]: rt[field] } : {};
 
-  try { const res = await fetch(`http://127.0.0.1:${rt.port}${path}`, { method: "POST", headers, signal: AbortSignal.timeout(timeoutMs) });
+try { const res = await fetch(`http://127.0.0.1:${rt.port}${path}`, { method: "POST", headers, signal: AbortSignal.timeout(timeoutMs) });
     // 202 = aceito, mas o motor está ocupado e só fecha quando o trabalho em curso acabar (vxk com build rodando);
     // 503 = já está fechando. Nos dois o swap só é seguro depois que o processo sair.
-    const adiado = res.status === 202 || res.status === 503; if (!res.ok && !adiado) return refuse(engine, `shutdown respondeu HTTP ${res.status}`); say(log, engine, `shutdown pedido (pid ${rt.pid ?? "?"}, HTTP ${res.status})`); if (adiado) say(log, engine, `ocupado, aguardando até ${waitBusyMs / 1000}s o trabalho em curso acabar`);
+const adiado = res.status === 202 || res.status === 503; if (!res.ok && !adiado) return refuse(engine, `shutdown respondeu HTTP ${res.status}`); say(log, engine, `shutdown pedido (pid ${rt.pid ?? "?"}, HTTP ${res.status})`); if (adiado) say(log, engine, `ocupado, aguardando até ${waitBusyMs / 1000}s o trabalho em curso acabar`);
     // O motor responde ANTES de sair. Sem esta espera, o swap ainda encontra o arquivo em uso.
-    if (!(await (rt.pid ? waitExit(rt.pid, adiado ? waitBusyMs : 15000) : portClosed(rt.port, adiado ? waitBusyMs : 15000)))) return refuse(engine, "ainda ocupado após o pedido; rode de novo depois"); return { ok: true, stopped: true }; } catch (e) { return refuse(engine, `shutdown falhou (${e?.message || e})`); }
+if (!(await (rt.pid ? waitExit(rt.pid, adiado ? waitBusyMs : 15000) : portClosed(rt.port, adiado ? waitBusyMs : 15000)))) return refuse(engine, "ainda ocupado após o pedido; rode de novo depois"); return { ok: true, stopped: true }; } catch (e) { return refuse(engine, `shutdown falhou (${e?.message || e})`); }
 }
 
 /**
@@ -120,12 +120,12 @@ export async function lifecycle(engine, entryPath, { healthCheck, log = () => {}
   // 0) MOTOR CLI: não existe daemon a subir nem runtime a esperar — o binário provisionado É a
   //    entrega. Sai ANTES da exigência de healthCheck: cobrar handshake de quem não tem protocolo
   //    de rede seria uma barreira artificial.
-  if (engine.kind === "cli") { say(log, engine, `motor kind=cli (invocado por evento) — sem processo para manter vivo`); return { available: true, kind: "cli", bin: entryPath, runtime: null, health: null }; } if (typeof healthCheck !== "function") return unavailable("healthCheck é obrigatório (o kit não adivinha o protocolo do motor)");
+if (engine.kind === "cli") { say(log, engine, `motor kind=cli (invocado por evento) — sem processo para manter vivo`); return { available: true, kind: "cli", bin: entryPath, runtime: null, health: null }; } if (typeof healthCheck !== "function") return unavailable("healthCheck é obrigatório (o kit não adivinha o protocolo do motor)");
 
   // 1) FAST PATH: já vivo? (runtime diz onde; o handshake do motor prova que sim)
-  const alive = await findAlive(engine, healthCheck); if (alive) { say(log, engine, `fast-path (já vivo)`); return { available: true, ...alive }; }
+const alive = await findAlive(engine, healthCheck); if (alive) { say(log, engine, `fast-path (já vivo)`); return { available: true, ...alive }; }
 
   // 2) SOBE. A corrida por singleton é resolvida DENTRO do motor (port-lock/bind); quem perde sai.
   // Ambiente limpo (fora do fork do host), saída em `bootLog`.
-  const bad = descritorRecusado(engine); if (bad) return unavailable(bad.reason); const bootLog = join(engine.homeDir, "run", "boot.log"); let boot; try { boot = launchDetached(nodePath, bootLog, [entryPath], { env: { ...process.env, NODE_OPTIONS: "", COPILOT_SDK_PATH: "", ...env } }); log(`[engine-kit] motor disparado: ${nodePath} ${entryPath}`); } catch (e) { log(`[engine-kit] falha ao subir motor (sinalizado): ${e?.message || e}`); return unavailable(`${engine.name}: spawn falhou`); } let fim = Date.now() + bootTimeoutMs, token, n = 0; for (;; await sleep(1000)) { const up = await findAlive(engine, healthCheck); if (up) return { available: true, ...up }; token = readRuntime(engine)?.[engine.runtime?.shutdownTokenField] ?? token; if (Date.now() >= fim || boot.dead && ++n > 3) break; } return unavailable(`${engine.name}: ${boot.dead ? saiuAoSubir(boot.dead) : `não anunciou em ${bootTimeoutMs}ms`}; fim de ${bootLog}: ${fimDoLog(bootLog, token, boot.from) || "(vazio)"}`);
+const bad = descritorRecusado(engine); if (bad) return unavailable(bad.reason); const bootLog = join(engine.homeDir, "run", "boot.log"); let boot; try { boot = launchDetached(nodePath, bootLog, [entryPath], { env: { ...process.env, NODE_OPTIONS: "", COPILOT_SDK_PATH: "", ...env } }); log(`[engine-kit] motor disparado: ${nodePath} ${entryPath}`); } catch (e) { log(`[engine-kit] falha ao subir motor (sinalizado): ${e?.message || e}`); return unavailable(`${engine.name}: spawn falhou`); } let fim = Date.now() + bootTimeoutMs, token, n = 0; for (;; await sleep(1000)) { const up = await findAlive(engine, healthCheck); if (up) return { available: true, ...up }; token = readRuntime(engine)?.[engine.runtime?.shutdownTokenField] ?? token; if (Date.now() >= fim || boot.dead && ++n > 3) break; } return unavailable(`${engine.name}: ${boot.dead ? saiuAoSubir(boot.dead) : `não anunciou em ${bootTimeoutMs}ms`}; fim de ${bootLog}: ${fimDoLog(bootLog, token, boot.from) || "(vazio)"}`);
 }

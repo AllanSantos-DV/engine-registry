@@ -209,6 +209,7 @@ export async function diagnoseEngines({ only = null, local = false, verify = fal
     if (verify && inst && engine.status !== "self-managed" && !engine.runtime?.updatePath) {
       integrity = verifyInstall(engine);
       if (integrity.state === "ADULTERADO") { state = "ADULTERADO"; detail = `v${inst} em disco difere do que foi extraído (${integrity.detail}) → doctor --fix reinstala`; }
+      else if (integrity.state === "ILEGÍVEL") { state = "ILEGÍVEL"; detail = `v${inst}: conferência impossível (${integrity.detail}) → doctor --fix reinstala`; }
     }
     const warns = [];
     if (!local && engine.offline) warns.push(engine.staleCache ? "registry fora do ar: descritor do cache vencido" : "registry não consultado nesta execução");
