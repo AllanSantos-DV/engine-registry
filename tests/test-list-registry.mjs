@@ -4,7 +4,9 @@
 //   • cada motor do registry vem marcado: `novo` (o manifest embarcado não traz), `difere` (versão diferente, com a embarcada) ou `igual`;
 //     plataforma sem build, pending-release e descritor que o `resolve` recusa aparecem na linha, sem derrubar as outras;
 //   • com `apps`, os apps do registry entram com a mesma marca; sem ela o retorno não traz o campo;
-//   • registry fora, HTTP de erro ou corpo que não é manifest é ERRO ALTO: nunca a lista embarcada passando por catálogo;
+//   • `platforms` que não é lista de textos (null, texto, número dentro) não derruba nada: a linha vem recusada e sem plataformas, e as outras linhas seguem, em motor e em app;
+//   • registry fora, HTTP de erro ou corpo que não é manifest é ERRO ALTO: nunca a lista embarcada passando por catálogo; `--apps` num registry sem a lista `apps` também (não vira lista vazia);
+//     entrada sem name ou version, em motor ou em app, recusa a lista inteira;
 //   • pelo CLI: texto e --json, falha com exit 1 (também em --json, `{ ok:false, reason }`), `--registry-url` sem `--registry` recusado,
 //     `list` sem a flag igual ao de antes, o uso documenta a flag e nada é gravado (nem o cache do descritor).
 // Hermético: registry de memória (servidor em 127.0.0.1 na lib, rede falsa no CLI); HOME, USERPROFILE, APPDATA, LOCALAPPDATA e
@@ -86,12 +88,51 @@ console.log("\n== falha de rede é erro alto, nunca o embarcado ==");
   const rt = await listRegistryCommand({ bundled: embarcado, registryUrl: torto.url });
   check("entrada sem version: ok false com a posição, sem lançar", rt.ok === false && /engines\[0\]/.test(rt.reason), JSON.stringify(rt));
   torto.s.close();
+  const semNome = await servir({ engines: [{ version: "1.0.0" }] });
+  const rn = await listRegistryCommand({ bundled: embarcado, registryUrl: semNome.url });
+  check("entrada sem name: ok false e nenhuma lista", rn.ok === false && /engines\[0\]: sem name ou version|engines\[0\] sem name ou version/.test(rn.reason) && !("engines" in rn), JSON.stringify(rn));
+  semNome.s.close();
+  const appTorto = await servir({ engines: publicado.engines.slice(0, 1), apps: [app("ok", "1.0.0"), { name: "sem-versao" }] });
+  const ra = await listRegistryCommand({ bundled: embarcado, registryUrl: appTorto.url, apps: true });
+  check("app sem version: a lista inteira é recusada (ok false, sem motores nem apps), com a posição", ra.ok === false && /apps\[1\]/.test(ra.reason) && !("engines" in ra) && !("apps" in ra), JSON.stringify(ra));
+  const rm = await listRegistryCommand({ bundled: embarcado, registryUrl: appTorto.url });
+  check("sem --apps o campo apps do registry nem é olhado", rm.ok === true && rm.engines.length === 1 && !("apps" in rm), JSON.stringify(rm));
+  appTorto.s.close();
+  const semApps = await servir({ engines: publicado.engines.slice(0, 1) });
+  const rsa = await listRegistryCommand({ bundled: embarcado, registryUrl: semApps.url, apps: true });
+  check("--apps num registry sem a lista apps: ok false dizendo que ele não publica apps, não lista vazia", rsa.ok === false && /não traz a lista apps/.test(rsa.reason) && /não publica apps/.test(rsa.reason) && !("apps" in rsa), JSON.stringify(rsa));
+  const rsb = await listRegistryCommand({ bundled: embarcado, registryUrl: semApps.url });
+  check("o mesmo registry sem --apps lista os motores normalmente", rsb.ok === true && rsb.engines.length === 1, JSON.stringify(rsb));
+  semApps.s.close();
+  const vazio = await servir({ engines: publicado.engines.slice(0, 1), apps: [] });
+  const rv = await listRegistryCommand({ bundled: embarcado, registryUrl: vazio.url, apps: true });
+  check("registry com apps: [] (publica, mas sem nenhum) é lista vazia legítima", rv.ok === true && Array.isArray(rv.apps) && rv.apps.length === 0, JSON.stringify(rv));
+  vazio.s.close();
+}
+
+console.log("\n== platforms que não é lista não derruba as outras linhas ==");
+const comPlatformsRuins = registry({ alfa: "1.0.0", nulo: "1.0.0", texto: "1.0.0", numero: "1.0.0" }).manifest;
+comPlatformsRuins.engines.find((e) => e.name === "nulo").platforms = null;
+comPlatformsRuins.engines.find((e) => e.name === "texto").platforms = "win32-x64";
+comPlatformsRuins.engines.find((e) => e.name === "numero").platforms = ["win32-x64", 7];
+comPlatformsRuins.apps = [app("app-nulo", "1.0.0"), app("app-bom", "1.0.0")];
+comPlatformsRuins.apps[0].platforms = null;
+{
+  const reg = await servir(comPlatformsRuins);
+  const r = await listRegistryCommand({ bundled: embarcado, registryUrl: reg.url, platform: "win32-x64", apps: true }).catch((e) => ({ lancou: e.message }));
+  check("não lança: a promessa resolve com ok true", r.ok === true, JSON.stringify(r));
+  for (const n of ["nulo", "texto", "numero"]) {
+    check(`${n}: linha recusada citando platforms, sem plataformas e fora do suportado`, /platforms/.test(linha(r, n)?.recusado ?? "") && linha(r, n).supported === false && Array.isArray(linha(r, n).platforms) && linha(r, n).platforms.length === 0, JSON.stringify(linha(r, n)));
+  }
+  check("as outras linhas seguem intactas", linha(r, "alfa")?.supported === true && !("recusado" in linha(r, "alfa")) && r.engines.length === 4, JSON.stringify(r.engines));
+  check("app com platforms null: recusado, e o outro app segue", /platforms/.test(r.apps?.[0]?.recusado ?? "") && r.apps[0].supported === false && r.apps[1].supported === true && !("recusado" in r.apps[1]), JSON.stringify(r.apps));
+  reg.s.close();
 }
 
 console.log("\n== pelo CLI ==");
 {
-  const URL_PROPRIA = "https://registro.exemplo.test/manifest.json";
-  const { cli } = await criarCliOffline(RUN, { manifest: embarcado, artefatos: {}, kitHome: KIT_HOME, extras: { [URL_PROPRIA]: Buffer.from(JSON.stringify(publicado)), [DEFAULT_REGISTRY_URL]: Buffer.from(JSON.stringify(publicado)) } });
+  const URL_PROPRIA = "https://registro.exemplo.test/manifest.json", URL_RUIM = "https://ruim.exemplo.test/manifest.json";
+  const { cli } = await criarCliOffline(RUN, { manifest: embarcado, artefatos: {}, kitHome: KIT_HOME, extras: { [URL_PROPRIA]: Buffer.from(JSON.stringify(publicado)), [DEFAULT_REGISTRY_URL]: Buffer.from(JSON.stringify(publicado)), [URL_RUIM]: Buffer.from(JSON.stringify(comPlatformsRuins)) } });
   const json = (r) => { try { return JSON.parse(r.stdout); } catch { return null; } };
 
   const j = cli("list", "--registry", "--registry-url", URL_PROPRIA, "--json");
@@ -114,6 +155,8 @@ console.log("\n== pelo CLI ==");
   const falhaJson = cli("list", "--registry", "--registry-url", "https://fora.exemplo.test/manifest.json", "--json");
   check("--json na falha: exit 1 e { ok:false, reason } na saída, sem lista", falhaJson.status === 1 && json(falhaJson)?.ok === false && /registry inacessível/.test(json(falhaJson).reason) && !("engines" in json(falhaJson)), falhaJson.stdout + falhaJson.stderr);
 
+  const ruim = cli("list", "--registry", "--apps", "--registry-url", URL_RUIM);
+  check("texto: platforms que não é lista sai como linha RECUSADO, sem quebrar o comando (exit 0)", ruim.status === 0 && /nulo .*RECUSADO: .*platforms/.test(ruim.stdout) && /app-nulo .*RECUSADO/.test(ruim.stdout) && /alfa .*igual|alfa .*NOVO/.test(ruim.stdout) && !/TypeError|Cannot read/.test(ruim.stderr), ruim.stdout + ruim.stderr);
   const solta = cli("list", "--registry-url", URL_PROPRIA);
   check("--registry-url sem --registry é recusado, sem consultar nada", solta.status === 1 && /--registry-url só vale com --registry/.test(solta.stderr) && solta.stdout === "", `${solta.status} ${solta.stderr}`);
   const semValor = cli("list", "--registry", "--registry-url");

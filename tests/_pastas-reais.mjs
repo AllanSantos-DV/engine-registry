@@ -8,10 +8,22 @@ import { join } from "node:path";
 
 const tmpDosTestes = pastaTmpDoProduto();
 
-/** Caminho e mtime de tudo sob `raiz`, ordenados, menos a pasta temporária dos testes (`_tmp.mjs`). */
+/**
+ * Caminho e mtime de tudo sob `raiz`, ordenados, menos a pasta temporária dos testes (`_tmp.mjs`). Raiz inexistente é `<raiz>|ausente`; o erro de leitura de uma pasta ou de uma entrada
+ * vira `<caminho>|ilegível:<código>` naquela linha e a varredura segue: nenhum erro é engolido nem faz duas fotografias diferentes parecerem iguais.
+ */
 export const arvore = (raiz) => {
   const out = [];
-  const anda = (d) => { try { for (const n of readdirSync(d)) { const p = join(d, n); if (p === tmpDosTestes) { continue; } out.push(`${p}|${statSync(p).mtimeMs}`); if (statSync(p).isDirectory()) { anda(p); } } } catch { /* pasta ausente */ } };
+  const estado = (e) => (e.code === "ENOENT" ? "ausente" : `ilegível:${e.code ?? "?"}`);
+  const anda = (d) => {
+    let nomes;
+    try { nomes = readdirSync(d); } catch (e) { out.push(`${d}|${estado(e)}`); return; }
+    for (const n of nomes) {
+      const p = join(d, n);
+      if (p === tmpDosTestes) { continue; }
+      try { const s = statSync(p); out.push(`${p}|${s.mtimeMs}`); if (s.isDirectory()) { anda(p); } } catch (e) { out.push(`${p}|ilegível:${e.code ?? "?"}`); }
+    }
+  };
   anda(raiz);
   return out.sort().join("\n");
 };

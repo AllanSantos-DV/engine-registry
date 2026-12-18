@@ -118,7 +118,7 @@ for (const r of pending) {
   const rel = religador(r.engine, { log });
   const p = await provision(r.engine, {
     exact: Boolean(r.pin),
-    repair: r.state === "ADULTERADO",
+    repair: d.acao === "reparar",
     trustedKeys: firstContactKeys(r.name),
     log,
     onBeforeReplace: rel.antes,

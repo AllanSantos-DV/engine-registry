@@ -18,7 +18,7 @@
 //   • o `ensureHome` do cliente compartilhado não lança o executável de um descritor assim;
 //   • `entry` fora da pasta do artefato (`extractTo`) é recusado, salvo no motor self-managed, que o kit não instala;
 //   • o `provision` não troca nem apaga uma pasta existente que não é instalação do kit (sem o `entry` nem o `.engine-kit-files.json` que o próprio kit grava nela; um package.json legível sozinho não prova nada), como a pasta do usuário que um `extractTo` mal escolhido aponta: recusa com a razão e o que fazer, antes de baixar, sem renomear para `.old-<pid>`; a pasta ausente (primeira instalação), a instalada pelo kit (mesmo sem package.json nem entry, com o `.engine-kit-files.json`) e a antiga (com o `entry`, sem o arquivo: o update passa e o grava) seguem sendo instaladas e atualizadas; a pasta que perdeu o `entry` e não tem o arquivo é recusada de propósito;
-//   • o `provision` não segue link do pacote ao gravar o `.engine-kit-files.json`, confere o `entry` no staging antes do swap (a instalação anterior fica) e limpa staging e artefato se não consegue gravar o arquivo;
+//   • o `provision` recusa o pacote com qualquer link (inclusive o `.engine-kit-files.json`) já na listagem do tar, antes de extrair, sem tocar no alvo do link; confere o `entry` no staging antes do swap (a instalação anterior fica) e limpa staging e artefato se não consegue gravar o arquivo;
 //   • o `rollbackReason` com trust.json ilegível devolve a razão em vez de lançar;
 //   • a razão do home ausente (descritor sem `homeDir`) não cita o valor `undefined`;
 //   • o descritor legítimo continua passando: todo motor do manifest embarcado resolve (inclusive o self-managed com `extractTo: "."`).
@@ -28,7 +28,7 @@
 import "./_tmp.mjs";
 import { execFile, execFileSync } from "node:child_process";
 import { createServer } from "node:http";
-import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
@@ -40,7 +40,7 @@ mkdirSync(KIT_HOME, { recursive: true });
 Object.assign(process.env, { HOME: RUN, USERPROFILE: RUN, ENGINE_KIT_HOME: KIT_HOME });
 const { resolve } = await import("../kit/resolve.mjs");
 const { shutdown, lifecycle } = await import("../kit/lifecycle.mjs");
-const { provision, tarBinary } = await import("../kit/provision.mjs");
+const { provision, tarBinary, extractTgz } = await import("../kit/provision.mjs");
 const { rollbackReason } = await import("../kit/trust.mjs");
 const { ensureHome, discover } = await import("../kit/client.mjs");
 
@@ -321,7 +321,7 @@ console.log("\n== o provision não troca nem apaga pasta que não é instalaçã
   check("instalação do kit com package.json ilegível (tem o entry): reprovisiona", p3.ok === true && p3.installed === true, JSON.stringify(p3));
 }
 
-console.log("\n== o provision confere o pacote antes do swap e não segue link do pacote ==");
+console.log("\n== o provision confere o pacote antes do swap e recusa link do pacote, inclusive o do manifesto ==");
 {
   const motor = (nome, install = {}) => ({ name: nome, version: "1.0.0", kind: "cli", homeDir: join(RUN, "homes", nome), assetName: `${nome}.tgz`, assetUrl: `https://example.invalid/${nome}.tgz`, checksumUrl: `https://example.invalid/${nome}.tgz.sha256`, signatureUrl: `https://example.invalid/${nome}.tgz.sig`, install: { entry: "Projetos/m.mjs", extractTo: "Projetos", ...install } });
   const pacote = (nome, monta) => {
@@ -341,9 +341,21 @@ console.log("\n== o provision confere o pacote antes do swap e não segue link d
   const lk = motor("link-manifesto"), rl = await provision(lk, { fetcher: comLink.fetch }).catch(lancou);
   const dentro = join(lk.homeDir, "Projetos", MANIFESTO);
   check("o pacote de teste traz mesmo o manifesto como link", /\.engine-kit-files\.json -> /.test(comLink.lista), comLink.lista);
-  check("pacote com o manifesto como link: instala", rl.ok === true && rl.installed === true, JSON.stringify(rl));
+  check("pacote com o manifesto como link: recusa na listagem, antes de extrair", rl.ok === false && /^link-manifesto: .*link no artefato/.test(rl.reason), JSON.stringify(rl));
   check("o arquivo do usuário para onde o link apontava continua como estava", le(alvo) === "intocado", le(alvo));
-  check("o manifesto instalado é arquivo regular, não link, com os hashes", existsSync(dentro) && !lstatSync(dentro).isSymbolicLink() && "m.mjs" in JSON.parse(le(dentro)), le(dentro));
+  check("a recusa não deixa nada instalado nem staging", !existsSync(dentro) && !existsSync(join(lk.homeDir, "stage-1.0.0")) && !existsSync(join(lk.homeDir, "Projetos")), JSON.stringify(rl));
+
+  const comHard = pacote("hard-manifesto", (d) => { writeFileSync(join(d, "m.mjs"), "x"); linkSync(join(d, "m.mjs"), join(d, MANIFESTO)); });
+  const hm = motor("hard-manifesto"), rh = await provision(hm, { fetcher: comHard.fetch }).catch(lancou);
+  check("o pacote de teste traz o manifesto como hardlink", /^h/m.test(comHard.lista) && / link to /.test(comHard.lista), comHard.lista);
+  check("pacote com o manifesto como hardlink: recusa na listagem e não instala", rh.ok === false && /^hard-manifesto: .*link no artefato/.test(rh.reason) && !existsSync(join(hm.homeDir, "Projetos")), JSON.stringify(rh));
+  const destino = join(RUN, "extraido-direto");
+  mkdirSync(destino, { recursive: true });
+  const ex = await extractTgz(join(RUN, "pacotes", "link-manifesto.tgz"), destino).catch(lancou);
+  check("extractTgz recusa o link do manifesto e não extrai nada", ex.ok === false && /link no artefato/.test(ex.reason) && !existsSync(join(destino, "m.mjs")), JSON.stringify(ex));
+  const { versaoDivergente } = await import("../kit/fetch.mjs");
+  const vd = await versaoDivergente(join(RUN, "pacotes", "link-manifesto.tgz"), { name: "link-manifesto", version: "1.0.0" }).catch((e) => e.message);
+  check("a conferência de versão do fetch (versaoDivergente) passa pela mesma recusa de link", /^link-manifesto: link no artefato/.test(vd), vd);
 
   const dirManifesto = pacote("dir-manifesto", (d) => { writeFileSync(join(d, "m.mjs"), ""); mkdirSync(join(d, MANIFESTO)); writeFileSync(join(d, MANIFESTO, "y"), "y"); });
   const dm = motor("dir-manifesto"), rd = await provision(dm, { fetcher: dirManifesto.fetch }).catch(lancou);

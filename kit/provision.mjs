@@ -53,13 +53,13 @@ export function tarBinary({ platform = process.platform, systemRoot = process.en
 /**
  * Extrai o .tgz sem bloquear o event loop (o heartbeat do lock do `provision` segue durante uma extração longa). Usa o `tar`
  * do sistema (presente por padrão no Windows 10 1803+, macOS e Linux). Se faltar, falha com razão EXPLÍCITA e acionável em vez
- * de um erro cru de spawn — nunca instala pela metade. Falha da extração leva o stderr do tar na razão.
+ * de um erro cru de spawn — nunca instala pela metade. Falha da extração leva o stderr do tar na razão. Artefato com qualquer link (simbólico ou físico) é recusado pela listagem, antes de extrair.
  * @param {string} tgz arquivo a extrair.
  * @param {string} dest pasta de destino.
  * @param {string[]} [tar] comando e argumentos fixos antes dos do tar (default `[tarBinary()]`; testes injetam um tar falso).
  * @returns {Promise<{ok:true} | {ok:false, reason:string}>} nunca lança.
  */
-export async function extractTgz(tgz, dest, tar = [tarBinary()]) { const run = (args) => promisify(execFile)(tar[0], [...tar.slice(1), ...args], { windowsHide: true, maxBuffer: 1e9 }); try { await run(["--version"]); } catch { return ko("`tar` não encontrado no PATH: instale-o para extrair o artefato."); } try { if (/^[lh](?!.*\.engine-kit-files\.json (->|link to) )/m.test((await run(["-tvzf", tgz])).stdout)) return ko("link no artefato"); await run(["-xzf", tgz, "-C", dest]); return { ok: true }; } catch (e) { return ko(`extração (tar) falhou: ${e?.message || e}`); }
+export async function extractTgz(tgz, dest, tar = [tarBinary()]) { const run = (args) => promisify(execFile)(tar[0], [...tar.slice(1), ...args], { windowsHide: true, maxBuffer: 1e9 }); try { await run(["--version"]); } catch { return ko("`tar` não encontrado no PATH: instale-o para extrair o artefato."); } try { if (/^[lh]/m.test((await run(["-tvzf", tgz])).stdout)) return ko("link no artefato"); await run(["-xzf", tgz, "-C", dest]); return { ok: true }; } catch (e) { return ko(`extração (tar) falhou: ${e?.message || e}`); }
 }
 
 /**

@@ -17,19 +17,10 @@ import { verifyRoot } from "./diagnose.mjs";
 export { verifyRoot };
 
 /** sha256 (32 bytes) de um arquivo lido em fluxo: o artefato nunca é lido inteiro em memória. */
-const digestDe = async (arquivo) => {
-  const h = createHash("sha256");
-  for await (const pedaco of createReadStream(arquivo)) { h.update(pedaco); }
-  return h.digest();
-};
+const digestDe = async (arquivo) => { const h = createHash("sha256"); for await (const pedaco of createReadStream(arquivo)) { h.update(pedaco); } return h.digest(); };
 
 /** O que `mkdirSync(dir, { recursive: true })` recusaria, sem criar nada: o primeiro ancestral existente de `dir` tem de ser uma pasta gravável. Lança como o `mkdirSync`. */
-const mkdirSemCriar = (dir) => {
-  let d = absoluto(dir);
-  while (!existsSync(d) && d !== dirname(d)) { d = dirname(d); }
-  if (!statSync(d).isDirectory()) { throw new Error(`${d} não é uma pasta`); }
-  accessSync(d, 2);
-};
+const mkdirSemCriar = (dir) => { let d = absoluto(dir); while (!existsSync(d) && d !== dirname(d)) { d = dirname(d); } if (!statSync(d).isDirectory()) { throw new Error(`${d} não é uma pasta`); } accessSync(d, 2); };
 
 /**
  * A assinatura prova quem publicou o artefato, não qual versão ele é: uma release antiga legitimamente assinada passaria. Só confere
@@ -40,9 +31,7 @@ const mkdirSemCriar = (dir) => {
 export async function versaoDivergente(arquivo, engine) {
   if (!/\.(tgz|tar\.gz)$/i.test(arquivo)) { return null; }
   if (!SEMVER.test(engine.version)) { return `${engine.name}: versão "${engine.version}" não é semver (x.y.z)`; }
-  const dir = join(verifyRoot(), `${engine.name}-${engine.version}`);
-  const marker = join(dir, ".sha256");
-  const hash = (await digestDe(arquivo)).toString("hex");
+  const dir = join(verifyRoot(), `${engine.name}-${engine.version}`), marker = join(dir, ".sha256"), hash = (await digestDe(arquivo)).toString("hex");
   let feito = false;
   try { feito = readFileSync(marker, "utf8") === hash; } catch { /* sem marcador: extrai */ }
   if (!feito) {
@@ -70,12 +59,8 @@ export async function salvarSidecars(arquivo, { sha256, sig, publicKey, algorith
   try { digest = await digestDe(arquivo); } catch (e) { return { ok: false, reason: `não consegui ler ${arquivo}: ${e.message}` }; }
   const dito = String(sha256).trim().split(/\s+/)[0].toLowerCase();
   if (dito !== digest.toString("hex")) { return { ok: false, reason: `sidecar .sha256 (${dito.slice(0, 12)}…) não é o hash do artefato gravado → ABORT` }; }
-  if (!atestado) {
-    const v = verifyDigest(digest, sig, publicKey, { algorithm });
-    if (!v.ok) { return v; }
-  }
-  const gravar = [[`${arquivo}.sha256`, sha256], ...(atestado ? [] : [[`${arquivo}.sig`, sig]])];
-  const tmp = (p) => `${p}.${process.pid}.part`;
+  if (!atestado) { const v = verifyDigest(digest, sig, publicKey, { algorithm }); if (!v.ok) { return v; } }
+  const gravar = [[`${arquivo}.sha256`, sha256], ...(atestado ? [] : [[`${arquivo}.sig`, sig]])], tmp = (p) => `${p}.${process.pid}.part`;
   try {
     for (const [p, bytes] of gravar) { writeFileSync(tmp(p), bytes); renameSync(tmp(p), p); }
   } catch (e) {
@@ -115,12 +100,7 @@ export async function fetchCommand(name, { version, registryUrl, destDir = proce
     if (r.ok && r.engine.status === "pending-release") { return { ok: false, reason: `${name} ainda não publicou release (status: pending-release)` }; }
     if (!r.ok) { return { ok: false, reason: r.reason }; }
     if (dryRun) { const recusa = fetchRefusal(r.engine, destDir) ?? mkdirRefusal(destDir, r.engine, mkdirSemCriar); if (recusa) { return recusa; } let auth; try { auth = await verifyAuthenticity(r.engine, null, { plano: true, trustedKeys: { [name]: publicKey } }); } catch (e) { auth = { ok: false, reason: `${name}: ${e.message}` }; } if (!auth.ok) { return auth; } return { ok: true, dryRun: true, plan: "baixar", kind: "engine", version: r.engine.version, files: [{ name: r.engine.assetName, path: join(destDir, r.engine.assetName), size: Number.isSafeInteger(r.engine.install.size) && r.engine.install.size >= 0 ? r.engine.install.size : null }], ...(r.engine.staleCache ? { staleCache: true } : {}) }; }
-    const vistos = {};
-    const guarda = async (url, ...resto) => {
-      const bytes = await (fetcher ?? fetchBuf)(url, ...resto);
-      if (url === r.engine.checksumUrl || url === r.engine.signatureUrl) { vistos[url] = bytes; }
-      return bytes;
-    };
+    const vistos = {}, guarda = async (url, ...resto) => { const bytes = await (fetcher ?? fetchBuf)(url, ...resto); if (url === r.engine.checksumUrl || url === r.engine.signatureUrl) { vistos[url] = bytes; } return bytes; };
     const f = await fetchArtifact(r.engine, { log, destDir, trustedKeys: { [name]: publicKey }, ...(comAssinaturas ? { fetcher: guarda } : fetcher ? { fetcher } : {}) });
     if (!f.ok) { return f; }
     const dif = await versaoDivergente(f.path, r.engine).catch((e) => `${name}: conferência da versão falhou: ${e.message}`);
@@ -138,8 +118,7 @@ export async function fetchCommand(name, { version, registryUrl, destDir = proce
   if (registryUrl) { return { ok: false, reason: `${name} é app: vem só do manifest embarcado no pacote, então --registry-url não se aplica` }; }
   const found = findApp(local, name);
   if (!found.ok) {
-    const names = (list) => (list ?? []).map((x) => x.name).join(", ") || "(nenhum)";
-    return { ok: false, reason: `"${name}" não é motor nem app deste engine-kit (motores: ${names(local.engines)}; apps: ${names(local.apps)}) → atualize o kit (npx engine-kit@latest fetch ${name})` };
+    const names = (list) => (list ?? []).map((x) => x.name).join(", ") || "(nenhum)"; return { ok: false, reason: `"${name}" não é motor nem app deste engine-kit (motores: ${names(local.engines)}; apps: ${names(local.apps)}) → atualize o kit (npx engine-kit@latest fetch ${name})` };
   }
   if (comAssinaturas) { return { ok: false, reason: `${name} é app: --com-assinaturas vale só para motor` }; }
   if (version && !SEMVER.test(version)) { return { ok: false, reason: `${name}: versão "${version}" não é semver (x.y.z)` }; }

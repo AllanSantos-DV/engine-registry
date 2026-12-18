@@ -260,16 +260,16 @@ export const JSON_FIX_SEM_DRY_RUN = "--json e --fix não combinam: o --fix impri
 /**
  * O que o `doctor --fix` faz com uma linha de `diagnoseEngines` que pede ação (`needsWork`): a decisão que o doctor aplica e o `--dry-run` mostra.
  * `pular` = desatualizado com a atualização automática desligada, ou versão oferecida em quarentena; `falha` marca o pulo que o `--fix` conta como falha
- * (ADULTERADO em quarentena) e `por` diz qual dos dois pulos foi.
+ * (ADULTERADO ou ILEGÍVEL em quarentena) e `por` diz qual dos dois pulos foi.
  * @param {object} row linha de `diagnoseEngines`.
  * @param {boolean} autoUpdate `autoUpdateEnabled()` (false = `ENGINE_KIT_NO_AUTO_UPDATE`).
  * @returns {{acao:"instalar"|"atualizar"|"reparar"|"pular", motivo:string, falha?:true, por?:"auto-update"|"quarentena"}}
  */
 export function decisaoDoFix(row, autoUpdate) {
-  const q = row.quarantined?.version;
+  const q = row.quarantined?.version, reparo = ["ADULTERADO", "ILEGÍVEL"].includes(row.state);
   if (row.state === "DESATUALIZADO" && !autoUpdate) { return { acao: "pular", por: "auto-update", motivo: `ENGINE_KIT_NO_AUTO_UPDATE desliga a troca de versão; engine-kit ensure ${row.name} --version ${row.engine.version} atualiza de propósito` }; }
-  if (q) { return row.state === "ADULTERADO" ? { acao: "pular", por: "quarentena", falha: true, motivo: `ADULTERADO e v${q} em quarentena: nada foi reparado (--version ${q} reinstala)` } : { acao: "pular", por: "quarentena", motivo: `v${q} em quarentena (--version ${q} força)` }; }
-  return { acao: ["ADULTERADO", "ILEGÍVEL"].includes(row.state) ? "reparar" : row.installed ? "atualizar" : "instalar", motivo: row.detail };
+  if (q) { return reparo ? { acao: "pular", por: "quarentena", falha: true, motivo: `${row.state} e v${q} em quarentena: nada foi reparado (--version ${q} reinstala)` } : { acao: "pular", por: "quarentena", motivo: `v${q} em quarentena (--version ${q} força)` }; }
+  return { acao: reparo ? "reparar" : row.installed ? "atualizar" : "instalar", motivo: row.detail };
 }
 
 /**
