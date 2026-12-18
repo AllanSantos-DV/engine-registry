@@ -51,11 +51,11 @@ export async function resolve(name, { registryUrl = DEFAULT_REGISTRY_URL, allowN
   // Com manifest entregue na mão ou cache fresco não se falou com o registry (offline).
   if (given) { manifest = given; offline = true; } else if (useCache) { manifest = cached.manifest; offline = true; } else { if (allowNetwork) { try { manifest = JSON.parse(await fetchBuf(registryUrl, timeoutMs));
         // o cache é best-effort
-        try { mkdirSync(CACHE_DIR, { recursive: true }); writeFileSync(cacheAt, JSON.stringify(manifest, null, 2)); } catch {} } catch (e) { if (!cached) { return ko(`registry inacessível (${e.message}) e sem cache`); } } } else if (!cached) { return ko("sem cache do registry e rede desabilitada"); }
+        try { mkdirSync(CACHE_DIR, { recursive: true }); writeFileSync(cacheAt, JSON.stringify(manifest, null, 2)); } catch {} } catch (e) { if (!cached) return ko(`registry inacessível (${e.message}) e sem cache`); } } else if (!cached) return ko("sem cache do registry e rede desabilitada");
     // AQUI é a degradação real: sem rede (ou rede falhou) e o cache está vencido
     if (!manifest) { manifest = cached.manifest; offline = true; degraded = cached.stale; } }
 
-  const found = (manifest.engines ?? []).find((e) => e.name === name); if (!found) { return ko(`motor "${name}" não existe no registry`); }
+  const found = (manifest.engines ?? []).find((e) => e.name === name); if (!found) return ko(`motor "${name}" não existe no registry`);
 
   const v = version ?? found.version, vars = { version: v, platform: process.platform, arch: process.arch }; const install = { ...found.install, ...found.install?.byPlatform?.[target()] }, asset = fill(install.asset, vars); const base = `https://github.com/${install.repo}/releases/download/${fill(install.tag, vars)}`;
   // Sidecar de assinatura: template opcional, default `<asset>.sig`. A URL é sempre montada —

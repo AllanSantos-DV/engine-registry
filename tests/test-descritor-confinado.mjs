@@ -16,7 +16,8 @@
 //   • `extractTo`, `entry` e `runtimeFile` com barra final ou com segmento que termina em espaço ou ponto (que o Windows lê como outro nome, `.. ` como o pai) são recusados; `.` e `..` como segmento seguem valendo;
 //   • `shutdownPath`, `updatePath` e `healthPath` que começam com `//` são recusados como os demais;
 //   • o `ensureHome` do cliente compartilhado não lança o executável de um descritor assim;
-//   • o `provision` não troca nem apaga uma pasta existente que não é instalação do kit (sem package.json legível nem o `entry`), como a pasta do usuário que um `extractTo` mal escolhido aponta: recusa com a razão antes de baixar, sem renomear para `.old-<pid>`; a pasta ausente (primeira instalação) e a instalada pelo kit seguem sendo instaladas e atualizadas;
+//   • o `provision` não troca nem apaga uma pasta existente que não é instalação do kit (sem `maxVersion` do motor no trust.json nem o `entry`; um package.json legível sozinho não prova nada), como a pasta do usuário que um `extractTo` mal escolhido aponta: recusa com a razão e o que fazer, antes de baixar, sem renomear para `.old-<pid>`; a pasta ausente (primeira instalação), a instalada pelo kit (mesmo sem package.json nem entry, com o motor no trust.json) e a antiga (com o `entry`, sem registro) seguem sendo instaladas e atualizadas;
+//   • a razão do home ausente (descritor sem `homeDir`) não cita o valor `undefined`;
 //   • o descritor legítimo continua passando: todo motor do manifest embarcado resolve (inclusive o self-managed com `extractTo: "."`).
 // Hermético: HOME e ENGINE_KIT_HOME isolados; o daemon "do outro lado" é um servidor HTTP em 127.0.0.1:0; nenhum daemon real é tocado.
 //
@@ -24,7 +25,7 @@
 import "./_tmp.mjs";
 import { execFile, execFileSync } from "node:child_process";
 import { createServer } from "node:http";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
@@ -255,11 +256,33 @@ console.log("\n== o provision não troca nem apaga pasta que não é instalaçã
   check("pasta existente sem marca do kit: recusa com a razão", r.ok === false && /^pasta-alheia: .*Projetos.*não é uma instalação do kit/.test(r.reason), JSON.stringify(r));
   check("a pasta do usuário continua intacta, sem .old-<pid>, e nada foi baixado", le(join(pasta, "meu-app", "dados.txt")) === "trabalho do usuário" && !existsSync(`${pasta}.old-${process.pid}`) && baixou === antes, `baixou=${baixou - antes}`);
 
+  const projeto = motor("pasta-projeto"), pastaProjeto = join(projeto.homeDir, "Projetos");
+  mkdirSync(join(pastaProjeto, "src"), { recursive: true });
+  writeFileSync(join(pastaProjeto, "package.json"), JSON.stringify({ name: "meu-projeto", version: "2.0.0" }));
+  writeFileSync(join(pastaProjeto, "src", "app.js"), "trabalho do usuário");
+  const antesP = baixou, rp0 = await provision(projeto, { fetcher }).catch(lancou);
+  check("pasta alheia com package.json legível, sem entry nem entrada do motor no trust: recusa dizendo o que fazer", rp0.ok === false && /^pasta-projeto: .*Projetos.*não é uma instalação do kit.*(mova|apague)/.test(rp0.reason), JSON.stringify(rp0));
+  check("a pasta com package.json continua intacta, sem .old-<pid>, e nada foi baixado", le(join(pastaProjeto, "src", "app.js")) === "trabalho do usuário" && existsSync(join(pastaProjeto, "package.json")) && !existsSync(`${pastaProjeto}.old-${process.pid}`) && baixou === antesP, `baixou=${baixou - antesP}`);
+
   const nova = motor("pasta-ausente");
   const p1 = await provision(nova, { fetcher }).catch(lancou);
   check("pasta ausente (primeira instalação): instala", p1.ok === true && p1.installed === true && existsSync(join(nova.homeDir, "Projetos", "m.mjs")), JSON.stringify(p1));
   const p2 = await provision({ ...nova, version: "1.0.0" }, { fetcher, repair: true }).catch(lancou);
   check("pasta instalada pelo kit: troca (reinstala sobre a instalação anterior)", p2.ok === true && p2.installed === true, JSON.stringify(p2));
+
+  const perdida = motor("pasta-perdida"), pastaPerdida = join(perdida.homeDir, "Projetos");
+  const q1 = await provision(perdida, { fetcher }).catch(lancou);
+  rmSync(join(pastaPerdida, "package.json")); rmSync(join(pastaPerdida, "m.mjs"));
+  writeFileSync(join(pastaPerdida, "sobra.txt"), "x");
+  const q2 = await provision(perdida, { fetcher, repair: false }).catch(lancou);
+  check("instalação do kit sem package.json nem entry (o doctor --fix a marca AUSENTE), com entrada do motor no trust: reinstala", q1.ok === true && q2.ok === true && q2.installed === true && existsSync(join(pastaPerdida, "m.mjs")), JSON.stringify({ q1, q2 }));
+
+  const antiga = motor("pasta-antiga"), pastaAntiga = join(antiga.homeDir, "Projetos");
+  mkdirSync(pastaAntiga, { recursive: true });
+  writeFileSync(join(pastaAntiga, "m.mjs"), "");
+  writeFileSync(join(pastaAntiga, "package.json"), JSON.stringify({ name: "antiga", version: "0.9.0" }));
+  const q3 = await provision(antiga, { fetcher }).catch(lancou);
+  check("instalação antiga (package.json legível e entry, sem entrada no trust): atualiza", q3.ok === true && q3.installed === true, JSON.stringify(q3));
 
   const quebrada = motor("pasta-quebrada");
   mkdirSync(join(quebrada.homeDir, "Projetos"), { recursive: true });
@@ -335,6 +358,7 @@ console.log("\n== home igual à pasta de estado do kit: o trust.json não é toc
   check("lifecycle sem homeDir: recusa com a razão, não lança", rl.available === false && /^sem-home: /.test(rl.reason), JSON.stringify(rl));
   const rp = await provision({ ...sem, version: "1.0.0", assetName: "s.tgz" }, { fetcher }).catch(lancou);
   check("provision sem homeDir: recusa com a razão, não lança", rp.ok === false && /^sem-home: /.test(rp.reason), JSON.stringify(rp));
+  check("a razão sem homeDir não cita o valor undefined", !/undefined/.test(rp.reason), JSON.stringify(rp));
 }
 
 console.log("\n== healthPath nulo no discover vale como ausente (/health) ==");

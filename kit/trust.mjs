@@ -43,14 +43,14 @@ export function readTrust() { const f = trustPath(); if (!existsSync(f)) return 
  */
 export function updateEntry(name, change) { mkdirSync(trustDir(), { recursive: true }); const lock = `${trustPath()}.lock`, nap = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); for (let i = 0; ; i++) { try { closeSync(openSync(lock, "wx")); break; } catch (e) {
       // EPERM: Windows, lock em remoção
-      if ((e.code !== "EEXIST" && e.code !== "EPERM") || i > 250) { throw e; } dropStaleLock(lock, 10000); nap(20); } } const tmp = `${trustPath()}.${process.pid}.tmp`; try { const store = readTrust(), next = change(store[name]); writeFileSync(tmp, JSON.stringify({ ...store, [name]: next }, null, 2)); copyFileSync(tmp, `${trustPath()}.bak`); for (let t = 1; ; nap(50 * t++)) { try { renameSync(tmp, trustPath()); break; } catch (e) { if (t >= 8 || !/^(EBUSY|EPERM|EACCES)$/.test(e.code)) { throw e; } } } return next; } finally { [lock, tmp].forEach(dropFile); }
+      if ((e.code !== "EEXIST" && e.code !== "EPERM") || i > 250) throw e; dropStaleLock(lock, 10000); nap(20); } } const tmp = `${trustPath()}.${process.pid}.tmp`; try { const store = readTrust(), next = change(store[name]); writeFileSync(tmp, JSON.stringify({ ...store, [name]: next }, null, 2)); copyFileSync(tmp, `${trustPath()}.bak`); for (let t = 1; ; nap(50 * t++)) try { renameSync(tmp, trustPath()); break; } catch (e) { if (t >= 8 || !/^(EBUSY|EPERM|EACCES)$/.test(e.code)) throw e; } return next; } finally { [lock, tmp].forEach(dropFile); }
 }
 
 /** Remove o arquivo `p`; ausente não é erro. */
 export const dropFile = (p) => { try { unlinkSync(p); } catch {} };
 
 /** Apaga `lock` se passou de `ms` sem ser liberado (o dono morreu); outro processo pode tê-lo liberado antes, e isso não é erro. */
-export const dropStaleLock = (lock, ms) => { try { if (Date.now() - statSync(lock).mtimeMs > ms) { unlinkSync(lock); } } catch {} };
+export const dropStaleLock = (lock, ms) => { try { if (Date.now() - statSync(lock).mtimeMs > ms) unlinkSync(lock); } catch {} };
 
 /** Mensagem que a chave anterior assina para legitimar a nova. */
 export const rotationBlob = (name, key) => Buffer.from(`engine-kit:rotate:${name}:${String(key).toLowerCase()}`);
@@ -66,11 +66,11 @@ export const lc = (k) => k?.toLowerCase?.();
  * assinada pela chave que a máquina já confia (fixada ou gravada); sem isso é ABORT.
  * @returns {{ok:true, tofu:boolean, rotated?:boolean} | {ok:false, reason:string}} lança só com trust.json ilegível (`readTrust`).
  */
-export function checkTrust(engineName, publicKey, { trustedKeys, rotation, plano, por = "consumidor" } = {}) { publicKey = lc(publicKey); const pinned = lc(trustedKeys?.[engineName]); if (pinned && pinned !== publicKey && !rotationSigned(engineName, publicKey, rotation, pinned)) { return ko(`${engineName}: chave do registry ≠ chave FIXADA pelo ${por} → ABORT (registry pode estar comprometido)`); }
+export function checkTrust(engineName, publicKey, { trustedKeys, rotation, plano, por = "consumidor" } = {}) { publicKey = lc(publicKey); const pin = trustedKeys?.[engineName], pinned = lc(pin); if (pin !== undefined && !/^[0-9a-f]{64}$/.test(pinned)) return ko(`${engineName}: pin inválido em trustedKeys (esperado chave hex de 64 caracteres) → ABORT`); if (pinned && pinned !== publicKey && !rotationSigned(engineName, publicKey, rotation, pinned)) return ko(`${engineName}: chave do registry ≠ chave FIXADA pelo ${por} → ABORT (registry pode estar comprometido)`);
 
   const store = readTrust(), known = lc(store[engineName]?.publicKey); const mudou = () => ko(`${engineName}: a chave pública MUDOU desde a primeira instalação sem rotação assinada pela chave anterior → ABORT. Rotação legítima exige que o registry publique a assinatura da chave antiga; se você não rotacionou, ele pode estar comprometido (entrada em ${trustPath()}).`);
   // Não poder gravar a raiz não impede a instalação, mas vira `saved:false`: a próxima execução repete o TOFU.
-  const grava = (change, ok) => { if (plano) { return ok; } try { return lc(updateEntry(engineName, change).publicKey) === publicKey ? ok : mudou(); } catch { return { ...ok, saved: false }; } }; if (known && known !== publicKey) { if (!rotationSigned(engineName, publicKey, rotation, known)) { return mudou(); } return grava((e) => (lc(e?.publicKey) === known ? { ...e, publicKey, rotatedFrom: known, rotatedAt: new Date().toISOString() } : e), { ok: true, tofu: false, rotated: true }); } if (known) return { ok: true, tofu: false }; return grava((e) => (e?.publicKey ? e : { ...e, publicKey, firstSeen: new Date().toISOString(), source: pinned ? "pinned" : "tofu" }), { ok: true, tofu: true });
+  const grava = (change, ok) => { if (plano) return ok; try { return lc(updateEntry(engineName, change).publicKey) === publicKey ? ok : mudou(); } catch { return { ...ok, saved: false }; } }; if (known && known !== publicKey) { if (!rotationSigned(engineName, publicKey, rotation, known)) return mudou(); return grava((e) => (lc(e?.publicKey) === known ? { ...e, publicKey, rotatedFrom: known, rotatedAt: new Date().toISOString() } : e), { ok: true, tofu: false, rotated: true }); } if (known) return { ok: true, tofu: false }; return grava((e) => (e?.publicKey ? e : { ...e, publicKey, firstSeen: new Date().toISOString(), source: pinned ? "pinned" : "tofu" }), { ok: true, tofu: true });
 }
 
 /** `history.jsonl`, ao lado do `trust.json`: uma linha JSON por troca de versão. */
@@ -86,7 +86,7 @@ export const historyPath = () => join(trustDir(), "history.jsonl");
 export function recordSwap(engine, from, to, via) { if (from === to) return; try { appendFileSync(historyPath(), `${JSON.stringify({ ts: new Date().toISOString(), engine, from, to, via })}\n`); } catch (e) { console.warn(`[engine-kit] ${engine}: histórico não gravado em ${historyPath()} (${e.message})`); } if (via === "rollback") noteVersion(engine, to, true), noteAttestation(engine); }
 
 /** Versões do motor que não subiram aqui: o `from` de cada volta (via rollback) do histórico, salvo se a versão subiu de novo depois. Linha ilegível não conta. */
-export const failedVersions = (name) => { const s = new Set(); try { for (const l of readFileSync(historyPath(), "utf8").split("\n")) { try { const e = JSON.parse(l); if (e.engine === name) { s.delete(e.to); e.via === "rollback" && s.add(e.from); } } catch {} } } catch {} return [...s]; };
+export const failedVersions = (name) => { const s = new Set(); try { for (const l of readFileSync(historyPath(), "utf8").split("\n")) try { const e = JSON.parse(l); if (e.engine === name) { s.delete(e.to); e.via === "rollback" && s.add(e.from); } } catch {} } catch {} return [...s]; };
 
 /** O manifest embarcado no pacote. Lança se for ilegível. */
 export const embeddedManifest = () => JSON.parse(readFileSync(new URL("../manifest.json", import.meta.url), "utf8"));
@@ -110,7 +110,7 @@ export const pinOf = (name) => readTrust()[name]?.pin;
  * Fixa (`version`) ou solta (null) um motor em trust.json; os outros motores não mudam.
  * @returns {{ok:true, was:string|null} | {ok:false, reason:string}} `was` = pin anterior; nunca lança.
  */
-export function setPin(name, version) { try { if (!version && !pinOf(name)) { return { ok: true, was: null }; } let was = null; updateEntry(name, (e) => { const entry = { ...e }; was = entry.pin ?? null; if (version) { entry.pin = version; } else { delete entry.pin; } return entry; }); return { ok: true, was }; } catch (e) { return ko(e.message); } }
+export function setPin(name, version) { try { if (!version && !pinOf(name)) return { ok: true, was: null }; let was = null; updateEntry(name, (e) => { const entry = { ...e }; was = entry.pin ?? null; if (version) entry.pin = version; else delete entry.pin; return entry; }); return { ok: true, was }; } catch (e) { return ko(e.message); } }
 
 /** Grava a identidade do atestado Sigstore que conferiu na instalação do motor (`{repositorio, workflow, ref, integradoEm}`); sem atestado, apaga a de uma instalação anterior. Nunca lança: a falha vale na próxima instalação. */
 export function noteAttestation(name, atestado) { try { updateEntry(name, (e) => ({ ...e, attestation: atestado })); } catch {} }

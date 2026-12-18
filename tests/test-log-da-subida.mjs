@@ -156,6 +156,14 @@ console.log("\n== launchDetached e fimDoLog ==");
   fs.readSync = lerReal;
   syncBuiltinESMExports();
   check("fimDoLog: leitura que devolve menos bytes que o pedido não deixa o fim cortado nem com bytes nulos", fimCurto === "tres | quatro | cinco | seis | segredo [omitido]" && fimCurtoGrande === "[omitido] | linha-final-1 | linha-final-2", JSON.stringify({ fimCurto, fimCurtoGrande }).slice(0, 200));
+  const statReal = fs.statSync, encolheu = join(RUN, "encolheu.log");
+  writeFileSync(encolheu, "um\ndois\n");
+  fs.statSync = (p, ...a) => { const st = statReal(p, ...a); if (String(p) === encolheu) { st.size += 50; } return st; };
+  syncBuiltinESMExports();
+  const fimEncolhido = L.fimDoLog(encolheu, TOKEN);
+  fs.statSync = statReal;
+  syncBuiltinESMExports();
+  check("fimDoLog: arquivo que encolhe entre o tamanho e a leitura não deixa bytes nulos", fimEncolhido === "um | dois", JSON.stringify(fimEncolhido));
 }
 
 console.log("\n== engine-kit log <motor> ==");
