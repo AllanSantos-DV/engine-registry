@@ -15,10 +15,10 @@
 //   • NÃO RESOLVE — comprometimento ANTERIOR ao primeiro contato: se o repo já estava tomado na
 //     primeira instalação, o TOFU grava a chave do atacante. Só transparência pública (Sigstore/
 //     TUF) fecha isso, e essa é decisão de produto — está registrada, não esquecida.
-import { homedir } from "node:os";
-import { join } from "node:path";
-import { verifyBlob, ko } from "./signature.mjs";
-import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, openSync, closeSync, unlinkSync, statSync, appendFileSync, copyFileSync } from "node:fs";
+import {homedir} from "node:os";
+import {join} from "node:path";
+import {verifyBlob, ko} from "./signature.mjs";
+import {existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, openSync, closeSync, unlinkSync, statSync, appendFileSync, copyFileSync} from "node:fs";
 
 // Lido a CADA chamada, não no import: assim um teste (ou um consumidor com HOME próprio) pode
 // isolar a raiz de confiança sem depender da ordem de carregamento dos módulos. Foi a própria
@@ -30,7 +30,7 @@ const trustDir = () => process.env.ENGINE_KIT_HOME || join(homedir(), ".engine-k
  * Lê a raiz de confiança; ausente é `{}`. Existente e ilegível LANÇA: devolver `{}` faria a próxima gravação apagar
  * a chave do primeiro contato, a maior versão vista e o pin dos outros motores.
  */
-export function readTrust() { const f = trustPath(); if (!existsSync(f)) return {}; try { const v = JSON.parse(readFileSync(f, "utf8")); if (v && typeof v == "object" && !Array.isArray(v)) return v; } catch {} const bak = `${f}.bak`; throw Error(`${f} ilegível: nada foi gravado; ${existsSync(bak) ? `restaure a cópia: copie ${bak} sobre ${f}; só se ela também falhar, apague-o de propósito` : `não há ${bak} para restaurar; corrija-o ou apague-o de propósito`} (apagar perde chaves e pins)`);
+export function readTrust(){const f = trustPath(); if (!existsSync(f)) return {}; try {const v = JSON.parse(readFileSync(f, "utf8")); if (v && typeof v == "object" && !Array.isArray(v)) return v;} catch {} const bak = `${f}.bak`; throw Error(`${f} ilegível: nada foi gravado; ${existsSync(bak) ? `restaure a cópia: copie ${bak} sobre ${f}; só se ela também falhar, apague-o de propósito` : `não há ${bak} para restaurar; corrija-o ou apague-o de propósito`} (apagar perde chaves e pins)`);
 }
 
 /**
@@ -41,16 +41,16 @@ export function readTrust() { const f = trustPath(); if (!existsSync(f)) return 
  * @param {(entry:object|undefined)=>object} change recebe a entrada atual e devolve a nova.
  * @returns {object} a entrada gravada; lança se não conseguir.
  */
-export function updateEntry(name, change) { mkdirSync(trustDir(), { recursive: true }); const lock = `${trustPath()}.lock`, nap = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); for (let i = 0; ; i++) { try { closeSync(openSync(lock, "wx")); break; } catch (e) {
+export function updateEntry(name, change){mkdirSync(trustDir(), {recursive: true}); const lock = `${trustPath()}.lock`, nap = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); for (let i = 0; ; i++){try {closeSync(openSync(lock, "wx")); break;} catch (e){
       // EPERM: Windows, lock em remoção
-if ((e.code !== "EEXIST" && e.code !== "EPERM") || i > 250) throw e; dropStaleLock(lock, 10000); nap(20); } } const tmp = `${trustPath()}.${process.pid}.tmp`; try { const store = readTrust(), next = change(store[name]); writeFileSync(tmp, JSON.stringify({ ...store, [name]: next }, null, 2)); copyFileSync(tmp, `${trustPath()}.bak`); for (let t = 1; ; nap(50 * t++)) try { renameSync(tmp, trustPath()); break; } catch (e) { if (t >= 8 || !/^(EBUSY|EPERM|EACCES)$/.test(e.code)) throw e; } return next; } finally { [lock, tmp].forEach(dropFile); }
+if ((e.code !== "EEXIST" && e.code !== "EPERM") || i > 250) throw e; dropStaleLock(lock, 10000); nap(20);}} const tmp = `${trustPath()}.${process.pid}.tmp`; try {const store = readTrust(), next = change(store[name]); writeFileSync(tmp, JSON.stringify({...store, [name]: next}, null, 2)); copyFileSync(tmp, `${trustPath()}.bak`); for (let t = 1; ; nap(50 * t++)) try {renameSync(tmp, trustPath()); break;} catch (e){if (t >= 8 || !/^(EBUSY|EPERM|EACCES)$/.test(e.code)) throw e;} return next;} finally {[lock, tmp].forEach(dropFile);}
 }
 
 /** Remove o arquivo `p`; ausente não é erro. */
-export const dropFile = (p) => { try { unlinkSync(p); } catch {} };
+export const dropFile = (p) => {try {unlinkSync(p);} catch {}};
 
 /** Apaga `lock` se passou de `ms` sem ser liberado (o dono morreu); outro processo pode tê-lo liberado antes, e isso não é erro. */
-export const dropStaleLock = (lock, ms) => { try { if (Date.now() - statSync(lock).mtimeMs > ms) unlinkSync(lock); } catch {} };
+export const dropStaleLock = (lock, ms) => {try {if (Date.now() - statSync(lock).mtimeMs > ms) unlinkSync(lock);} catch {}};
 
 /** Mensagem que a chave anterior assina para legitimar a nova. */
 export const rotationBlob = (name, key) => Buffer.from(`engine-kit:rotate:${name}:${String(key).toLowerCase()}`);
@@ -66,9 +66,9 @@ export const lc = (k) => k?.toLowerCase?.();
  * assinada pela chave que a máquina já confia (fixada ou gravada); sem isso é ABORT.
  * @returns {{ok:true, tofu:boolean, rotated?:boolean} | {ok:false, reason:string}} lança só com trust.json ilegível (`readTrust`).
  */
-export function checkTrust(engineName, publicKey, { trustedKeys, rotation, plano, por = "consumidor" } = {}) { publicKey = lc(publicKey); const pin = trustedKeys?.[engineName], pinned = lc(pin); if (pin !== undefined && !/^[0-9a-f]{64}$/.test(pinned)) return ko(`${engineName}: pin inválido em trustedKeys (esperado chave hex de 64 caracteres) → ABORT`); if (pinned && pinned !== publicKey && !rotationSigned(engineName, publicKey, rotation, pinned)) return ko(`${engineName}: chave do registry ≠ chave FIXADA pelo ${por} → ABORT (registry pode estar comprometido)`); const store = readTrust(), known = lc(store[engineName]?.publicKey), mudou = () => ko(`${engineName}: a chave pública MUDOU desde a primeira instalação sem rotação assinada pela chave anterior → ABORT. Rotação legítima exige que o registry publique a assinatura da chave antiga; se você não rotacionou, ele pode estar comprometido (entrada em ${trustPath()}).`);
+export function checkTrust(engineName, publicKey, {trustedKeys, rotation, plano, por = "consumidor"} = {}){publicKey = lc(publicKey); const pin = trustedKeys?.[engineName], pinned = lc(pin); if (pin !== undefined && !/^[0-9a-f]{64}$/.test(pinned)) return ko(`${engineName}: pin inválido em trustedKeys (esperado chave hex de 64 caracteres) → ABORT`); if (pinned && pinned !== publicKey && !rotationSigned(engineName, publicKey, rotation, pinned)) return ko(`${engineName}: chave do registry ≠ chave FIXADA pelo ${por} → ABORT (registry pode estar comprometido)`); const store = readTrust(), known = lc(store[engineName]?.publicKey), mudou = () => ko(`${engineName}: a chave pública MUDOU desde a primeira instalação sem rotação assinada pela chave anterior → ABORT. Rotação legítima exige que o registry publique a assinatura da chave antiga; se você não rotacionou, ele pode estar comprometido (entrada em ${trustPath()}).`);
   // Não poder gravar a raiz não impede a instalação, mas vira `saved:false`: a próxima execução repete o TOFU.
-const grava = (change, ok) => { if (plano) return ok; try { return lc(updateEntry(engineName, change).publicKey) === publicKey ? ok : mudou(); } catch { return { ...ok, saved: false }; } }; if (known && known !== publicKey) { if (!rotationSigned(engineName, publicKey, rotation, known)) return mudou(); return grava((e) => (lc(e?.publicKey) === known ? { ...e, publicKey, rotatedFrom: known, rotatedAt: new Date().toISOString() } : e), { ok: true, tofu: false, rotated: true }); } if (known) return { ok: true, tofu: false }; return grava((e) => (e?.publicKey ? e : { ...e, publicKey, firstSeen: new Date().toISOString(), source: pinned ? "pinned" : "tofu" }), { ok: true, tofu: true });
+const grava = (change, ok) => {if (plano) return ok; try {return lc(updateEntry(engineName, change).publicKey) === publicKey ? ok : mudou();} catch {return {...ok, saved: false};}}; if (known && known !== publicKey){if (!rotationSigned(engineName, publicKey, rotation, known)) return mudou(); return grava((e) => (lc(e?.publicKey) === known ? {...e, publicKey, rotatedFrom: known, rotatedAt: new Date().toISOString()} : e), {ok: true, tofu: false, rotated: true});} if (known) return {ok: true, tofu: false}; return grava((e) => (e?.publicKey ? e : {...e, publicKey, firstSeen: new Date().toISOString(), source: pinned ? "pinned" : "tofu"}), {ok: true, tofu: true});
 }
 
 /** `history.jsonl`, ao lado do `trust.json`: uma linha JSON por troca de versão. */
@@ -81,10 +81,10 @@ export const historyPath = () => join(trustDir(), "history.jsonl");
  * @param {string} to versão agora instalada.
  * @param {string} via ensure, auto-update, version ou rollback. Na volta, a maior vista passa a ser a versão que voltou, a que está instalada.
  */
-export function recordSwap(engine, from, to, via) { if (from === to) return; try { appendFileSync(historyPath(), `${JSON.stringify({ ts: new Date().toISOString(), engine, from, to, via })}\n`); } catch (e) { console.warn(`[engine-kit] ${engine}: histórico não gravado em ${historyPath()} (${e.message})`); } if (via === "rollback") noteVersion(engine, to, true), noteAttestation(engine, 0, 1); }
+export function recordSwap(engine, from, to, via){if (from === to) return; try {appendFileSync(historyPath(), `${JSON.stringify({ts: new Date().toISOString(), engine, from, to, via})}\n`);} catch (e){console.warn(`[engine-kit] ${engine}: histórico não gravado em ${historyPath()} (${e.message})`);} if (via === "rollback") noteVersion(engine, to, true), noteAttestation(engine, 0, 1);}
 
 /** Versões do motor que não subiram aqui: o `from` de cada volta (via rollback) do histórico, salvo se a versão subiu de novo depois. Linha ilegível não conta. */
-export const failedVersions = (name) => { const s = new Set(); try { for (const l of readFileSync(historyPath(), "utf8").split("\n")) try { const e = JSON.parse(l); if (e.engine === name) { s.delete(e.to); e.via === "rollback" && s.add(e.from); } } catch {} } catch {} return [...s]; };
+export const failedVersions = (name) => {const s = new Set(); try {for (const l of readFileSync(historyPath(), "utf8").split("\n")) try {const e = JSON.parse(l); if (e.engine === name){s.delete(e.to); e.via === "rollback" && s.add(e.from);}} catch {}} catch {} return [...s];};
 
 /** O manifest embarcado no pacote. Lança se for ilegível. */
 export const embeddedManifest = () => JSON.parse(readFileSync(new URL("../manifest.json", import.meta.url), "utf8"));
@@ -93,13 +93,13 @@ export const embeddedManifest = () => JSON.parse(readFileSync(new URL("../manife
 export const embeddedEngine = (name) => embeddedManifest().engines.find((e) => e.name === name);
 
 /** Chave do primeiro contato: a do manifest embarcado no pacote, só no registry público. Lança se esse manifest for ilegível. */
-export function firstContactKeys(name, registryUrl) { const key = !registryUrl && embeddedEngine(name)?.install?.publicKey; if (key) return { [name]: key }; }
+export function firstContactKeys(name, registryUrl){const key = !registryUrl && embeddedEngine(name)?.install?.publicKey; if (key) return {[name]: key};}
 
 /** Compara versões `x.y.z` numericamente: negativo, zero ou positivo. */
-export const cmpVer = (a, b) => String(a).localeCompare(String(b), "en", { numeric: true });
+export const cmpVer = (a, b) => String(a).localeCompare(String(b), "en", {numeric: true});
 
 /** Motivo do ABORT se `version` é menor que a maior já instalada do motor (anti-rollback); falsy se pode seguir. Com trust.json ilegível devolve a razão do erro (não lança). */
-export function rollbackReason(name, version) { try { const max = readTrust()[name]?.maxVersion; return max && cmpVer(version, max) < 0 && `${name}: v${version} < v${max} já instalada → ABORT (rollback; downgrade só com --version)`; } catch (e) { return `${name}: ${e.message}`; } }
+export function rollbackReason(name, version){try {const max = readTrust()[name]?.maxVersion; return max && cmpVer(version, max) < 0 && `${name}: v${version} < v${max} já instalada → ABORT (rollback; downgrade só com --version)`;} catch (e){return `${name}: ${e.message}`;}}
 
 /** Versão em que o dono fixou o motor nesta máquina (`engine-kit pin`), ou undefined. */
 export const pinOf = (name) => readTrust()[name]?.pin;
@@ -108,10 +108,10 @@ export const pinOf = (name) => readTrust()[name]?.pin;
  * Fixa (`version`) ou solta (null) um motor em trust.json; os outros motores não mudam.
  * @returns {{ok:true, was:string|null} | {ok:false, reason:string}} `was` = pin anterior; nunca lança.
  */
-export function setPin(name, version) { try { if (!version && !pinOf(name)) return { ok: true, was: null }; let was = null; updateEntry(name, (e) => { const entry = { ...e }; was = entry.pin ?? null; if (version) entry.pin = version; else delete entry.pin; return entry; }); return { ok: true, was }; } catch (e) { return ko(e.message); } }
+export function setPin(name, version){try {if (!version && !pinOf(name)) return {ok: true, was: null}; let was = null; updateEntry(name, (e) => {const entry = {...e}; was = entry.pin ?? null; if (version) entry.pin = version; else delete entry.pin; return entry;}); return {ok: true, was};} catch (e){return ko(e.message);}}
 
 /** Grava a identidade do atestado Sigstore que conferiu na instalação do motor (`{repositorio, workflow, ref, integradoEm}`), guardando a da instalação anterior; sem atestado, apaga a vigente. Com `volta`, a gravada passa a ser a da versão que voltou. Nunca lança: a falha vale na próxima instalação. */
-export function noteAttestation(name, atestado, volta) { try { updateEntry(name, (e) => ({ ...e, attestation: volta ? e?.prevAttestation : atestado, prevAttestation: volta ? undefined : e?.attestation })); } catch {} }
+export function noteAttestation(name, atestado, volta){try {updateEntry(name, (e) => ({...e, attestation: volta ? e?.prevAttestation : atestado, prevAttestation: volta ? undefined : e?.attestation}));} catch {}}
 
 /** Grava `version` como a maior vista do motor, se superar a registrada; com `volta`, grava mesmo que seja menor (a versão que não subiu deixa de valer). Nunca lança: trust.json ilegível ou sem escrita vale na próxima instalação. */
-export function noteVersion(name, version, volta) { try { const max = readTrust()[name]?.maxVersion; if (volta || !max || cmpVer(version, max) > 0) updateEntry(name, (e) => (!volta && e?.maxVersion && cmpVer(version, e.maxVersion) <= 0 ? e : { ...e, maxVersion: version })); } catch {} }
+export function noteVersion(name, version, volta){try {const max = readTrust()[name]?.maxVersion; if (volta || !max || cmpVer(version, max) > 0) updateEntry(name, (e) => (!volta && e?.maxVersion && cmpVer(version, e.maxVersion) <= 0 ? e : {...e, maxVersion: version}));} catch {}}

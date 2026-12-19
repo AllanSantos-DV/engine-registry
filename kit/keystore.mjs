@@ -12,8 +12,8 @@
 // cópias vendorizadas do SDK, espalhadas por outros repositórios. Mover o arquivo por estética
 // arriscaria invalidar todas elas. O padrão da casa continua sendo `~/.engine-signing/`; o
 // override é a porta de entrada para as chaves que já existiam antes dele.
-import { join } from "node:path";
-import { homedir } from "node:os";
+import {join} from "node:path";
+import {homedir} from "node:os";
 
 export const SIGNING_DIR = join(homedir(), ".engine-signing");
 
@@ -21,5 +21,5 @@ export const SIGNING_DIR = join(homedir(), ".engine-signing");
 export const envVarFor = (engine) => `ENGINE_SIGNING_KEY_${String(engine).replace(/-/g, "_").toUpperCase()}`;
 
 /** Caminho canônico da chave privada de um motor (respeita o override por ambiente). */
-export function keyPathFor(engine) { const override = process.env[envVarFor(engine)]?.trim(); return override || join(SIGNING_DIR, `${engine}_ed25519_private.key`); }
+export function keyPathFor(engine){const override = process.env[envVarFor(engine)]?.trim(); return override || join(SIGNING_DIR, `${engine}_ed25519_private.key`);}
 
