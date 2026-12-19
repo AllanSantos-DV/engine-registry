@@ -73,7 +73,7 @@ check("motor sem release publicado → ABORT explícito", !pr.ok && /pending-rel
 const gw = await resolve("mcp-gateway", { allowNetwork: false });
 check("mcp-gateway está publicado (sem pending-release)", gw.ok && gw.engine.status !== "pending-release");
 if (gw.ok) {
-  const off = await provision({ ...gw.engine, homeDir: join(tmpdir(), "engine-kit-offline") }, { allowNetwork: false });
+  const off = await provision({ ...gw.engine, name: "motor-fora-do-embarcado", homeDir: join(tmpdir(), "engine-kit-offline") }, { allowNetwork: false });
   check("sem rede e não instalado → ok:false", !off.ok && /rede desabilitada/.test(off.reason), off.reason);
 }
 

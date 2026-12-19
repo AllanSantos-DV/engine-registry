@@ -19,10 +19,13 @@ const { ensureEngine } = await import("../kit/index.mjs");
 let failures = 0;
 const check = (name, cond, detail = "") => { if (!cond) failures++; console.log(`${cond ? "  OK  " : " FALHA"} ${name}${detail ? ` — ${detail}` : ""}`); };
 
-const entry = (name, publicKey) => ({
-  name, version: "9.9.9", kind: "cli", summary: "fixture", home: join(ROOT, name),
-  install: { type: "github-release", repo: "x/y", tag: "v{version}", asset: "e.tgz", checksum: "{asset}.sha256", extractTo: "bin", entry: "bin/e.mjs", publicKey, signatureRequired: true },
-});
+const entry = (name, publicKey) => {
+  const embarcado = name === "neural-link", dir = embarcado ? "runtimes/neural-link" : "bin";
+  return {
+    name, version: "9.9.9", kind: "cli", summary: "fixture", home: embarcado ? join(ROOT, ".copilot", "neural-link") : join(ROOT, name),
+    install: { type: "github-release", repo: "x/y", tag: "v{version}", asset: "e.tgz", checksum: "{asset}.sha256", extractTo: dir, entry: `${dir}/e.mjs`, publicKey, signatureRequired: true },
+  };
+};
 const manifest = { engines: [entry("neural-link", "bb".repeat(32)), entry("motor-fora-do-pacote", "cc".repeat(32))] };
 mkdirSync(join(ROOT, ".engine-kit"), { recursive: true });
 writeFileSync(join(ROOT, ".engine-kit", "manifest.json"), JSON.stringify(manifest));

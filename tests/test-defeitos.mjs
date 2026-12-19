@@ -170,10 +170,12 @@ console.log("== defeitos com resposta óbvia ==\n");
 
 {
   console.log("\n-- ensureNeuralLink com install() que falha --");
-  const home = join(RUN, "nl");
-  installed(home, "1.0.0");
+  const home = join(RUN, ".copilot", "neural-link"), dir = join(home, "runtimes", "neural-link");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "package.json"), JSON.stringify({ version: "1.0.0" }));
+  writeFileSync(join(dir, "fake-engine.mjs"), "");
   const nl = { ...engineOf(home, "1.0.0"), name: "neural-link" };
-  nl.install.entry = "bin/fake-engine.mjs";
+  Object.assign(nl.install, { extractTo: "runtimes/neural-link", entry: "runtimes/neural-link/fake-engine.mjs" });
   const reg = await serveJson({ engines: [nl] });
   const r = await ensureNeuralLink({ registryUrl: reg.url, version: "1.0.0", fetcher: downloads("1.0.0") });
   check("o motor segue disponível e o retorno traz registerError", r.available === true && r.registered === null && typeof r.registerError === "string" && r.registerError.length > 0, JSON.stringify(r));

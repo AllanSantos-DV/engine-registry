@@ -14,8 +14,8 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 
 const ROOT = mkdtempSync(join(tmpdir(), "adaptadores-troca-"));
-const GW_HOME = join(ROOT, "gw-home");
-const NL_HOME = join(ROOT, "nl-home");
+const GW_HOME = join(ROOT, ".mcp-gateway");
+const NL_HOME = join(ROOT, ".copilot", "neural-link"), NL_BIN = join(NL_HOME, "runtimes", "neural-link");
 Object.assign(process.env, { HOME: ROOT, USERPROFILE: ROOT, ENGINE_KIT_HOME: join(ROOT, "trust-home"), MCP_GATEWAY_DATA_DIR: GW_HOME });
 delete process.env.MCP_GATEWAY_TOKEN;
 delete process.env.ENGINE_KIT_NO_AUTO_UPDATE;
@@ -42,10 +42,10 @@ writeFileSync(join(GW_HOME, "config.json"), JSON.stringify({ port }));
 writeFileSync(join(GW_HOME, "runtime.json"), JSON.stringify({ port }));
 writeFileSync(join(GW_HOME, "auth-token"), "senha-de-teste\n");
 
-mkdirSync(join(NL_HOME, "bin"), { recursive: true });
-writeFileSync(join(NL_HOME, "bin", "nl.mjs"), "process.exit(0);\n");
-writeFileSync(join(NL_HOME, "bin", "install.js"), "export const install = () => ({ written: [], companions: { selados: [] } });\n");
-writeFileSync(join(NL_HOME, "bin", "package.json"), JSON.stringify({ name: "neural-link", version: "9.9.9", type: "module" }));
+mkdirSync(NL_BIN, { recursive: true });
+writeFileSync(join(NL_BIN, "nl.mjs"), "process.exit(0);\n");
+writeFileSync(join(NL_BIN, "install.js"), "export const install = () => ({ written: [], companions: { selados: [] } });\n");
+writeFileSync(join(NL_BIN, "package.json"), JSON.stringify({ name: "neural-link", version: "9.9.9", type: "module" }));
 
 const src = join(ROOT, `src-${RUIM}`);
 mkdirSync(src, { recursive: true });
@@ -68,7 +68,7 @@ let oferecida = "9.9.9";
 const install = (asset, entry, extra = {}) => ({ type: "github-release", repo: "x/y", tag: "v{version}", asset, checksum: "{asset}.sha256", extractTo: "bin", entry, publicKey: owner.publicKeyHex, signatureRequired: true, ...extra });
 const registry = createServer((_q, res) => res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ engines: [
   { name: "mcp-gateway", version: oferecida, kind: "daemon", summary: "fixture", home: GW_HOME, install: install("mcp-gateway.tgz", "bin/mcp-gateway.mjs"), runtime: { transport: "http", runtimeFile: "runtime.json", healthPath: "/health", defaultPort: port, heartbeatMs: 30000 } },
-  { name: "neural-link", version: "9.9.9", kind: "cli", summary: "fixture", home: NL_HOME, install: install("nl.tgz", "bin/nl.mjs") },
+  { name: "neural-link", version: "9.9.9", kind: "cli", summary: "fixture", home: NL_HOME, install: install("nl.tgz", "runtimes/neural-link/nl.mjs", { extractTo: "runtimes/neural-link" }) },
 ] })));
 await new Promise((r) => registry.listen(0, "127.0.0.1", r));
 const registryUrl = `http://127.0.0.1:${registry.address().port}/manifest.json`;
@@ -105,7 +105,7 @@ console.log("\n== ensureNeuralLink: estado de troca ==\n");
 {
   const n = await ensureNeuralLink({ registryUrl, version: "9.9.9", refresh: true });
   check("registry próprio sem chave fixada: o retorno traz trust tofu e a dica", n.available === true && n.trust === "tofu" && /trustedKeys/.test(n.trustHint), JSON.stringify({ a: n.available, t: n.trust, r: n.reason }));
-  check("o resto da resposta segue igual", n.entryPath === join(NL_HOME, "bin", "nl.mjs") && n.version === "9.9.9" && n.registerError === undefined && n.quarantined === undefined && n.rolledBack === undefined, JSON.stringify(n));
+  check("o resto da resposta segue igual", n.entryPath === join(NL_BIN, "nl.mjs") && n.version === "9.9.9" && n.registerError === undefined && n.quarantined === undefined && n.rolledBack === undefined, JSON.stringify(n));
 }
 
 {

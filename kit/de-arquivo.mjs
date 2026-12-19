@@ -16,7 +16,7 @@ import { fetchCommand } from "./fetch.mjs"; import { trustPath } from "./trust.m
  */
 export async function planoDeArquivo(name, fetcher, opts = {}) {
   const recusa = recusaOrigem(fetcher) ?? recusaAtestado(name, opts); if (recusa) return recusa;
-  const plano = await ensureCommand(name, { ...opts, dryRun: true, autoUpdate: true, quarentena: false }); if (!plano.ok) return plano;
+  const plano = await ensureCommand(name, { ...opts, fetcher, dryRun: true, autoUpdate: true, quarentena: false }); if (!plano.ok) return plano;
   if (!/^(instalar|atualizar)$/.test(plano.plan)) return { ...plano, conferido: false };
   const antes = { ENGINE_KIT_HOME: process.env.ENGINE_KIT_HOME, LOCALAPPDATA: process.env.LOCALAPPDATA };
   let tmp;

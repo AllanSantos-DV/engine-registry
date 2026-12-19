@@ -9,7 +9,7 @@
 // Motor que não está no manifest deste pacote é recusado: sem a chave embarcada não há primeiro contato
 // verificável, e cair no TOFU calado seria justamente o buraco que o pacote fecha. Saída: atualizar o kit.
 // NUNCA lança: devolve { ok, reason } para o cli decidir o exit code.
-import { readFileSync, existsSync, createReadStream } from "node:fs"; import { basename, join } from "node:path";
+import { readFileSync, existsSync, createReadStream, statSync } from "node:fs"; import { basename, join } from "node:path";
 import { resolve, fill, target, expandHome, platformReason, DEFAULT_REGISTRY_URL } from "./resolve.mjs"; export { platformReason };
 import { provision, installedVersion, satisfiesPin, atestadoDe, fetchBuf } from "./provision.mjs";
 import { shutdown, stopEngine, readRuntime, readFreshRuntime } from "./lifecycle.mjs"; import { pinOf, setPin, rollbackReason } from "./trust.mjs";
@@ -152,11 +152,19 @@ export const fetcherDeArquivo = (tgz) => Object.assign(async (url, _prazo, { str
 export const fetcherDePasta = (pasta) => Object.assign((url, ...resto) => fetcherDeArquivo(join(pasta, basename(url).replace(/\.(sha256|sig)$/, "")))(url, ...resto), { origem: ["--de-pasta", pasta] });
 
 /**
- * Recusa o caminho de um fetcher de disco que não existe, mesmo quando o plano é reusar. Confere só a existência: o conteúdo de um motor reusado segue sem ser lido.
+ * Recusa o caminho de um fetcher de disco que não existe ou é do tipo errado (`--de-arquivo` pede arquivo, `--de-pasta` pede pasta), mesmo quando o plano é reusar. Confere só o tipo: o conteúdo de um motor reusado segue sem ser lido.
  * @param {Function=} fetcher `fetcherDeArquivo` ou `fetcherDePasta`; outro fetcher não é recusado.
  * @returns {{ok:false, reason:string}|null}
  */
-export const recusaOrigem = ({ origem } = {}) => origem && !existsSync(origem[1]) ? { ok: false, reason: `${origem[0]}: ${origem[1]} não existe` } : null;
+export const recusaOrigem = ({ origem } = {}) => { if (!origem) return null; const [flag, p] = origem, pasta = flag === "--de-pasta"; let st; try { st = statSync(p); } catch {} return st && (pasta ? st.isDirectory() : st.isFile()) ? null : { ok: false, reason: `${flag}: ${p} ${st ? `não é ${pasta ? "uma pasta" : "um arquivo"}` : "não existe"}` }; };
+
+/**
+ * Recusa a origem local que é o próprio `<home>/<asset>` do motor: o `provision` grava o artefato ali e o apaga ao fim, com sucesso ou falha, e levaria o arquivo do usuário.
+ * @param {Function=} fetcher `fetcherDeArquivo` ou `fetcherDePasta`; outro fetcher não é recusado.
+ * @param {object} engine descritor resolvido.
+ * @returns {{ok:false, reason:string}|null}
+ */
+export const recusaOrigemNoHome = ({ origem } = {}, { name, homeDir, assetName }) => { if (!origem) return null; const [flag, p] = origem, id = (f) => { try { const s = statSync(f, { bigint: true }); return s.ino && `${s.dev}:${s.ino}`; } catch {} }, fonte = id(flag === "--de-pasta" ? join(p, assetName) : p); return fonte && fonte === id(join(homeDir, assetName)) ? { ok: false, reason: `${name}: ${flag} ${p} é o artefato que o kit grava em ${homeDir} e apaga ao fim: use uma cópia em outra pasta` } : null; };
 
 /** `log` que não diz "baixando": o artefato sai do disco. */
 export const logDeDisco = (log = () => {}, de) => (m) => log(m.replace(/baixando \S+/, `lendo ${de} (sem baixar)`));
@@ -235,7 +243,7 @@ export async function ensureCommand(name, { version, registryUrl, bundled, manif
   const r = await resolve(name, { version: version ?? pin, registryUrl, refresh: true, ...(manifest ? { manifest } : {}) });
   if (!r.ok) return { ok: false, reason: r.reason };
 
-  const engine = r.engine; const previous = installedOf(engine);
+  const engine = r.engine, noHome = recusaOrigemNoHome(fetcher, engine); if (noHome) return noHome; const previous = installedOf(engine);
   const quarantined = quarentena && !version && !pin ? quarantineOf(name, engine.version, previous) : undefined;
   const manter = (!autoUpdate || engine.runtime?.updatePath || quarantined) && !version && !pin && previous && !satisfiesPin(previous, engine.version);
   if (dryRun) {

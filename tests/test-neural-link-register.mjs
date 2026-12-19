@@ -37,14 +37,17 @@ function tgzOf(installJs) {
 }
 
 const owner = generateKeyPairHex();
-async function instalar(home, installJs) {
+async function instalar(caso, installJs) {
+  const casa = join(RUN, caso), home = join(casa, ".copilot", "neural-link"), dir = "runtimes/neural-link";
+  mkdirSync(casa, { recursive: true });
   const blob = tgzOf(installJs);
   const sig = signBlob(blob, owner.privateKeyHex);
   const base = "https://github.com/x/y/releases/download/v1.0.0";
   const map = { [`${base}/nl.tgz`]: blob, [`${base}/nl.tgz.sha256`]: Buffer.from(`${sha256(blob)}  nl.tgz\n`), [`${base}/nl.tgz.sig`]: sig };
   const m = { engines: [{ name: "neural-link", version: "1.0.0", kind: "cli", summary: "fixture", home,
-    install: { repo: "x/y", tag: "v{version}", asset: "nl.tgz", checksum: "{asset}.sha256", extractTo: "bin", entry: "bin/src/index.js", publicKey: owner.publicKeyHex, signatureAlgorithm: "ed25519-sha256-raw" } }] };
-  return ensureCommand("neural-link", { bundled: m, manifest: m, fetcher: async (u) => map[u] });
+    install: { repo: "x/y", tag: "v{version}", asset: "nl.tgz", checksum: "{asset}.sha256", extractTo: dir, entry: `${dir}/src/index.js`, publicKey: owner.publicKeyHex, signatureAlgorithm: "ed25519-sha256-raw" } }] };
+  Object.assign(process.env, { HOME: casa, USERPROFILE: casa });
+  try { return await ensureCommand("neural-link", { bundled: m, manifest: m, fetcher: async (u) => map[u] }); } finally { Object.assign(process.env, { HOME: RUN, USERPROFILE: RUN }); }
 }
 
 const fakeInstall = `import { writeFileSync } from "node:fs";
@@ -52,7 +55,7 @@ export function install() { writeFileSync(${JSON.stringify(MARCA)}, "{}"); retur
 `;
 
 {
-  const r = await instalar(join(RUN, "home-ok"), fakeInstall);
+  const r = await instalar("home-ok", fakeInstall);
   check("o ensure instala o dispatcher", r.ok === true, r.ok ? "" : r.reason);
   check("o ensure sozinho não roda o install() do motor (nada é registrado sem a flag)", !existsSync(MARCA));
   const reg = await registerNeuralLink(r.entryPath);
@@ -60,14 +63,14 @@ export function install() { writeFileSync(${JSON.stringify(MARCA)}, "{}"); retur
 }
 
 {
-  const r = await instalar(join(RUN, "home-falha"), `export function install() { throw new Error("config global sem permissão de escrita"); }\n`);
+  const r = await instalar("home-falha", `export function install() { throw new Error("config global sem permissão de escrita"); }\n`);
   let erro = null;
   try { await registerNeuralLink(r.entryPath); } catch (e) { erro = e; }
   check("falha do install() do motor sobe para quem chamou (o CLI mostra FALHOU)", erro?.message === "config global sem permissão de escrita", String(erro));
 }
 
 {
-  const r = await instalar(join(RUN, "home-unreg"), `export function install() { return {}; }
+  const r = await instalar("home-unreg", `export function install() { return {}; }
 export function uninstall() { return { removed: ["a", "b"] }; }
 `);
   const un = await unregisterNeuralLink(r.entryPath);
@@ -75,7 +78,7 @@ export function uninstall() { return { removed: ["a", "b"] }; }
 }
 
 {
-  const r = await instalar(join(RUN, "home-sem-uninstall"), fakeInstall);
+  const r = await instalar("home-sem-uninstall", fakeInstall);
   let erro = null;
   try { await unregisterNeuralLink(r.entryPath); } catch (e) { erro = e; }
   check("motor sem uninstall(): o unregister falha alto em vez de adivinhar o que apagar", /não expõe uninstall/.test(erro?.message ?? ""), String(erro));

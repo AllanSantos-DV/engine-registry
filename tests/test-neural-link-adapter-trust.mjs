@@ -26,8 +26,8 @@ check("registry próprio: a chave embarcada não se aplica", firstContactKeys("n
 check("motor desconhecido: sem chave, sem exceção", firstContactKeys("nao-existe") === undefined);
 
 const manifest = { engines: [{
-  name: "neural-link", version: "9.9.9", kind: "cli", summary: "fixture", home: join(ROOT, "nl"),
-  install: { type: "github-release", repo: "x/y", tag: "v{version}", asset: "nl.tgz", checksum: "{asset}.sha256", extractTo: "bin", entry: "bin/nl.mjs", publicKey: "bb".repeat(32), signatureRequired: true },
+  name: "neural-link", version: "9.9.9", kind: "cli", summary: "fixture", home: join(ROOT, ".copilot", "neural-link"),
+  install: { type: "github-release", repo: "x/y", tag: "v{version}", asset: "nl.tgz", checksum: "{asset}.sha256", extractTo: "runtimes/neural-link", entry: "runtimes/neural-link/nl.mjs", publicKey: "bb".repeat(32), signatureRequired: true },
 }] };
 const registry = createServer((_q, res) => res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(manifest)));
 await new Promise((r) => registry.listen(0, "127.0.0.1", r));

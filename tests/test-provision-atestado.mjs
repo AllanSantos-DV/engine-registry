@@ -60,7 +60,7 @@ async function caso({ embarcada = POLITICA, servida = embarcada, api, semSig = t
   const { manifest, fetcher, artefatos } = fab.registry({ [nome]: "1.0.0" });
   const install = manifest.engines[0].install;
   if (servida) { install.attestation = servida; }
-  writeFileSync(embarcadoEm, JSON.stringify({ engines: [{ name: nome, install: { publicKey: chaveEmbarcada ?? install.publicKey, ...(embarcada ? { attestation: embarcada } : {}) } }] }));
+  writeFileSync(embarcadoEm, JSON.stringify({ engines: [{ name: nome, home: fab.homeOf(nome), install: { publicKey: chaveEmbarcada ?? install.publicKey, ...(embarcada ? { attestation: embarcada } : {}) } }] }));
   const hex = sha256hex(artefatos[nome].tgz);
   const motor = { ...(await K.resolve(nome, { manifest })).engine, publicRegistry };
   const chamadas = { api: [], sig: 0 };
@@ -252,7 +252,7 @@ console.log("\n== motor sem chave no registry público ==");
     writeFileSync(embarcadoEm, JSON.stringify({ engines: embarcados }));
     return K.provision({ ...(await K.resolve(nome, { manifest })).engine, publicRegistry: true }, { fetcher });
   };
-  const noPacote = await instalar(dentro, [{ name: dentro, install: {} }]);
+  const noPacote = await instalar(dentro, [{ name: dentro, home: fab.homeOf(dentro), install: {} }]);
   check("motor do manifest embarcado, sem chave nem no registry: segue instalando só com o sha256 (signed:false)", noPacote.ok === true && noPacote.signed === false, JSON.stringify(noPacote));
   const foraDoPacote = await instalar(fora, []);
   recusado("motor fora do manifest embarcado, sem chave no registry e sem trustedKeys: recusa em vez de instalar só com o sha256", foraDoPacote, /não está no manifest embarcado.*o registry também não declara publicKey/);
@@ -265,7 +265,7 @@ console.log("\n== o plano do fetch --dry-run não confere o atestado ==");
   const { manifest } = fab.registry({ [nome]: "1.0.0" });
   const { install } = manifest.engines[0];
   install.attestation = POLITICA;
-  writeFileSync(embarcadoEm, JSON.stringify({ engines: [{ name: nome, install: { publicKey: install.publicKey, attestation: POLITICA } }] }));
+  writeFileSync(embarcadoEm, JSON.stringify({ engines: [{ name: nome, home: fab.homeOf(nome), install: { publicKey: install.publicKey, attestation: POLITICA } }] }));
   const rede = [];
   const motor = { ...(await K.resolve(nome, { manifest })).engine, publicRegistry: true };
   const plano = await K.verifyAuthenticity(motor, null, { plano: true, fetcher: async (url) => { rede.push(url); throw new Error("sem rede"); }, log: () => {} });

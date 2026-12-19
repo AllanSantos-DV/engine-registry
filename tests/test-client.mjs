@@ -76,7 +76,7 @@ const casa = await listen(async (req, res) => {
   return json(res, 404, { detail: "rota desconhecida" });
 });
 
-const homeCasa = join(RUN, "home-casa");
+const homeCasa = join(RUN, ".casa-de-embeddings");
 const anunciar = (home, url) => { mkdirSync(join(home, "run"), { recursive: true }); writeFileSync(join(home, "run", "daemon.json"), JSON.stringify({ url, port: Number(new URL(url).port), pid: process.pid, version: "0.2.0", shutdownToken: "t" })); };
 
 const owner = generateKeyPairHex();
@@ -211,7 +211,8 @@ console.log("\n-- o grafo: leituras e a máquina de estados --");
 console.log("\n-- ensure: instala, sobe e espera o anúncio --");
 {
   const nome = "casa-de-embeddings";
-  const home = join(RUN, "home-ensure");
+  const home = homeCasa;
+  rmSync(home, { recursive: true, force: true });
   const tgz = (() => {
     const src = join(RUN, "src-casa");
     mkdirSync(src, { recursive: true });

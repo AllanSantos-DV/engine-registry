@@ -3,8 +3,8 @@
 // que ele publica (CONTRATO-MOTOR §4). Nunca lança.
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs"; import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative } from "node:path"; import { readRuntime } from "./lifecycle.mjs";
-import { resolve, platformReason, expandHome } from "./resolve.mjs";
-import { satisfiesPin, installedVersion, hashTree, FILES_MANIFEST, LOCK_STALE_MS, SEMVER, autoUpdateEnabled } from "./provision.mjs";
+import { resolve, platformReason } from "./resolve.mjs";
+import { satisfiesPin, installedVersion, hashTree, FILES_MANIFEST, LOCK_STALE_MS, SEMVER, autoUpdateEnabled, desvioDoEmbarcado } from "./provision.mjs";
 import { pinOf, readTrust, firstContactKeys, failedVersions, lc } from "./trust.mjs";
 
 export const alive = (pid) => {
@@ -86,22 +86,24 @@ const bundled = () => JSON.parse(readFileSync(new URL("../manifest.json", import
 /**
  * Sobras que o `provision` deixa quando extração, swap ou remoção falham, só pelos nomes exatos que ele grava: `stage-<semver>` e `<asset>.<uuid>.part` no home,
  * `<bin>.old-<pid>` ao lado do bin. Com `provision.lock` fresco há instalação em curso: nada é sobra.
- * O descritor do registry não é confiável para caminhos: motor do manifest embarcado cujo home, no registry, difere do embarcado não é varrido (`recusa` diz por quê).
+ * O descritor do registry não é confiável para caminhos: motor do manifest embarcado cujo home ou `extractTo`, no registry, difere do embarcado não é varrido (`recusa` diz por quê).
+ * A pasta de instalação e a da entrada viva nunca são sobra, mesmo com nome de sobra.
  * @param {object} engine descritor resolvido.
  * @param {object=} manifest o embarcado (default: o do pacote); motor fora dele vale só pelos nomes exatos.
  * @returns {{left:string[], recusa?:string}}
  */
 export function leftovers(engine, manifest = bundled()) {
   const { name, homeDir } = engine, bin = join(homeDir, engine.install.extractTo ?? "bin"), lock = join(homeDir, "provision.lock"), asset = `${engine.assetName}.`, old = `${basename(bin)}.old-`;
-  const emb = manifest.engines?.find((x) => x.name === name), esperado = emb && expandHome(String(emb.home));
-  if (emb && relative(esperado, homeDir)) return { left: [], recusa: `${name}: o registry declara o home ${homeDir}, mas o embarcado é ${esperado}: as sobras não foram varridas` };
+  const desvio = desvioDoEmbarcado(engine, manifest.engines?.find((x) => x.name === name));
+  if (desvio) return { left: [], recusa: `${name}: ${desvio}: as sobras não foram varridas` };
+  const vivos = [bin, join(homeDir, `${engine.install.entry ?? ""}`)].map((p) => relative(homeDir, p).split(/[\\/]/)[0]);
   try {
     const pid = Number(readFileSync(lock, "utf8"));
     if (Date.now() - statSync(lock).mtimeMs < LOCK_STALE_MS || (pid > 0 && (process.kill(pid, 0), true))) return { left: [] };
   } catch (e) { if (e.code === "EPERM") return { left: [] }; }
   const ls = (dir, isLeft) => { try { return readdirSync(dir).filter(isLeft).map((n) => join(dir, n)); } catch { return []; } };
   return { left: [
-    ...ls(homeDir, (n) => (n.startsWith("stage-") && SEMVER.test(n.slice(6))) || (n.startsWith(asset) && n.endsWith(".part") && UUID.test(n.slice(asset.length, -5)))),
+    ...ls(homeDir, (n) => !vivos.includes(n) && ((n.startsWith("stage-") && SEMVER.test(n.slice(6))) || (n.startsWith(asset) && n.endsWith(".part") && UUID.test(n.slice(asset.length, -5))))),
     ...ls(dirname(bin), (n) => n.startsWith(old) && /^\d+$/.test(n.slice(old.length))),
   ] };
 }

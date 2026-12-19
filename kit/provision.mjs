@@ -163,6 +163,19 @@ let v; for (const a of lista) { v = verificarAtestado({ bundle: a?.bundle, diges
 const { repositorio, workflow, ref } = v.identidade, integradoEm = v.integradoEm.toISOString(); say(log, engine, `atestado Sigstore CONFERE (${repositorio}, ${workflow}, ${ref}, Rekor ${integradoEm})`); return { ok: true, signed: true, attested: true, integradoEm, atestado: { repositorio, workflow, ref, integradoEm } };
 }
 
+/** Expande o `~` do começo de um caminho do manifest para o home do usuário. */
+export const expandHome = (p) => (p.startsWith("~") ? join(homedir(), p.slice(1).replace(/^[/\\]/, "")) : p);
+
+/**
+ * O que o descritor declara de `home` (e de `extractTo`, salvo com `soHome`) e difere do motor `emb` do manifest embarcado: o registry não move a pasta que o kit instala, troca e apaga.
+ * @param {object} engine descritor resolvido, com `homeDir` texto.
+ * @param {object=} emb o motor no manifest embarcado; sem ele nada é conferido.
+ * @param {boolean=} soHome confere só o `home`.
+ * @returns {string|null} o que difere, com o valor declarado e o embarcado; null se nada difere.
+ */
+export function desvioDoEmbarcado(engine, emb, soHome) { if (!emb) return null; const home = expandHome(String(emb.home)), certo = { ...emb.install, ...emb.install?.byPlatform?.[`${process.platform}-${process.arch}`] }.extractTo ?? "bin", dado = engine.install?.extractTo ?? "bin"; return relative(home, engine.homeDir) ? `home "${engine.homeDir}" difere do embarcado "${home}"` : !soHome && relative(certo, dado) ? `extractTo "${dado}" difere do embarcado "${certo}"` : null;
+}
+
 /** `p` (relativo a `home` ou absoluto) fica fora de `home`; o próprio `home` está dentro. */
 export const foraDoHome = (home, p) => { const r = relative(home, resolvePath(home, p)); return /^\.\.([\\/]|$)/.test(r) || isAbsolute(r); };
 
@@ -175,13 +188,14 @@ const RUIM = /(^|[\\/])(?!\.\.?([\\/]|$))[^\\/]*[ .]([\\/]|$)|[\\/]$|:|(^|[\\/])
  * ou se casam com {@link RUIM}. O `runtimeFile` também não pode ser o `entry` nem ficar dentro da pasta do artefato (`extractTo`, que o swap troca; no self-managed com `extractTo` igual ao home só vale o `entry`).
  * Com `exigeEntry`, o `name` segue o schema (`^[a-z0-9][a-z0-9-]*$`) e vale o {@link fetchRefusal} (asset e versão semver): viram nome de arquivo e de pasta. `extractTo` não começa com `stage-` (o staging do `provision`).
  * O `entry` também fica dentro de `extractTo` (o `provision` o confere no staging), salvo no motor self-managed, que o kit não instala.
+ * Motor do manifest embarcado: o `home` e, fora de `soCaminhos`, o `extractTo` (default `bin`) têm de ser os embarcados ({@link desvioDoEmbarcado}); o registry não move onde o kit troca e apaga.
  * `shutdownPath`, `updatePath` e `healthPath` (nulo vale como ausente) precisam ser caminho do servidor local: começam com um único `/` e não têm `@`, espaço nem `\` (senão o token mudaria de host ou de porta).
  * @param {object} engine descritor resolvido.
  * @param {boolean} [soCaminhos] confere só o `home`, o `runtimeFile` e os caminhos do servidor.
  * @param {boolean} [exigeEntry] recusa o descritor sem `install.entry` (ou com `install` nulo), que o `provision` e o consumidor do `resolve` juntam a `homeDir`.
  * @returns {{ok:false, reason:string}|null}
  */
-export function descritorRecusado(engine, soCaminhos, exigeEntry) { const { homeDir: h, home = h ?? "" } = engine, r = engine.runtime ?? {}, i = engine.install ?? {}, u = homedir(), at = (x) => join(h, `${x}`), s = engine.status === "self-managed"; if (typeof h != "string" || !isAbsolute(h) || foraDoHome(u, join(h, ".."))) return refuse(engine, `home "${home}" não fica dentro de ${u}`); if (!relative(h, dirname(trustPath()))) return refuse(engine, `home "${home}" é a pasta de estado do kit`); if (exigeEntry && i.entry == null) return refuse(engine, "install.entry ausente"); if (exigeEntry) { const f = /^[a-z0-9][a-z0-9-]*$/.test(engine.name) ? fetchRefusal(engine, 0, 1) : refuse(engine, "nome fora do schema"); if (f) return f; } const l = [i.extractTo ?? "bin", i.entry, r.runtimeFile], bin = at(l[0]), p = l.find((x, n) => x != null && (n > 1 || !soCaminhos) && (typeof x != "string" || RUIM.test(x) || !n && /^stage-/i.test(relative(h, bin)) || foraDoHome(h, !n && s ? x : join(x, "..")) || n == 1 && !s && foraDoHome(bin, at(x)) || n > 1 && (!relative(at(i.entry), at(x)) || relative(h, bin) && !foraDoHome(bin, at(x))))), k = Object.keys(r).find((x) => /Path$/.test(x) && !/^\/(?!\/)[^@\s\\]*$/.test(r[x] ?? "/")); return p != null || k ? refuse(engine, p != null ? `"${p}" não serve no home ${h}` : `runtime.${k} "${r[k]}" não é caminho do servidor local`) : null;
+export function descritorRecusado(engine, soCaminhos, exigeEntry) { const { homeDir: h, home = h ?? "" } = engine, r = engine.runtime ?? {}, i = engine.install ?? {}, u = homedir(), at = (x) => join(h, `${x}`), s = engine.status === "self-managed"; if (typeof h != "string" || !isAbsolute(h) || foraDoHome(u, join(h, ".."))) return refuse(engine, `home "${home}" não fica dentro de ${u}`); if (!relative(h, dirname(trustPath()))) return refuse(engine, `home "${home}" é a pasta de estado do kit`); if (exigeEntry && i.entry == null) return refuse(engine, "install.entry ausente"); if (exigeEntry) { const f = /^[a-z0-9][a-z0-9-]*$/.test(engine.name) ? fetchRefusal(engine, 0, 1) : refuse(engine, "nome fora do schema"); if (f) return f; } const l = [i.extractTo ?? "bin", i.entry, r.runtimeFile], bin = at(l[0]), p = l.find((x, n) => x != null && (n > 1 || !soCaminhos) && (typeof x != "string" || RUIM.test(x) || !n && /^stage-/i.test(relative(h, bin)) || foraDoHome(h, !n && s ? x : join(x, "..")) || n == 1 && !s && foraDoHome(bin, at(x)) || n > 1 && (!relative(at(i.entry), at(x)) || relative(h, bin) && !foraDoHome(bin, at(x))))), k = Object.keys(r).find((x) => /Path$/.test(x) && !/^\/(?!\/)[^@\s\\]*$/.test(r[x] ?? "/")); if (p != null || k) return refuse(engine, p != null ? `"${p}" não serve no home ${h}` : `runtime.${k} "${r[k]}" não é caminho do servidor local`); try { const d = desvioDoEmbarcado(engine, embeddedEngine(engine.name), soCaminhos); return d && refuse(engine, `${d}: o registry não decide onde o kit instala e apaga`); } catch (e) { return refuse(engine, `manifest embarcado ilegível (${e.message})`); }
 }
 
 /**

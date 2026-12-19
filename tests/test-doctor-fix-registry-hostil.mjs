@@ -1,8 +1,8 @@
 // test-doctor-fix-registry-hostil.mjs — o `doctor --fix` não apaga arquivo do usuário por causa de um descritor do registry.
 //
 // O que precisa ser verdade:
-//   • motor do manifest embarcado com `home` diferente do embarcado (apontando para uma pasta do usuário): a varredura de sobras é RECUSADA, com o motor, os dois homes
-//     e a frase de que as sobras não foram varridas; o `--dry-run` mostra a recusa (exit 1), o `--fix` a imprime, conta falha (exit 1) e nada é apagado, nem o que tem nome de sobra;
+//   • motor do manifest embarcado com `home` diferente do embarcado (apontando para uma pasta do usuário): o descritor é recusado, o motor vira ERRO com os dois homes; o `--dry-run` (exit 1) e o `--fix`
+//     (exit 1) não listam nem apagam nada, nem o que tem nome de sobra; a varredura `leftovers`, chamada direto, também recusa o home e o `extractTo` diferentes dos embarcados, com a frase de que as sobras não foram varridas;
 //   • motor fora do embarcado: só valem os nomes exatos que o kit grava (`stage-<semver>`, `<asset>.<uuid>.part`, `<bin>.old-<pid>`); o arquivo com o nome do asset e `stage-x` ficam;
 //   • o caso feliz (home certo) segue sendo varrido, e o que não bate com o padrão é ignorado em silêncio.
 // Hermético: HOME, USERPROFILE, APPDATA, LOCALAPPDATA, ENGINE_KIT_HOME, TEMP e TMP isolados numa pasta própria, registry local, motor já instalado (nada é baixado).
@@ -40,8 +40,9 @@ const serve = async (doc) => {
 const doctor = (url, ...extra) => new Promise((resolve) => {
   const p = spawn(process.execPath, ["kit/doctor.mjs", "--registry-url", url, "--engine", "vxk", ...extra], { cwd: new URL("..", import.meta.url), windowsHide: true, env: { ...process.env, ...ambiente } });
   let out = "";
-  p.stdout.on("data", (d) => (out += d)); p.stderr.on("data", (d) => (out += d));
-  p.on("close", (code) => resolve({ code, out }));
+  let stdout = "";
+  p.stdout.on("data", (d) => { out += d; stdout += d; }); p.stderr.on("data", (d) => (out += d));
+  p.on("close", (code) => resolve({ code, out, stdout }));
 });
 
 console.log("== registry hostil: motor embarcado com home do usuário ==");
@@ -54,18 +55,23 @@ console.log("== registry hostil: motor embarcado com home do usuário ==");
   const { s, url } = await serve(hostil);
 
   const plano = await doctor(url, "--fix", "--dry-run");
-  check("--dry-run: recusa, com o motor, o home do registry, o embarcado e 'não foram varridas'", /RECUSADA/.test(plano.out) && plano.out.includes("vxk") && plano.out.includes(docs) && plano.out.includes(join(RUN, ".vxk")) && /sobras não foram varridas/.test(plano.out), plano.out);
+  check("--dry-run: o motor vira ERRO, com o motor, o home do registry e o embarcado", /ERRO/.test(plano.out) && plano.out.includes("vxk") && plano.out.includes(docs) && plano.out.includes(join(RUN, ".vxk")) && /difere do embarcado/.test(plano.out), plano.out);
   check("--dry-run: exit 1 e nenhuma sobra no plano", plano.code === 1 && !/apagaria/.test(plano.out), `exit=${plano.code}`);
-  const json = JSON.parse((await doctor(url, "--fix", "--dry-run", "--json")).out.replace(/^[^{]*/, ""));
-  check("--dry-run --json: recusas com a mensagem e sobras vazias", json.sobras.length === 0 && json.recusas?.length === 1 && /sobras não foram varridas/.test(json.recusas[0]), JSON.stringify(json));
+  const json = JSON.parse((await doctor(url, "--fix", "--dry-run", "--json")).stdout);
+  check("--dry-run --json: sobras e motores vazios", json.sobras.length === 0 && json.motores.length === 0, JSON.stringify(json));
   check("o --dry-run não apagou nada", foto(docs) === antes);
 
   const fix = await doctor(url, "--fix");
-  check("--fix: imprime a recusa e conta como falha (exit 1)", fix.code === 1 && /FALHA sobras — vxk: .*sobras não foram varridas/.test(fix.out) && !/removido/.test(fix.out), `exit=${fix.code} ${fix.out}`);
+  check("--fix: conta falha (exit 1), diz o motivo e não remove nada", fix.code === 1 && /1 motor\(es\) em ERRO/.test(fix.out) && fix.out.includes(docs) && !/removido/.test(fix.out), `exit=${fix.code} ${fix.out}`);
   check("--fix: nada apagado (nem arquivo com nome do asset, nem stage-*, nem .part)", foto(docs) === antes, foto(docs));
   const diag = await doctor(url);
-  check("o diagnóstico avisa da recusa e não conta sobras", /aviso: vxk: o registry declara o home/.test(diag.out) && !/sobra\(s\) de instalação/.test(diag.out), diag.out);
+  check("o diagnóstico mostra o ERRO e não conta sobras", /ERRO/.test(diag.out) && !/sobra\(s\) de instalação/.test(diag.out), diag.out);
   s.close();
+
+  const direto = { name: "vxk", homeDir: docs, assetName: vxk.install.asset, install: { extractTo: "bin" } };
+  const a = leftovers(direto, manifest), b = leftovers({ ...direto, homeDir: join(RUN, ".vxk"), install: { extractTo: "app" } }, manifest);
+  check("leftovers direto: o home diferente do embarcado é recusado, sem sobras", a.left.length === 0 && /sobras não foram varridas/.test(a.recusa) && a.recusa.includes(docs) && a.recusa.includes(join(RUN, ".vxk")), JSON.stringify(a));
+  check("leftovers direto: o extractTo diferente do embarcado é recusado, sem sobras", b.left.length === 0 && /extractTo "app" difere do embarcado "bin".*sobras não foram varridas/.test(b.recusa ?? ""), JSON.stringify(b));
 }
 
 console.log("\n== motor fora do embarcado: só os nomes exatos do kit ==");
