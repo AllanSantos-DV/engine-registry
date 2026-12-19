@@ -22,6 +22,8 @@ mkdirSync(BROKEN, { recursive: true });
 
 // isola TUDO que escreve em ~ (cache do registry, trust, HOME do motor) antes de importar o kit
 process.env.USERPROFILE = FAKE_HOME;
+process.env.LOCALAPPDATA = join(FAKE_HOME, "local");
+process.env.VAULT_DIR = join(FAKE_HOME, "vault");
 process.env.HOME = FAKE_HOME;
 process.env.MCP_GATEWAY_DATA_DIR = join(FAKE_HOME, ".mcp-gateway");
 

@@ -22,6 +22,8 @@ mkdirSync(HOME, { recursive: true });
 mkdirSync(GW_HOME, { recursive: true });
 process.env.USERPROFILE = HOME;
 process.env.HOME = HOME;
+process.env.LOCALAPPDATA = join(ROOT, "local");
+process.env.VAULT_DIR = join(ROOT, "vault");
 process.env.ENGINE_KIT_HOME = join(ROOT, "trust-home");
 process.env.MCP_GATEWAY_DATA_DIR = GW_HOME;
 

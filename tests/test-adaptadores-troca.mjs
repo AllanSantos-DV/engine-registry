@@ -16,7 +16,7 @@ import { tmpdir } from "node:os";
 const ROOT = mkdtempSync(join(tmpdir(), "adaptadores-troca-"));
 const GW_HOME = join(ROOT, ".mcp-gateway");
 const NL_HOME = join(ROOT, ".copilot", "neural-link"), NL_BIN = join(NL_HOME, "runtimes", "neural-link");
-Object.assign(process.env, { HOME: ROOT, USERPROFILE: ROOT, ENGINE_KIT_HOME: join(ROOT, "trust-home"), MCP_GATEWAY_DATA_DIR: GW_HOME });
+Object.assign(process.env, { HOME: ROOT, USERPROFILE: ROOT, ENGINE_KIT_HOME: join(ROOT, "trust-home"), MCP_GATEWAY_DATA_DIR: GW_HOME, LOCALAPPDATA: join(ROOT, "local"), VAULT_DIR: join(ROOT, "vault") });
 delete process.env.MCP_GATEWAY_TOKEN;
 delete process.env.ENGINE_KIT_NO_AUTO_UPDATE;
 const { ensureGateway } = await import("../consumers/mcp-gateway.mjs");
