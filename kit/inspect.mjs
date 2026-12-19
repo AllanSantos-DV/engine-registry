@@ -25,7 +25,7 @@ export function historyCommand(name) {
   catch (e) { return e.code === "ENOENT" ? { ok: true, entries: [] } : { ok: false, reason: `não consegui ler ${file}: ${e.message}` }; }
   const entries = [];
   for (const [i, line] of text.split("\n").entries()) {
-    if (!line.trim()) { continue; }
+    if (!line.trim()) continue;
     try { entries.push(JSON.parse(line)); }
     catch { return { ok: false, reason: `${file}: linha ${i + 1} ilegível → corrija ou apague essa linha` }; }
   }
@@ -68,14 +68,14 @@ export async function checkCommand(file, { manifest, rede, registryUrl } = {}) {
     const out = (state, detail, installed = null) => {
       const o = { name, range, installed, state, satisfied: state === "OK", detail };
       const publicada = rede && !row?.pin && ["AUSENTE", "FORA-DA-FAIXA"].includes(state) ? row.engine?.version : null;
-      if (!publicada) { return o; }
+      if (!publicada) return o;
       const registrySatisfies = satisfiesRange(publicada, range);
       return { ...o, registry: publicada, registrySatisfies, detail: `${detail} | registry v${publicada} ${registrySatisfies ? "satisfaz: ensure --de instala" : "NÃO satisfaz: ensure --de reprova, ajuste a faixa ou use --version"}` };
     };
     try { satisfiesRange("0.0.0", range); } catch (e) { return out("FAIXA-INVALIDA", e.message); }
     if (!row) { return out("DESCONHECIDO", `"${name}" não existe no manifest deste engine-kit → atualize o kit (npx engine-kit@latest ensure ${name})`); }
-    if (row.state === "ERRO") { return out("ERRO", row.detail); }
-    if (row.state === "SELF-MANAGED") { return out("NAO-VERIFICAVEL", "self-managed: instala e atualiza pelo próprio updater, o kit não lê a versão instalada"); }
+    if (row.state === "ERRO") return out("ERRO", row.detail);
+    if (row.state === "SELF-MANAGED") return out("NAO-VERIFICAVEL", "self-managed: instala e atualiza pelo próprio updater, o kit não lê a versão instalada");
     if (!row.installed) { return out("AUSENTE", `não instalado (${row.state}: ${row.detail}) → engine-kit ensure ${name}`); }
     return satisfiesRange(row.installed, range)
       ? out("OK", `v${row.installed} satisfaz ${range}`, row.installed)
@@ -119,7 +119,7 @@ export function trustCommand(name, { bundled } = {}) {
  */
 export function trustRestoreCommand({ dryRun = false } = {}) {
   const c = copiaRestauravel();
-  if (!c.ok) { return c; }
+  if (!c.ok) return c;
   const { file, bak, text, restored } = c;
   if (dryRun) { return { ok: true, dryRun: true, plan: "restaurar", file, backup: bak, restored }; }
   try { writeFileSync(`${file}.tmp`, text); renameSync(`${file}.tmp`, file); }
@@ -136,7 +136,7 @@ function copiaRestauravel() {
   try { readTrust(); return { ok: false, reason: `${file} está legível ou ausente: nada a restaurar` }; } catch { /* ilegível: segue para a cópia */ }
   try {
     const text = readFileSync(bak, "utf8"), o = JSON.parse(text);
-    if (!o || typeof o !== "object" || Array.isArray(o)) { throw Error("não é um objeto"); }
+    if (!o || typeof o !== "object" || Array.isArray(o)) throw Error("não é um objeto");
     return { ok: true, file, bak, text, restored: Object.keys(o) };
   } catch (e) { return { ok: false, reason: `a cópia ${bak} está ausente ou ilegível (${e.message}): nada foi gravado` }; }
 }
@@ -189,7 +189,7 @@ export async function infoCommand(name, { bundled } = {}) {
     return app ? infoDeApp(app) : { ok: false, reason: `motor "${name}" não está no manifest deste engine-kit → atualize o kit (npx engine-kit@latest info ${name})` };
   }
   const d = await diagnoseEngines({ only: name, local: true, manifest: local });
-  if (!d.ok) { return d; }
+  if (!d.ok) return d;
   const { state, detail, installed, pin, engine: e, warns, quarantined, attestation } = d.rows[0];
   if (!e) { return { ok: false, reason: detail }; }
   return {
@@ -207,7 +207,7 @@ export async function infoCommand(name, { bundled } = {}) {
  */
 export async function versionsCommand(name, { bundled } = {}) {
   const i = await infoCommand(name, { bundled });
-  if (!i.ok) { return i; }
+  if (!i.ok) return i;
   const local = bundled ?? embeddedManifest();
   const origem = [...(local.engines ?? []), ...(local.apps ?? [])].find((e) => e.name === name);
   const { repo, tag } = origem.install ?? origem.release ?? {};
@@ -248,8 +248,8 @@ export async function logCommand(name, { bundled, linhas = 40 } = {}) {
     const { size } = fstatSync(fd), buf = Buffer.alloc(Math.min(size, JANELA_DO_LOG));
     readSync(fd, buf, 0, buf.length, size - buf.length);
     const todas = omitir(buf.toString("utf8"), readRuntime(r.engine)?.[r.engine.runtime?.shutdownTokenField]).split(/\r?\n/);
-    if (size > JANELA_DO_LOG) { todas.shift(); }
-    if (todas.at(-1) === "") { todas.pop(); }
+    if (size > JANELA_DO_LOG) todas.shift();
+    if (todas.at(-1) === "") todas.pop();
     return { ok: true, name, file, exists: true, lines: todas.slice(-linhas) };
   } catch (e) { return { ok: false, reason: `não consegui ler ${file}: ${e.message}` }; } finally { closeSync(fd); }
 }

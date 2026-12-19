@@ -29,7 +29,7 @@ const mkdirSemCriar = (dir) => { let d = absoluto(dir); while (!existsSync(d) &&
  * @returns {Promise<string|null>} o motivo da recusa, ou null se confere.
  */
 export async function versaoDivergente(arquivo, engine) {
-  if (!/\.(tgz|tar\.gz)$/i.test(arquivo)) { return null; }
+  if (!/\.(tgz|tar\.gz)$/i.test(arquivo)) return null;
   if (!SEMVER.test(engine.version)) { return `${engine.name}: versão "${engine.version}" não é semver (x.y.z)`; }
   const dir = join(verifyRoot(), `${engine.name}-${engine.version}`), marker = join(dir, ".sha256"), hash = (await digestDe(arquivo)).toString("hex");
   let feito = false;
@@ -102,7 +102,7 @@ export async function fetchCommand(name, { version, registryUrl, destDir = proce
     if (dryRun) { const recusa = fetchRefusal(r.engine, destDir) ?? mkdirRefusal(destDir, r.engine, mkdirSemCriar); if (recusa) { return recusa; } let auth; try { auth = await verifyAuthenticity(r.engine, null, { plano: true, trustedKeys: { [name]: publicKey } }); } catch (e) { auth = { ok: false, reason: `${name}: ${e.message}` }; } if (!auth.ok) { return auth; } return { ok: true, dryRun: true, plan: "baixar", kind: "engine", version: r.engine.version, files: [{ name: r.engine.assetName, path: join(destDir, r.engine.assetName), size: Number.isSafeInteger(r.engine.install.size) && r.engine.install.size >= 0 ? r.engine.install.size : null }], ...(r.engine.staleCache ? { staleCache: true } : {}) }; }
     const vistos = {}, guarda = async (url, ...resto) => { const bytes = await (fetcher ?? fetchBuf)(url, ...resto); if (url === r.engine.checksumUrl || url === r.engine.signatureUrl) { vistos[url] = bytes; } return bytes; };
     const f = await fetchArtifact(r.engine, { log, destDir, trustedKeys: { [name]: publicKey }, ...(comAssinaturas ? { fetcher: guarda } : fetcher ? { fetcher } : {}) });
-    if (!f.ok) { return f; }
+    if (!f.ok) return f;
     const dif = await versaoDivergente(f.path, r.engine).catch((e) => `${name}: conferência da versão falhou: ${e.message}`);
     if (dif) { rmSync(f.path, { force: true }); return { ok: false, reason: dif }; }
     const files = [{ path: f.path, signed: f.signed, ...(f.attested ? { attested: true } : {}) }];

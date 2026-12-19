@@ -62,11 +62,11 @@ async function subir(engine, versao, prazoMs, pisoMs, sondaMs) {
   };
   const divergiu = async () => { const o = await olhar(); return o && (semMeta(o.version) === semMeta(versao) ? o : falha(`o daemon está no ar mas anuncia v${o.version}, esperado v${versao}${o.pid ? "" : "; o anúncio não traz pid: não encerrei ninguém"}`, o.pid)); };
   const ja = await noAr();
-  if (ja) { return ja; }
+  if (ja) return ja;
   const anterior = readRuntime(engine)?.pid;
   if (anterior && alive(anterior)) {
     const up = await esperar(() => alive(anterior), fim);
-    if (up) { return up; }
+    if (up) return up;
     if (alive(anterior)) { return (await divergiu()) ?? falha(`o pid ${anterior} anunciado está vivo mas não respondeu o /health em ${prazoMs}ms: não lancei um segundo daemon`, anterior); }
   }
   if (!existsSync(entry)) { return { ...falha(`${install.entry} não existe mais em ${homeDir}: não lancei nada`), ausente: true }; }
@@ -80,13 +80,13 @@ async function subir(engine, versao, prazoMs, pisoMs, sondaMs) {
   const lancadoEm = Date.now();
   const fimDoFilho = Math.max(fim, lancadoEm + Math.min(pisoMs, prazoMs));
   const up = await esperar(() => !boot.dead, fimDoFilho);
-  if (up) { return up.pid && up.pid !== boot.pid && !boot.dead ? (matar(), up) : up; }
+  if (up) return up.pid && up.pid !== boot.pid && !boot.dead ? (matar(), up) : up;
   const morreu = () => falha(`${entry} ${saiuAoSubir(boot.dead)}; últimas linhas: ${fimDoLog(bootLog, readRuntime(engine)?.[runtime.shutdownTokenField], boot.from) || "(vazio)"}`, boot.pid);
   const div = await divergiu();
   const outro = div?.pid && div.pid !== boot.pid;
-  if (boot.dead && !(div?.ok && (outro || !div.pid))) { return morreu(); }
-  if (div && !outro) { return div; }
-  if (!boot.dead) { matar(); }
+  if (boot.dead && !(div?.ok && (outro || !div.pid))) return morreu();
+  if (div && !outro) return div;
+  if (!boot.dead) matar();
   return div ?? falha(`${entry} subiu mas não anunciou em ${Math.ceil((fimDoFilho - lancadoEm) / 100) * 100}ms (encerrei o pid ${boot.pid})`, boot.pid);
 }
 
@@ -112,8 +112,8 @@ export function religador(engine, { log = () => {}, prazoMs = PRAZO_RELIGAR_MS, 
       orfao = !religavel(engine) && s.stopped === true;
     },
     async religar(versao) {
-      if (orfao) { say(log, engine, "daemon derrubado e NÃO religado por este comando (quem o sobe é o consumidor)"); }
-      if (!derrubou) { return undefined; }
+      if (orfao) say(log, engine, "daemon derrubado e NÃO religado por este comando (quem o sobe é o consumidor)");
+      if (!derrubou) return undefined;
       say(log, engine, "religando o daemon que estava no ar...");
       const r = await subir(engine, versao, prazoMs, pisoFilhoMs, sondaMs);
       say(log, engine, r.ok ? `daemon religado (pid ${r.pid ?? "?"}, v${r.version}); saída em ${r.bootLog}` : `daemon NÃO religado: ${r.reason}; saída em ${r.bootLog}`);

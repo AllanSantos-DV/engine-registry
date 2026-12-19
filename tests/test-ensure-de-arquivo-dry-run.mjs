@@ -1,7 +1,8 @@
 // test-ensure-de-arquivo-dry-run.mjs — `engine-kit ensure <motor> --de-arquivo <tgz> --dry-run`: o plano do ensure conferindo o artefato local, sem instalar.
 //
 // O que precisa ser verdade:
-//   • o plano é o do `ensure --dry-run` (instalar, atualizar, reusar) e traz `conferido`: sha256, assinatura Ed25519 e versão do artefato foram conferidos;
+//   • o plano é o do `ensure --dry-run` (instalar, atualizar, reusar); instalar e atualizar trazem `conferido`: sha256, assinatura Ed25519 e versão do artefato foram conferidos;
+//   • reusar (instalação que já satisfaz o pin): o ensure real nunca lê o arquivo, então o plano traz `conferido:false` e diz que o arquivo não seria lido, sem conferi-lo;
 //   • nada muda: a instalação, o histórico, o trust.json (nem o primeiro contato é gravado), o cache de conferência e a pasta temporária que o plano usou;
 //   • artefato adulterado, assinatura de outra chave, sidecar ausente, versão diferente e chave diferente da gravada no trust.json são recusados, sem instalar;
 //   • motor atestado é recusado como no `ensure --de-arquivo`; o plano não toca a rede;
@@ -21,7 +22,7 @@ Object.assign(process.env, { HOME: RUN, USERPROFILE: RUN, ENGINE_KIT_HOME: KIT_H
 const { criarRegistroFalso } = await import("./_registro-falso.mjs");
 const { criarCliOffline } = await import("./_kit-copiado.mjs");
 const { planoDeArquivo } = await import("../kit/de-arquivo.mjs");
-const { fetcherDeArquivo, ensureDeArquivo } = await import("../kit/ensure.mjs");
+const { fetcherDeArquivo, ensureDeArquivo, planoEm } = await import("../kit/ensure.mjs");
 const { generateKeyPairHex, signBlob } = await import("../kit/index.mjs");
 const { registry, instalado, preinstalar } = await criarRegistroFalso(RUN);
 
@@ -58,13 +59,30 @@ console.log("== o plano confere o artefato e não muda nada ==");
   const velho = await plano("dry-velho", reg, gravar(reg.artefatos["dry-velho"]));
   check("motor velho: plano atualizar v1.0.0 → v2.0.0", velho.ok && velho.plan === "atualizar" && velho.installed === "1.0.0" && velho.version === "2.0.0" && velho.conferido === true, JSON.stringify(velho));
   const igual = await plano("dry-igual", reg, gravar(reg.artefatos["dry-igual"]));
-  check("motor em dia: plano reusar", igual.ok && igual.plan === "reusar" && igual.conferido === true, JSON.stringify(igual));
+  check("motor em dia: plano reusar, sem afirmar o artefato conferido", igual.ok && igual.plan === "reusar" && igual.conferido === false, JSON.stringify(igual));
   check("a instalação não mudou", instalado("dry-novo") === null && instalado("dry-velho") === "1.0.0" && instalado("dry-igual") === "2.0.0");
   check("o trust.json (nem o primeiro contato) e o histórico não foram gravados", trust() === antes.trust && trust() === null && historico() === antes.historico, String(trust()));
   check("sem pasta temporária, sem cache de conferência e sem a rede", sobras().length === 0 && !existsSync(LOCAL) && rede.chamadas === 0, `${sobras()} ${existsSync(LOCAL)} ${rede.chamadas}`);
   check("as variáveis de ambiente que o plano troca voltam ao que eram", process.env.ENGINE_KIT_HOME === KIT_HOME && process.env.LOCALAPPDATA === LOCAL);
   const real = await ensureDeArquivo("dry-novo", gravar(reg.artefatos["dry-novo"]), reg.opts);
   check("(controle) o ensure --de-arquivo de verdade grava o trust.json e instala", real.ok && trust() !== null && instalado("dry-novo") === "2.0.0", JSON.stringify(real));
+  rmSync(join(KIT_HOME, "trust.json"), { force: true });
+}
+
+console.log("\n== reusar: o dry-run não afirma conferência porque a execução real não lê o arquivo ==");
+{
+  const reg = registry({ "dry-reusa": "1.3.0" });
+  preinstalar("dry-reusa", "1.3.0");
+  const a = reg.artefatos["dry-reusa"], adulterado = Buffer.from(a.tgz); adulterado[adulterado.length - 1] ^= 0xff;
+  const arq = gravar({ ...a, tgz: adulterado });
+  const p = await plano("dry-reusa", reg, arq);
+  check("v1.3.0 instalada, registry em v1.3.0: plano reusar com conferido:false", p.ok && p.plan === "reusar" && p.version === "1.3.0" && p.conferido === false, JSON.stringify(p));
+  check("o texto do plano diz que o arquivo não seria lido e não diz conferido", /o arquivo não seria lido/.test(planoEm(p)) && !/artefato local conferido/.test(planoEm(p)), planoEm(p));
+  const real = await ensureDeArquivo("dry-reusa", arq, reg.opts);
+  check("a execução real reusa a instalação sem ler o arquivo (adulterado, e ainda assim ok)", real.ok && real.reused === true && real.version === "1.3.0" && instalado("dry-reusa") === "1.3.0", JSON.stringify(real));
+  const sumido = await plano("dry-reusa", reg, join(RUN, "nao-existe.tgz"));
+  check("arquivo inexistente: o plano reusar não o lê, como a execução real", sumido.ok && sumido.plan === "reusar" && sumido.conferido === false, JSON.stringify(sumido));
+  check("sem pasta temporária de conferência e sem a rede", sobras().length === 0 && rede.chamadas === 0, `${sobras()} ${rede.chamadas}`);
   rmSync(join(KIT_HOME, "trust.json"), { force: true });
 }
 
@@ -120,6 +138,9 @@ console.log("\n== pelo CLI ==");
   check("--falhar-se-desatualizado: plano diferente de reusar sai com 1", f.status === 1, f.stdout + f.stderr);
   const ok = cli("ensure", "cli-igual", "--de-arquivo", gravar(reg.artefatos["cli-igual"]), "--dry-run", "--falhar-se-desatualizado");
   check("--falhar-se-desatualizado: reusar sai com 0", ok.status === 0 && /reusaria v2\.0\.0/.test(ok.stdout), ok.stdout + ok.stderr);
+  check("reusar em texto: diz que o arquivo não seria lido, sem afirmar conferência", /^PLANO cli-igual: reusaria v2\.0\.0, já em dia; o arquivo não seria lido/m.test(ok.stdout) && !/artefato local conferido/.test(ok.stdout), ok.stdout);
+  const jr0 = json(cli("ensure", "cli-igual", "--de-arquivo", gravar(reg.artefatos["cli-igual"]), "--dry-run", "--json"));
+  check("reusar em --json: plan reusar, sem conferido, detail diz que o arquivo não seria lido", jr0?.ok === true && jr0.plan === "reusar" && !("conferido" in jr0) && /o arquivo não seria lido/.test(jr0.detail), JSON.stringify(jr0));
   const a = reg.artefatos["cli-ruim"], adulterado = Buffer.from(a.tgz); adulterado[adulterado.length - 1] ^= 0xff;
   const ruim = cli("ensure", "cli-ruim", "--de-arquivo", gravar({ ...a, tgz: adulterado }), "--dry-run");
   check("artefato adulterado: FALHOU, exit 1", ruim.status === 1 && /FALHOU cli-ruim: .*SHA256 mismatch/.test(ruim.stderr), ruim.stdout + ruim.stderr);

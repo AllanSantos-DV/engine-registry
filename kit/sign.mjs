@@ -35,9 +35,7 @@ if (!existsSync(asset)) { die(`asset não encontrado: ${asset}`); }
 
 const keyPath = key ?? (engine ? keyPathFor(engine) : null);
 if (!keyPath) { die("informe --engine <motor> ou --key <caminho da chave privada>"); }
-if (!existsSync(keyPath)) {
-  die(`chave privada ausente: ${keyPath}\n       gere com: node kit/gen-key.mjs ${engine ?? "<motor>"}`);
-}
+if (!existsSync(keyPath)) die(`chave privada ausente: ${keyPath}\n       gere com: node kit/gen-key.mjs ${engine ?? "<motor>"}`);
 
 const privateKeyHex = readFileSync(keyPath, "utf8").trim();
 let publicKeyHex;
@@ -52,9 +50,7 @@ const sig = signBlob(blob, privateKeyHex);
 
 // PROVA (as duas metades: aceita o legítimo, recusa o adulterado).
 if (!verifyBlob(blob, sig, publicKeyHex).ok) { die("a assinatura recém-gerada NÃO validou — não publique"); }
-if (verifyBlob(Buffer.concat([blob, Buffer.from("x")]), sig, publicKeyHex).ok) {
-  die("a verificação ACEITOU um artefato adulterado — não publique");
-}
+if (verifyBlob(Buffer.concat([blob, Buffer.from("x")]), sig, publicKeyHex).ok) die("a verificação ACEITOU um artefato adulterado — não publique");
 
 const sha256 = createHash("sha256").update(blob).digest("hex");
 writeFileSync(`${asset}.sig`, sig);

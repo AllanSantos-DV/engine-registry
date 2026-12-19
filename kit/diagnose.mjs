@@ -1,10 +1,8 @@
 // engine-kit/diagnose.mjs — diagnóstico SOMENTE LEITURA de vida e de ponteiro, usado pelo doctor.
 // Não sobe nem derruba o motor: lê o runtime que ele anuncia, pergunta o `/health` ao daemon vivo e lê o `cli.json`
 // que ele publica (CONTRATO-MOTOR §4). Nunca lança.
-import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
-import { homedir } from "node:os";
-import { basename, dirname, isAbsolute, join, relative } from "node:path";
-import { readRuntime } from "./lifecycle.mjs";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs"; import { homedir } from "node:os";
+import { basename, dirname, isAbsolute, join, relative } from "node:path"; import { readRuntime } from "./lifecycle.mjs";
 import { resolve, platformReason } from "./resolve.mjs";
 import { satisfiesPin, installedVersion, hashTree, FILES_MANIFEST, LOCK_STALE_MS, autoUpdateEnabled } from "./provision.mjs";
 import { pinOf, readTrust, firstContactKeys, failedVersions, lc } from "./trust.mjs";
@@ -39,8 +37,7 @@ export async function lifeOf(engine, { now = Date.now(), timeoutMs } = {}) {
   const data = readRuntime(engine);
   if (!data) { return { state: "PARADO", detail: `sem ${rt.runtimeFile}`, warns }; }
   // O mcp-gateway escreve o runtime só no boot: a idade do arquivo não diz nada sobre a saúde dele.
-  const limitMs = engine.name === "mcp-gateway" || !rt.heartbeatMs ? 0 : rt.heartbeatMs * 3;
-  let age = "";
+  const limitMs = engine.name === "mcp-gateway" || !rt.heartbeatMs ? 0 : rt.heartbeatMs * 3; let age = "";
   try {
     const ms = now - statSync(join(engine.homeDir, rt.runtimeFile)).mtimeMs, limit = limitMs ? ` (limite ${Math.round(limitMs / 1000)}s)` : "";
     age = `, runtime atualizado há ${Math.round(ms / 1000)}s${limit}`;
@@ -89,8 +86,7 @@ export function pointerOf(engine) {
  * `<bin>.old-<pid>`. Com `provision.lock` fresco há instalação em curso: nada é sobra.
  */
 export function leftovers(engine) {
-  const bin = join(engine.homeDir, engine.install.extractTo ?? "bin");
-  const lock = join(engine.homeDir, "provision.lock");
+  const bin = join(engine.homeDir, engine.install.extractTo ?? "bin"); const lock = join(engine.homeDir, "provision.lock");
   try {
     const pid = Number(readFileSync(lock, "utf8"));
     if (Date.now() - statSync(lock).mtimeMs < LOCK_STALE_MS || (pid > 0 && (process.kill(pid, 0), true))) return [];
@@ -165,8 +161,7 @@ export function verifyInstall(engine) {
  */
 export async function diagnoseEngines({ only = null, local = false, verify = false, registryUrl, manifest } = {}) {
   try {
-    manifest ??= JSON.parse(readFileSync(new URL("../manifest.json", import.meta.url), "utf8"));
-    readTrust();
+    manifest ??= JSON.parse(readFileSync(new URL("../manifest.json", import.meta.url), "utf8")); readTrust();
   } catch (e) { return { ok: false, reason: e.message }; }
   const names = (manifest.engines ?? []).map((e) => e.name).filter((n) => !only || n === only);
   if (only && names.length === 0) { return { ok: false, reason: `motor "${only}" não existe no manifest` }; }
@@ -174,14 +169,12 @@ export async function diagnoseEngines({ only = null, local = false, verify = fal
   const rows = [];
   for (const name of names) {
     // `refresh`: diagnóstico com cache velho mente — dizer "atualizado" olhando um descritor vencido é pior do que não diagnosticar.
-    const opts = { allowNetwork: !local, manifest: local ? manifest : undefined, refresh: !local, registryUrl };
-    let r = await resolve(name, opts);
+    const opts = { allowNetwork: !local, manifest: local ? manifest : undefined, refresh: !local, registryUrl }; let r = await resolve(name, opts);
     const latest = r.engine?.version, pin = r.ok && r.engine.status !== "self-managed" && pinOf(name);
     if (pin && pin !== latest) { r = await resolve(name, { ...opts, version: pin }); }
     if (!r.ok) { rows.push({ name, state: "ERRO", detail: r.reason }); continue; }
 
-    const engine = r.engine;
-    const present = existsSync(join(engine.homeDir, engine.install.entry));
+    const engine = r.engine; const present = existsSync(join(engine.homeDir, engine.install.entry));
     const inst = present ? installedVersion(join(engine.homeDir, engine.install.extractTo ?? "bin")) : null;
 
     let state, detail, semBuild;
@@ -219,8 +212,7 @@ export async function diagnoseEngines({ only = null, local = false, verify = fal
     if (known && engine.install.publicKey && lc(known) !== lc(engine.install.publicKey) && !engine.install.rotation) warns.push("chave do registry ≠ chave gravada em trust.json e sem rotação assinada: o próximo ensure/--fix aborta");
     const first = !known && !registryUrl && firstContactKeys(name)?.[name];
     if (first && engine.install.publicKey && lc(first) !== lc(engine.install.publicKey) && !engine.install.rotation) warns.push("chave do registry ≠ chave embarcada no kit: o próximo ensure/--fix aborta já na primeira instalação (rotação chega com npx engine-kit@latest)");
-    const quarantined = pin ? undefined : quarantineOf(name, engine.version, inst);
-    if (quarantined) warns.push(quarantineWarn(quarantined.version));
+    const quarantined = pin ? undefined : quarantineOf(name, engine.version, inst); if (quarantined) warns.push(quarantineWarn(quarantined.version));
     const left = engine.status === "self-managed" ? [] : leftovers(engine);
     if (left.length) warns.push(`${left.length} sobra(s) de instalação interrompida em ${engine.homeDir}: doctor --fix as remove`);
     rows.push({ name, state, detail, warns, integrity, installed: inst, engine, pin, quarantined, left, attestation: inst ? gravado?.attestation : undefined, hooks: name === "neural-link" ? hooksOf() : undefined, needsWork: !SEM_ACAO.includes(state), engineEm: (version) => resolve(name, { ...opts, version }) });
@@ -262,17 +254,19 @@ export const JSON_FIX_SEM_DRY_RUN = "--json e --fix não combinam: o --fix impri
 /**
  * O que o `doctor --fix` faz com uma linha de `diagnoseEngines` que pede ação (`needsWork`): a decisão que o doctor aplica e o `--dry-run` mostra.
  * `pular` = desatualizado com a atualização automática desligada, ou versão oferecida em quarentena; `falha` marca o pulo que o `--fix` conta como falha
- * (ADULTERADO ou ILEGÍVEL em quarentena) e `por` diz qual dos dois pulos foi.
+ * (ADULTERADO ou ILEGÍVEL em quarentena, ou ILEGÍVEL sem versão instalada conhecida com a atualização automática desligada) e `por` diz qual dos dois pulos foi.
  * @param {object} row linha de `diagnoseEngines`.
  * @param {boolean} autoUpdate `autoUpdateEnabled()` (false = `ENGINE_KIT_NO_AUTO_UPDATE`).
- * Com `ENGINE_KIT_NO_AUTO_UPDATE` o reparo reinstala a versão instalada (`versao`), não a do registry.
+ * Com `ENGINE_KIT_NO_AUTO_UPDATE` o reparo reinstala a versão instalada (`versao`), não a do registry; sem versão instalada conhecida nem pin, pula.
  * @returns {{acao:"instalar"|"atualizar"|"reparar"|"pular", motivo:string, falha?:true, por?:"auto-update"|"quarentena", versao?:string}}
  */
 export function decisaoDoFix(row, autoUpdate) {
   const q = row.quarantined?.version, reparo = ["ADULTERADO", "ILEGÍVEL"].includes(row.state);
   if (row.state === "DESATUALIZADO" && !autoUpdate) { return { acao: "pular", por: "auto-update", motivo: `ENGINE_KIT_NO_AUTO_UPDATE desliga a troca de versão; engine-kit ensure ${row.name} --version ${row.engine.version} atualiza de propósito` }; }
   if (q) { return reparo ? { acao: "pular", por: "quarentena", falha: true, motivo: `${row.state} e v${q} em quarentena: nada foi reparado (--version ${q} reinstala)` } : { acao: "pular", por: "quarentena", motivo: `v${q} em quarentena (--version ${q} força)` }; }
-  const versao = reparo && !autoUpdate && !row.pin && row.installed !== row.engine.version ? row.installed : undefined;
+  const fixa = reparo && !autoUpdate && !row.pin;
+  if (fixa && !row.installed) return { acao: "pular", por: "auto-update", falha: true, motivo: `${row.state} e versão instalada desconhecida (ENGINE_KIT_NO_AUTO_UPDATE): engine-kit ensure ${row.name} --version <v> instala de propósito` };
+  const versao = fixa && row.installed !== row.engine.version ? row.installed : undefined;
   return { acao: reparo ? "reparar" : row.installed ? "atualizar" : "instalar", motivo: row.detail + (versao ? ` (ENGINE_KIT_NO_AUTO_UPDATE: reinstala v${versao})` : ""), ...(versao && { versao }) };
 }
 

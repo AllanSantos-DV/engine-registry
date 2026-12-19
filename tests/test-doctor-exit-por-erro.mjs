@@ -100,7 +100,7 @@ console.log("\n== --fix --dry-run: o plano é o mesmo e o exit segue a flag ==")
   const adulterado = doctor("g-adulterado", "--fix", "--dry-run", "--verify", FLAG);
   check("ADULTERADO: o plano diz repararia e o exit é 1", adulterado.status === 1 && /^PLANO g-adulterado: repararia/m.test(adulterado.stdout), exit(adulterado));
   const ilegivel = doctor("g-ilegivel", "--fix", "--dry-run", FLAG);
-  check("ILEGÍVEL: o plano diz repararia e o exit é 1", ilegivel.status === 1 && /^PLANO g-ilegivel: repararia/m.test(ilegivel.stdout), exit(ilegivel));
+  check("ILEGÍVEL sem versão instalada (kit com a atualização automática desligada): o plano diz pularia e o exit é 1", ilegivel.status === 1 && /^PLANO g-ilegivel: pularia/m.test(ilegivel.stdout), exit(ilegivel));
   const json0 = doctor("g-ausente", "--fix", "--dry-run", "--json", FLAG);
   check("--json: só o plano no stdout e o exit é 0", json0.status === 0 && json(json0.stdout)?.motores?.[0]?.acao === "instalar", exit(json0));
   check("nada foi instalado pelos planos", !existsSync(homeOf("g-ausente")) && instalado("g-velho") === "1.0.0");

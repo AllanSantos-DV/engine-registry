@@ -76,13 +76,13 @@ export async function anonymousGet(url, { idleMs = 120000, maxMs = 6 * 3600000, 
         }
         break;
       } catch (e) {
-        if (why || !got || tentativa >= retries || /^HTTP|não retomou/.test(e.message)) { throw e; }
+        if (why || !got || tentativa >= retries || /^HTTP|não retomou/.test(e.message)) throw e;
         log(`conexão caiu em ${(got / 2 ** 20).toFixed(1)} MiB (${e.message}); retomando (${tentativa + 1}/${retries})`);
       }
     }
     return Buffer.concat(chunks, got);
   } catch (e) {
-    if (!why) { throw e; }
+    if (!why) throw e;
     const err = new Error(`download interrompido (${why}) após ${(got / 2 ** 20).toFixed(1)} MiB de ${url}; próxima ação: confira a rede e rode o verify-release de novo`);
     log(err.message);
     throw err;
@@ -98,9 +98,7 @@ export async function anonymousGet(url, { idleMs = 120000, maxMs = 6 * 3600000, 
  */
 export async function verifyAppRelease(app, { get = anonymousGet, log = () => {}, destDir } = {}) {
   const { publicKey, signatureRequired } = app.release;
-  if (signatureRequired && !publicKey) {
-    return { ok: false, reason: "signatureRequired sem publicKey na entrada do app — corrija antes de anunciar" };
-  }
+  if (signatureRequired && !publicKey) return { ok: false, reason: "signatureRequired sem publicKey na entrada do app — corrija antes de anunciar" };
   const algorithm = app.release.signatureAlgorithm ?? DEFAULT_ALGORITHM;
   const { assets } = appAssetUrls(app);
   const results = [];
@@ -121,9 +119,7 @@ export async function verifyAppRelease(app, { get = anonymousGet, log = () => {}
       try { sig = await get(a.signatureUrl); } catch (e) { return { ok: false, reason: `${a.name}: sidecar .sig não baixou — ${e.message}` }; }
       const v = verifyBlob(blob, sig, publicKey, { algorithm });
       if (!v.ok) { return { ok: false, reason: `${a.name}: ${v.reason}` }; }
-      if (verifyBlob(Buffer.concat([blob, Buffer.from([0])]), sig, publicKey, { algorithm }).ok) {
-        return { ok: false, reason: `${a.name}: a verificação ACEITOU um artefato adulterado — contrato quebrado` };
-      }
+      if (verifyBlob(Buffer.concat([blob, Buffer.from([0])]), sig, publicKey, { algorithm }).ok) return { ok: false, reason: `${a.name}: a verificação ACEITOU um artefato adulterado — contrato quebrado` };
       signed = true;
     }
     log(`${a.name}: sha256 ${actual} OK${signed ? `, assinatura ${algorithm} OK` : ""}`);

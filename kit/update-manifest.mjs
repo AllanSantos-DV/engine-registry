@@ -49,17 +49,15 @@ const save = (label, entry) => {
 if (appName) {
   const app = (manifest.apps ?? []).find((a) => a.name === appName);
   if (!app) { semEntrada("app", "Apps", appName, `manifest.apps de ${manifestPath}`, manifest.apps); }
-  if (version) { app.version = version; }
+  if (version) app.version = version;
   if (publicKey) {
-    if (app.release.publicKey && app.release.publicKey.toLowerCase() !== publicKey.toLowerCase()) {
-      console.warn(`AVISO: publicKey de "${appName}" MUDOU — downloads assinados com a chave antiga deixam de conferir.`);
-    }
+    if (app.release.publicKey && app.release.publicKey.toLowerCase() !== publicKey.toLowerCase()) console.warn(`AVISO: publicKey de "${appName}" MUDOU — downloads assinados com a chave antiga deixam de conferir.`);
     app.release.publicKey = publicKey.toLowerCase();
     app.release.signatureAlgorithm = "ed25519-sha256-raw";
     app.release.signatureRequired = true;
   }
-  if (repo) { app.release.repo = repo; }
-  if (tag) { app.release.tag = tag; }
+  if (repo) app.release.repo = repo;
+  if (tag) app.release.tag = tag;
   const assets = optAll("--asset");
   if (assets.length) {
     // Substitui a lista inteira: uma release é o conjunto de assets dela, não um acréscimo.
@@ -74,15 +72,13 @@ if (appName) {
 }
 
 const engine = (manifest.engines ?? []).find((e) => e.name === engineName);
-if (!engine) { semEntrada("motor", "Motores", engineName, manifestPath, manifest.engines); }
+if (!engine) semEntrada("motor", "Motores", engineName, manifestPath, manifest.engines);
 
-if (version) { engine.version = version; }
+if (version) engine.version = version;
 if (publicKey) {
   // Trocar a chave de um motor já publicado invalida TODAS as releases anteriores dele nos
   // consumidores que já a pinaram. Se for rotação intencional, é consciente; se não, é acidente.
-  if (engine.install.publicKey && engine.install.publicKey.toLowerCase() !== publicKey.toLowerCase()) {
-    console.warn(`AVISO: publicKey de "${engineName}" MUDOU — releases assinadas com a chave antiga passam a ser recusadas.`);
-  }
+  if (engine.install.publicKey && engine.install.publicKey.toLowerCase() !== publicKey.toLowerCase()) console.warn(`AVISO: publicKey de "${engineName}" MUDOU — releases assinadas com a chave antiga passam a ser recusadas.`);
   const antiga = engine.install.publicKey?.toLowerCase();
   const rotateFrom = opt("--rotate-from");
   if (antiga && antiga !== publicKey.toLowerCase()) {
@@ -95,13 +91,13 @@ if (publicKey) {
       } catch (e) { die(`--rotate-from ilegível (${rotateFrom}): ${e.message}`); }
       engine.install.rotation = { from: antiga, signature: sig.toString("hex") };
     }
-  } else if (rotateFrom) { die("--rotate-from só vale quando --public-key troca a chave do motor"); }
+  } else if (rotateFrom) die("--rotate-from só vale quando --public-key troca a chave do motor");
   engine.install.publicKey = publicKey.toLowerCase();
   engine.install.signatureAlgorithm = "ed25519-sha256-raw";
   engine.install.signatureRequired = true;
 }
-if (repo) { engine.install.repo = repo; }
-if (asset) { engine.install.asset = asset; }
-if (tag) { engine.install.tag = tag; }
+if (repo) engine.install.repo = repo;
+if (asset) engine.install.asset = asset;
+if (tag) engine.install.tag = tag;
 
 save("install", engine);

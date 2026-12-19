@@ -41,19 +41,19 @@ if (todos) {
 // Aplicativo: não há asset único nem provision — baixa TODOS os assets da entrada, anônimo.
 if (appName) {
   const f = findApp(manifest, appName);
-  if (!f.ok) { die(f.reason); }
+  if (!f.ok) die(f.reason);
   const { tag } = appAssetUrls(f.app);
   console.log(`app            : ${f.app.name} v${f.app.version}`);
   console.log(`release        : ${f.app.release.repo} @ ${tag}`);
-  if (!f.app.release.publicKey) { console.warn("AVISO: app sem publicKey — integridade será verificada, AUTENTICIDADE não."); }
+  if (!f.app.release.publicKey) console.warn("AVISO: app sem publicKey — integridade será verificada, AUTENTICIDADE não.");
   const r = await verifyAppRelease(f.app, { log: (m) => console.log(`  OK  ${m}`), get: (url) => anonymousGet(url, { log: (m) => console.log(`  ${m}`) }) });
-  if (!r.ok) { die(r.reason); }
+  if (!r.ok) die(r.reason);
   console.log(`\nOK: os ${r.assets.length} assets de ${f.app.name} v${f.app.version} baixam sem login e conferem.`);
   process.exit(0);
 }
 
 const r = await resolve(engineName, { manifest });
-if (!r.ok) { die(r.reason); }
+if (!r.ok) die(r.reason);
 const engine = r.engine;
 
 console.log(`motor          : ${engine.name} v${engine.version}`);
@@ -79,7 +79,7 @@ console.log(`versão no .tgz : v${engine.version} OK`);
 
 const publicKey = engine.install.publicKey;
 if (!publicKey) {
-  if (engine.install.signatureRequired) { die("signatureRequired sem publicKey no manifest — corrija antes de anunciar"); }
+  if (engine.install.signatureRequired) die("signatureRequired sem publicKey no manifest — corrija antes de anunciar");
   console.warn("AVISO: motor sem publicKey no registry — integridade verificada, AUTENTICIDADE não.");
   process.exit(0);
 }
@@ -88,12 +88,10 @@ try { sig = await grab(engine.signatureUrl); } catch (e) { die(`sidecar .sig nã
 
 const algorithm = engine.install.signatureAlgorithm ?? DEFAULT_ALGORITHM;
 const v = verifyBlob(asset, sig, publicKey, { algorithm });
-if (!v.ok) { die(v.reason); }
+if (!v.ok) die(v.reason);
 
 // A metade negativa: se um artefato adulterado passasse, a verificação positiva não valeria nada.
-if (verifyBlob(Buffer.concat([asset, Buffer.from([0])]), sig, publicKey, { algorithm }).ok) {
-  die("a verificação ACEITOU um artefato adulterado — contrato quebrado, NÃO anuncie esta release");
-}
+if (verifyBlob(Buffer.concat([asset, Buffer.from([0])]), sig, publicKey, { algorithm }).ok) die("a verificação ACEITOU um artefato adulterado — contrato quebrado, NÃO anuncie esta release");
 
 console.log(`assinatura     : ${algorithm} OK (e artefato adulterado é RECUSADO)`);
 console.log("\nOK: a release publicada instala pelo caminho real de um consumidor.");

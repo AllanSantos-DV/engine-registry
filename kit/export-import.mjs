@@ -5,13 +5,10 @@
 // NUNCA lança: devolve { ok, reason }.
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { ensureCommand, embarcado, listCommand, pinCommand, pinDaInstalacao, semDuplicados, fetcherDePasta, logDeDisco, recusaAtestado } from "./ensure.mjs";
-import { planoDeArquivo } from "./de-arquivo.mjs";
-import { cmpVer, dropFile, readTrust } from "./trust.mjs";
+import { planoDeArquivo } from "./de-arquivo.mjs"; import { cmpVer, dropFile, readTrust } from "./trust.mjs";
 import { ownVersion } from "./update.mjs";
 
-const FORMATO = 1;
-const VERSAO = /^\d+\.\d+\.\d+$/;
-const NOME = /^[a-z0-9][a-z0-9._-]*$/;
+const FORMATO = 1; const VERSAO = /^\d+\.\d+\.\d+$/; const NOME = /^[a-z0-9][a-z0-9._-]*$/;
 const PLANO_COM_PIN = { reusar: "fixar", atualizar: "trocar-e-fixar", instalar: "instalar-e-fixar" };
 const objeto = (o) => o !== null && typeof o === "object" && !Array.isArray(o);
 
@@ -23,14 +20,12 @@ const objeto = (o) => o !== null && typeof o === "object" && !Array.isArray(o);
  */
 export function validarDocumento(doc) {
   const falha = (reason) => ({ ok: false, reason: `documento inválido: ${reason}` });
-  const estranha = (o, chaves) => Object.keys(o).find((k) => !chaves.includes(k));
-  if (!objeto(doc)) { return falha("a raiz precisa ser um objeto"); }
+  const estranha = (o, chaves) => Object.keys(o).find((k) => !chaves.includes(k)); if (!objeto(doc)) return falha("a raiz precisa ser um objeto");
   const x = estranha(doc, ["formato", "kit", "engines"]);
   if (x !== undefined) { return falha(`chave desconhecida "${x}"`); }
   if (doc.formato !== FORMATO) { return falha(`formato ${JSON.stringify(doc.formato)}: este kit lê o formato ${FORMATO}`); }
-  if (typeof doc.kit !== "string" || !/^\d+\.\d+\.\d+([-+][\w.+-]*)?$/.test(doc.kit)) { return falha("kit precisa ser a versão do engine-kit que exportou"); }
-  if (!Array.isArray(doc.engines)) { return falha("engines precisa ser uma lista"); }
-  const nomes = new Set();
+  if (typeof doc.kit !== "string" || !/^\d+\.\d+\.\d+([-+][\w.+-]*)?$/.test(doc.kit)) return falha("kit precisa ser a versão do engine-kit que exportou");
+  if (!Array.isArray(doc.engines)) return falha("engines precisa ser uma lista"); const nomes = new Set();
   for (const [i, e] of doc.engines.entries()) {
     const onde = `engines[${i}]`;
     if (!objeto(e)) { return falha(`${onde} precisa ser um objeto`); }
@@ -68,20 +63,17 @@ export function lerDocumento(file) {
  * @returns {{ok:true, doc:{formato:number, kit:string, engines:{name:string, version:string, pin?:string}[]}, file?:string, pinOmitido?:string[]} | {ok:false, reason:string}}
  */
 export function exportCommand(file, { bundled } = {}) {
-  const l = listCommand({ bundled });
-  if (!l.ok) { return l; }
+  const l = listCommand({ bundled }); if (!l.ok) return l;
   let engines;
   const pinOmitido = [];
   try {
     const { local } = embarcado(bundled), unicos = semDuplicados(local, l.engines.filter((e) => e.installed).map((e) => e.name), l.platform);
     engines = l.engines.filter((e) => unicos.includes(e.name)).map((e) => {
-      const { pin } = pinDaInstalacao(local, e.name, l.platform);
-      if (pin && pin !== e.installed) { pinOmitido.push(e.name); }
+      const { pin } = pinDaInstalacao(local, e.name, l.platform); if (pin && pin !== e.installed) pinOmitido.push(e.name);
       return { name: e.name, version: e.installed, ...(pin && pin === e.installed ? { pin } : {}) };
     });
   } catch (e) { return { ok: false, reason: e.message }; }
-  const doc = { formato: FORMATO, kit: ownVersion(), engines };
-  const v = validarDocumento(doc);
+  const doc = { formato: FORMATO, kit: ownVersion(), engines }; const v = validarDocumento(doc);
   if (!v.ok) { return { ok: false, reason: `${v.reason} (a exportação recusa o que o import recusaria)` }; }
   if (file) {
     try { writeFileSync(`${file}.part`, `${JSON.stringify(doc, null, 2)}\n`); renameSync(`${file}.part`, file); }
@@ -104,12 +96,9 @@ export function exportCommand(file, { bundled } = {}) {
  * @returns {Promise<{ok:boolean, dryRun?:true, engines:[string, object][]} | {ok:false, reason:string}>} `engines` traz, na ordem do documento, o retorno do ensure de cada motor (com `pinned` se fixou).
  */
 export async function importCommand(file, { dePasta, ...dado } = {}) {
-  const lido = lerDocumento(file);
-  if (!lido.ok) { return lido; }
+  const lido = lerDocumento(file); if (!lido.ok) return lido;
   const opts = dePasta ? { ...dado, fetcher: fetcherDePasta(dePasta), log: logDeDisco(dado.log, dePasta), ...(dado.registryUrl || dado.manifest ? {} : { manifest: embarcado(dado.bundled).local }) } : dado;
-  const { doc } = lido;
-  const engines = [];
-  const l = listCommand({ bundled: opts.bundled });
+  const { doc } = lido; const engines = []; const l = listCommand({ bundled: opts.bundled });
   const aqui = new Map(l.ok ? l.engines.map((e) => [e.name, e.installed]) : []);
   for (const { name, version, pin } of doc.engines) {
     const inst = aqui.get(name);

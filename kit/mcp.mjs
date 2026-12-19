@@ -65,9 +65,7 @@ const recusaDoModo = (a, todos) => a.engine !== undefined && a[todos] === true ?
  */
 const recusaDoPlano = (a) => {
   const malformado = (k) => a[k] === "" ? `argumento ${k} não pode ser vazio` : a[k]?.startsWith("-") ? `${k} inválido: ${a[k]}` : undefined;
-  if (a.de !== undefined) {
-    return malformado("de") ?? (a.engine !== undefined || a.instalados === true || a.version !== undefined ? "de não combina com engine, instalados nem version: passe só de" : undefined);
-  }
+  if (a.de !== undefined) return malformado("de") ?? (a.engine !== undefined || a.instalados === true || a.version !== undefined ? "de não combina com engine, instalados nem version: passe só de" : undefined);
   return malformado("version") ?? (a.version !== undefined && a.engine === undefined ? "version só vale junto com engine" : recusaDoModo(a, "instalados"));
 };
 
@@ -79,7 +77,7 @@ const planoDoFetch = async (a, o) => comDetalhe(await fetchCommand(a.engine, { v
 
 const planoDosInstalados = async (o) => {
   const lista = instaladosAtualizaveis({ bundled: o.bundled });
-  if (!lista.ok) { return lista; }
+  if (!lista.ok) return lista;
   const engines = [];
   for (const name of lista.names) { engines.push({ name, ...(await planoDe(name, o)) }); }
   return { ok: engines.every((e) => e.ok), engines };
@@ -147,14 +145,14 @@ const jobsDeConferencia = new Map();
  */
 const iniciarConferenciaDeTodos = (o) => {
   const lista = instaladosAtualizaveis({ bundled: o.bundled });
-  if (!lista.ok) { return lista; }
+  if (!lista.ok) return lista;
   if (lista.names.length === 0) { return { ok: false, reason: "nenhum motor instalado que o kit conheça: nada a conferir" }; }
   const emAndamento = [...jobsDeConferencia].find(([, j]) => !j.concluido);
   if (emAndamento) { return { ok: false, reason: `já há uma conferência de todos em andamento (job ${emAndamento[0]}): espere ela terminar ou consulte-a com engine_verify_release_job` }; }
   const id = randomBytes(4).toString("hex");
   const job = { engines: lista.names, resultados: [], concluido: false };
   jobsDeConferencia.set(id, job);
-  if (jobsDeConferencia.size > JOBS_GUARDADOS) { jobsDeConferencia.delete(jobsDeConferencia.keys().next().value); }
+  if (jobsDeConferencia.size > JOBS_GUARDADOS) jobsDeConferencia.delete(jobsDeConferencia.keys().next().value);
   Promise.all(job.engines.map((engine) => conferirRelease(engine, o)
     .catch((e) => ({ ok: false, reason: String(e?.message ?? e) }))
     .then((r) => { job.resultados.push({ engine, ...r }); }))).then(() => { job.concluido = true; });
@@ -185,7 +183,7 @@ const fail = (id, code, message) => ({ jsonrpc: "2.0", id, error: { code, messag
  */
 export async function handleMessage(msg, opts = {}) {
   const { id, method, params } = msg ?? {};
-  if (id === undefined || id === null) { return null; }
+  if (id === undefined || id === null) return null;
   if (method === "initialize") {
     const pedida = params?.protocolVersion;
     return reply(id, { protocolVersion: VERSOES.includes(pedida) ? pedida : VERSOES[0], capabilities: { tools: {} }, serverInfo: { name: "engine-kit", version: ownVersion() } });
@@ -217,7 +215,7 @@ export async function serve(input = process.stdin, output = process.stdout) {
   const fila = [];
   const rl = createInterface({ input });
   for await (const linha of rl) {
-    if (!linha.trim()) { continue; }
+    if (!linha.trim()) continue;
     let msg;
     try { msg = JSON.parse(linha); } catch { output.write(`${JSON.stringify(fail(null, -32700, "JSON inválido"))}\n`); continue; }
     fila.push(handleMessage(msg).then((r) => { if (r) { output.write(`${JSON.stringify(r)}\n`); } }));

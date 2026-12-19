@@ -9,17 +9,12 @@
 // Motor que não está no manifest deste pacote é recusado: sem a chave embarcada não há primeiro contato
 // verificável, e cair no TOFU calado seria justamente o buraco que o pacote fecha. Saída: atualizar o kit.
 // NUNCA lança: devolve { ok, reason } para o cli decidir o exit code.
-import { readFileSync, existsSync, createReadStream } from "node:fs";
-import { basename, join } from "node:path";
-import { resolve, fill, target, expandHome, platformReason, DEFAULT_REGISTRY_URL } from "./resolve.mjs";
-export { platformReason };
+import { readFileSync, existsSync, createReadStream } from "node:fs"; import { basename, join } from "node:path";
+import { resolve, fill, target, expandHome, platformReason, DEFAULT_REGISTRY_URL } from "./resolve.mjs"; export { platformReason };
 import { provision, installedVersion, satisfiesPin, atestadoDe, fetchBuf } from "./provision.mjs";
-import { shutdown, stopEngine, readRuntime, readFreshRuntime } from "./lifecycle.mjs";
-import { pinOf, setPin, rollbackReason } from "./trust.mjs";
-export { firstContactKeys } from "./trust.mjs";
-import { pointerOf, quarantineOf, quarantineWarn, alive } from "./diagnose.mjs";
-import { checkCommand, historyCommand, urlCommand } from "./inspect.mjs";
-import { religador, vivoParaReligar, aposReligar } from "./religar.mjs";
+import { shutdown, stopEngine, readRuntime, readFreshRuntime } from "./lifecycle.mjs"; import { pinOf, setPin, rollbackReason } from "./trust.mjs";
+export { firstContactKeys } from "./trust.mjs"; import { pointerOf, quarantineOf, quarantineWarn, alive } from "./diagnose.mjs";
+import { checkCommand, historyCommand, urlCommand } from "./inspect.mjs"; import { religador, vivoParaReligar, aposReligar } from "./religar.mjs";
 
 const BUNDLED_MANIFEST = new URL("../manifest.json", import.meta.url);
 const installedOf = (e) => existsSync(join(e.homeDir, e.install.entry)) ? installedVersion(join(e.homeDir, e.install.extractTo ?? "bin")) : null;
@@ -47,8 +42,7 @@ const instalacaoDe = (e, platform) => {
  * @returns {{pin?:string, dono?:string}} `dono` = o nome que tem o pin gravado.
  */
 export function pinDaInstalacao(local, name, platform = target(), { semProprio = false } = {}) {
-  const proprio = semProprio ? undefined : pinOf(name);
-  if (proprio) return { pin: proprio, dono: name };
+  const proprio = semProprio ? undefined : pinOf(name); if (proprio) return { pin: proprio, dono: name };
   const todos = local?.engines ?? [], eu = todos.find((e) => e.name === name);
   for (const e of eu ? todos : []) {
     const pin = e.name !== name && instalacaoDe(e, platform) === instalacaoDe(eu, platform) ? pinOf(e.name) : undefined;
@@ -80,8 +74,7 @@ const instaladorProprio = (engine, motivo) => {
 
 /** `onBeforeReplace` do `provision`: derruba o daemon pelo `shutdownPath` que o registry declara, porque no Windows arquivo em uso não se sobrescreve; devolve o retorno do `shutdown`. */
 export const derrubarAntes = (engine, log) => async () => {
-  const s = await shutdown(engine, { log });
-  if (!s.ok) log(`aviso: ${s.reason} — o swap pode falhar com o motor vivo`);
+  const s = await shutdown(engine, { log }); if (!s.ok) log(`aviso: ${s.reason} — o swap pode falhar com o motor vivo`);
   return s;
 };
 
@@ -92,11 +85,9 @@ export const derrubarAntes = (engine, log) => async () => {
  * @returns {{ok:true, platform:string, engines:{name:string, version:string, kind:string, platforms:string[], supported:boolean, installed:string|null, selfManaged:boolean}[], apps?:{name:string, version:string, summary:string, platforms:string[], supported:boolean, pin:string|null}[]} | {ok:false, reason:string}}
  */
 export function listCommand({ bundled, platform = target(), apps = false } = {}) {
-  const { local, reason } = embarcado(bundled);
-  if (!local) return { ok: false, reason };
+  const { local, reason } = embarcado(bundled); if (!local) return { ok: false, reason };
   const engines = (local.engines ?? []).map((e) => {
-    let installed = null;
-    const install = { ...e.install, ...e.install?.byPlatform?.[platform] };
+    let installed = null; const install = { ...e.install, ...e.install?.byPlatform?.[platform] };
     try { installed = e.status !== "self-managed" && install.entry && e.home ? installedOf({ homeDir: expandHome(e.home), install }) : null; } catch { /* instalação ilegível = não instalado */ }
     return { name: e.name, version: e.version, kind: e.kind, platforms: e.platforms ?? [], supported: platformReason(e, platform) === null, installed, selfManaged: e.status === "self-managed" };
   });
@@ -115,8 +106,7 @@ export function listCommand({ bundled, platform = target(), apps = false } = {})
  * @returns {Promise<{ok:true, registry:string, platform:string, engines:{name:string, version:string, kind:string, platforms:string[], supported:boolean, embarcada:string|null, marca:"novo"|"difere"|"igual", status?:string, recusado?:string}[], apps?:{name:string, version:string, summary:string, platforms:string[], supported:boolean, embarcada:string|null, marca:string, recusado?:string}[]} | {ok:false, reason:string}>}
  */
 export async function listRegistryCommand({ bundled, registryUrl = DEFAULT_REGISTRY_URL, platform = target(), apps = false } = {}) {
-  const local = listCommand({ bundled, platform, apps });
-  if (!local.ok) return local;
+  const local = listCommand({ bundled, platform, apps }); if (!local.ok) return local;
   let remoto;
   try { remoto = JSON.parse(await fetchBuf(registryUrl, 10000)); } catch (e) { return { ok: false, reason: `registry inacessível (${registryUrl}): ${e.message}` }; }
   for (const campo of apps ? ["engines", "apps"] : ["engines"]) {
@@ -142,7 +132,7 @@ export const planoEm = (r) => { const plano = ({
   fixar: `fixaria v${r.version} (já instalada)`, "instalar-e-fixar": `instalaria v${r.version} e fixaria`, "trocar-e-fixar": `trocaria v${r.installed} → v${r.version} e fixaria`, reverter: `reverteria v${r.installed} → v${r.version} e fixaria`,
   baixar: `baixaria v${r.version}: ${(r.files ?? []).map((f) => `${f.name} (${f.size === null ? "tamanho não informado" : `${f.size} bytes`}) em ${f.path}`).join("; ")}; nada é baixado nem gravado`,
   desligar: `desligaria o daemon vivo${r.pid ? ` (pid ${r.pid})` : ""}`, "nada-vivo": "nada vivo para desligar", soltar: `soltaria o pin v${r.was}`, "sem-pin": "nada a soltar: não está fixado",
-})[r.plan]; return plano && plano + (r.religaria ? "; derrubaria e religaria o daemon vivo" : "") + (r.conferido ? "; artefato local conferido (sha256, assinatura, versão)" : ""); };
+})[r.plan]; return plano && plano + (r.religaria ? "; derrubaria e religaria o daemon vivo" : "") + (r.conferido ? "; artefato local conferido (sha256, assinatura, versão)" : r.conferido === false ? "; o arquivo não seria lido" : ""); };
 
 /**
  * Fetcher de `ensureDeArquivo`: o artefato e os sidecars `<tgz>.sha256` e `<tgz>.sig` (os três assets da release) saem do disco,
@@ -190,9 +180,7 @@ export const ensureDeArquivo = async (name, tgz, { log = () => {}, ...opts } = {
 export function semDuplicados(local, nomes, platform) {
   const dono = new Map(), chave = new Map();
   for (const e of (local.engines ?? []).filter((x) => nomes.includes(x.name))) {
-    const k = instalacaoDe(e, platform);
-    chave.set(e.name, k);
-    if (!dono.has(k) || dono.get(k).endsWith(`-${platform}`)) dono.set(k, e.name);
+    const k = instalacaoDe(e, platform); chave.set(e.name, k); if (!dono.has(k) || dono.get(k).endsWith(`-${platform}`)) dono.set(k, e.name);
   }
   return nomes.filter((n) => dono.get(chave.get(n)) === n);
 }
@@ -228,24 +216,18 @@ export function instaladosAtualizaveis(opts) {
  *          substituída; `pinned` = versão em que o motor está fixado; `quarantined` = versão oferecida que não subiu aqui e ficou de lado.
  */
 export async function ensureCommand(name, { version, registryUrl, bundled, manifest, fetcher, autoUpdate = true, dryRun = false, fixar = false, quarentena = true, religarPrazoMs, log = () => {} } = {}) {
-  const { local, reason } = embarcado(bundled);
-  if (!local) return { ok: false, reason };
+  const { local, reason } = embarcado(bundled); if (!local) return { ok: false, reason };
 
-  const pinned = (local.engines ?? []).find((e) => e.name === name);
-  if (!pinned) return { ok: false, reason: semMotor(local, name, "ensure") };
-  const fora = platformReason(pinned);
-  if (fora) return { ok: false, reason: fora };
-  const publicKey = pinned.install?.publicKey;
+  const pinned = (local.engines ?? []).find((e) => e.name === name); if (!pinned) return { ok: false, reason: semMotor(local, name, "ensure") };
+  const fora = platformReason(pinned); if (fora) return { ok: false, reason: fora }; const publicKey = pinned.install?.publicKey;
   if (!publicKey) return { ok: false, reason: `${name}: o manifest embarcado não traz publicKey → sem chave do primeiro contato não instalo (ABORT)` };
 
-  const { pin, reason: recusa } = dryRun && fixar ? { pin: version } : pinFor(name, version, local);
-  if (recusa) return { ok: false, reason: recusa };
+  const { pin, reason: recusa } = dryRun && fixar ? { pin: version } : pinFor(name, version, local); if (recusa) return { ok: false, reason: recusa };
   // refresh: instalar quer a verdade do registry, não um descritor de cache.
   const r = await resolve(name, { version: version ?? pin, registryUrl, refresh: true, ...(manifest ? { manifest } : {}) });
   if (!r.ok) return { ok: false, reason: r.reason };
 
-  const engine = r.engine;
-  const previous = installedOf(engine);
+  const engine = r.engine; const previous = installedOf(engine);
   const quarantined = quarentena && !version && !pin ? quarantineOf(name, engine.version, previous) : undefined;
   const manter = (!autoUpdate || engine.runtime?.updatePath || quarantined) && !version && !pin && previous && !satisfiesPin(previous, engine.version);
   if (dryRun) {
@@ -253,8 +235,7 @@ export async function ensureCommand(name, { version, registryUrl, bundled, manif
     const religaria = !manter && !serve && previous && await vivoParaReligar(engine);
     if (engine.status === "pending-release" && !serve && !manter) return { ok: false, reason: `${name}: ainda não publicou release (status: pending-release)` };
     if (engine.status === "self-managed" && !serve && !manter) return { ok: false, reason: instaladorProprio(engine, `${name}: ${AUTO_GERIDO}`) };
-    const rb = !manter && !serve && !version && !pin && rollbackReason(name, engine.version);
-    if (rb) return { ok: false, reason: rb };
+    const rb = !manter && !serve && !version && !pin && rollbackReason(name, engine.version); if (rb) return { ok: false, reason: rb };
     return {
       ok: true, dryRun: true, plan: manter ? "manter" : serve ? "reusar" : previous ? "atualizar" : "instalar", kind: engine.kind,
       version: manter || serve ? previous : engine.version,
@@ -310,8 +291,7 @@ export async function ensureCommand(name, { version, registryUrl, bundled, manif
  *          `checkCommand` e `acao` (reusado, pulado, recusado, instalado, atualizado, mantido, falhou, abortado), `version`, `previous` e `available`.
  */
 export async function ensureDeCommand(file, opts = {}) {
-  const antes = await checkCommand(file, { manifest: opts.manifest });
-  if (!antes.engines) return antes;
+  const antes = await checkCommand(file, { manifest: opts.manifest }); if (!antes.engines) return antes;
   const ruins = antes.engines.filter((e) => e.state === "FAIXA-INVALIDA").map((e) => e.name);
   if (ruins.length) return { ...antes, ok: false, reason: `faixa inválida em ${ruins.join(", ")}: nada foi instalado`, engines: antes.engines.map((e) => ({ ...e, acao: "abortado" })) };
   const extra = {};
@@ -326,8 +306,7 @@ export async function ensureDeCommand(file, opts = {}) {
     const engines = antes.engines.map((e) => ({ ...e, ...extra[e.name] }));
     return { ok: engines.every((e) => !["recusado", "falhou"].includes(e.acao)), manifest: file, dryRun: true, engines };
   }
-  const depois = await checkCommand(file, { manifest: opts.manifest });
-  if (!depois.engines) return depois;
+  const depois = await checkCommand(file, { manifest: opts.manifest }); if (!depois.engines) return depois;
   const engines = depois.engines.map((e) => ({ ...e, ...extra[e.name] }));
   return { ok: engines.every((e) => e.satisfied), manifest: file, engines };
 }
@@ -351,9 +330,7 @@ export async function pinCommand(name, { version, ...opts } = {}) {
     return e.ok ? { ...e, plan: { reusar: "fixar", atualizar: "trocar-e-fixar", instalar: "instalar-e-fixar" }[e.plan] } : e;
   }
   if (version) {
-    const s = setPin(name, version), before = s.was;
-    if (!s.ok) return s;
-    const e = await ensureCommand(name, opts);
+    const s = setPin(name, version), before = s.was; if (!s.ok) return s; const e = await ensureCommand(name, opts);
     if (!e.ok && !e.entryPath) {
       const back = setPin(name, before);
       return { ok: false, reason: `${e.reason} → pin não aplicado${back.ok ? (before ? ` (pin anterior v${before} restaurado)` : "") : `; ${back.reason}`}` };
@@ -378,8 +355,7 @@ export async function pinCommand(name, { version, ...opts } = {}) {
 export function unpinCommand(name, { bundled, dryRun = false } = {}) {
   let s;
   if (dryRun) try { s = { ok: true, was: pinOf(name) ?? null }; } catch (e) { return { ok: false, reason: e.message }; }
-  else s = setPin(name, null);
-  if (!s.ok) return s;
+  else s = setPin(name, null); if (!s.ok) return s;
   const { pin, dono } = pinDaInstalacao(embarcado(bundled).local, name, undefined, { semProprio: dryRun });
   return { ok: true, was: s.was, ...(dryRun ? { dryRun: true, plan: s.was ? "soltar" : "sem-pin" } : {}), ...(pin ? { warns: [`continua fixado em v${pin} por ${dono}, que divide a instalação: engine-kit unpin ${dono}`] } : {}) };
 }
@@ -392,9 +368,7 @@ export function unpinCommand(name, { bundled, dryRun = false } = {}) {
  * @returns {Promise<{ok:true, version:string, pinned:string} | {ok:false, reason:string}>}
  */
 export async function rollbackCommand(name, { bundled, ...opts } = {}) {
-  const h = historyCommand(name);
-  if (!h.ok) return h;
-  const last = h.entries.at(-1);
+  const h = historyCommand(name); if (!h.ok) return h; const last = h.entries.at(-1);
   if (!last) return { ok: false, reason: `nenhuma troca registrada nesta máquina; não há versão anterior para voltar` };
   if (!last.from) return { ok: false, reason: `a última troca (→ v${last.to}) foi a primeira instalação; não há versão anterior para voltar` };
   if (last.via === "rollback") return { ok: false, reason: `a última troca foi a volta automática de v${last.from} para v${last.to}: v${last.from} não subiu e voltar a ela repetiria a falha → engine-kit pin ${name} --version <x.y.z> escolhe outra` };
@@ -414,14 +388,11 @@ export async function rollbackCommand(name, { bundled, ...opts } = {}) {
  * @returns {Promise<{ok:true, stopped:boolean} | {ok:false, reason:string}>} `stopped:false` = nada vivo para desligar.
  */
 export async function stopCommand(name, { registryUrl, bundled, manifest, dryRun = false, log = () => {} } = {}) {
-  const { local, reason } = embarcado(bundled);
-  if (!local) return { ok: false, reason };
+  const { local, reason } = embarcado(bundled); if (!local) return { ok: false, reason };
   if (!(local.engines ?? []).some((e) => e.name === name)) return { ok: false, reason: semMotor(local, name, "stop") };
   if (!dryRun) return stopEngine(name, { registryUrl, manifest, log });
-  const r = await resolve(name, { registryUrl, refresh: true, ...(manifest ? { manifest } : {}) });
-  if (!r.ok) return r;
-  const resolvido = { manifest: { engines: [r.engine] } };
-  if (!r.engine.runtime?.shutdownPath) return stopEngine(name, resolvido);
+  const r = await resolve(name, { registryUrl, refresh: true, ...(manifest ? { manifest } : {}) }); if (!r.ok) return r;
+  const resolvido = { manifest: { engines: [r.engine] } }; if (!r.engine.runtime?.shutdownPath) return stopEngine(name, resolvido);
   const rt = readRuntime(r.engine);
   const u = rt?.port && (rt.pid ? alive(rt.pid) : readFreshRuntime(r.engine)) ? await urlCommand(name, resolvido) : { ok: false };
   return { ok: true, dryRun: true, plan: u.ok ? "desligar" : "nada-vivo", kind: r.engine.kind, ...(u.ok ? { ...(u.pid ? { pid: u.pid } : {}), ...(u.version ? { version: u.version } : {}) } : {}), ...(r.engine.staleCache ? { staleCache: true } : {}) };

@@ -3,12 +3,14 @@
 // O que precisa ser verdade:
 //   • motor v1.0.0 instalado, registry em v1.1.0, conferência ADULTERADA ou ILEGÍVEL, atualização automática desligada: o plano diz reparar a v1.0.0 e o --fix
 //     reinstala a v1.0.0 (instalada), sai 0 e o --verify seguinte fica OK;
-//   • sem a variável o reparo continua trazendo a versão do registry (v1.1.0).
+//   • sem a variável o reparo continua trazendo a versão do registry (v1.1.0);
+//   • ILEGÍVEL por package.json corrompido (versão instalada desconhecida) com a variável: o plano e o --fix PULAM como falha (exit 1), nomeiam
+//     `ensure <motor> --version <v>` e NÃO instalam a versão do registry; sem a variável o reparo instala a do registry.
 // Hermético: HOME, USERPROFILE, APPDATA, LOCALAPPDATA e ENGINE_KIT_HOME isolados, registry e downloads de memória (o .tgz é real), o CLI roda numa cópia do kit sem rede.
 //
 //   node tests/test-doctor-fix-sem-auto-update.mjs
 import "./_tmp.mjs";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
@@ -27,7 +29,7 @@ const check = (name, cond, detail = "") => { if (!cond) failures++; console.log(
 const json = (s) => { try { return JSON.parse(s); } catch { return null; } };
 const bin = (n) => join(homeOf(n), "bin");
 
-const motores = ["s-adulterado", "s-ilegivel", "s-com-auto"];
+const motores = ["s-adulterado", "s-ilegivel", "s-com-auto", "s-sem-versao", "s-sem-versao-com-auto"];
 const novo = registry(Object.fromEntries(motores.map((n) => [n, "1.1.0"]))), antigo = registry(Object.fromEntries(motores.map((n) => [n, "1.0.0"])));
 const extras = {};
 for (const n of motores) {
@@ -39,6 +41,7 @@ for (const n of motores) {
 writeFileSync(join(bin("s-adulterado"), "s-adulterado.mjs"), "alterado");
 writeFileSync(join(bin("s-ilegivel"), FILES_MANIFEST), "{corrompido");
 writeFileSync(join(bin("s-com-auto"), "s-com-auto.mjs"), "alterado");
+for (const n of ["s-sem-versao", "s-sem-versao-com-auto"]) { writeFileSync(join(bin(n), "package.json"), "{corrompido"); }
 
 const cenario = async (nome, env) => {
   const pasta = join(RUN, nome);
@@ -64,6 +67,26 @@ console.log("\n== ADULTERADO, atualização automática ligada ==");
 {
   const f = comAuto("doctor", "--fix", "--verify", "--engine", "s-com-auto");
   check("o reparo traz a versão do registry (v1.1.0)", f.status === 0 && /OK   s-com-auto v1\.1\.0/.test(f.stdout) && instalado("s-com-auto") === "1.1.0", f.stdout + f.stderr);
+}
+
+console.log("\n== ILEGÍVEL sem versão instalada (package.json corrompido), atualização automática desligada ==");
+{
+  const n = "s-sem-versao", pkg = () => readFileSync(join(bin(n), "package.json"), "utf8");
+  check("a linha é ILEGÍVEL e a versão instalada é desconhecida", json(semAuto("doctor", "--engine", n, "--json").stdout)?.[0]?.state === "ILEGÍVEL");
+  const dry = semAuto("doctor", "--fix", "--dry-run", "--engine", n, "--json"), plano = json(dry.stdout), m = plano?.motores?.[0];
+  check("o --dry-run mostra o pulo com falha, sem versão a instalar", m?.acao === "pular" && m.falha === true && !m.versao && dry.status === 1, dry.stdout + dry.stderr);
+  check("o motivo diz que a versão é desconhecida e traz o comando de propósito", /desconhecida/.test(m?.motivo ?? "") && /engine-kit ensure s-sem-versao --version <v>/.test(m?.motivo ?? ""), m?.motivo);
+  const texto = semAuto("doctor", "--fix", "--dry-run", "--engine", n);
+  check("o --dry-run em texto diz pularia", /PLANO s-sem-versao: pularia \(/.test(texto.stdout), texto.stdout + texto.stderr);
+  const f = semAuto("doctor", "--fix", "--engine", n);
+  check("o --fix conta a falha: FALHA, 1 falha(s), exit 1", f.status === 1 && / FALHA s-sem-versao — /.test(f.stdout) && /1 falha\(s\)/.test(f.stdout), f.stdout + f.stderr);
+  check("a versão do registry NÃO foi instalada (o package.json segue corrompido)", pkg() === "{corrompido" && instalado(n) === null, pkg());
+}
+
+console.log("\n== ILEGÍVEL sem versão instalada, atualização automática ligada ==");
+{
+  const n = "s-sem-versao-com-auto", f = comAuto("doctor", "--fix", "--engine", n);
+  check("o reparo traz a versão do registry (v1.1.0)", f.status === 0 && new RegExp(`OK   ${n} v1\\.1\\.0`).test(f.stdout) && instalado(n) === "1.1.0", f.stdout + f.stderr);
 }
 
 rmSync(RUN, { recursive: true, force: true });
