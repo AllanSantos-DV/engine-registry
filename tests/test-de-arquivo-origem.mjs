@@ -93,6 +93,26 @@ console.log("\n== --de-arquivo: nunca o próprio <home>/<asset> ==");
   check("--de-pasta com a pasta igual ao home do motor: recusado, e o arquivo continua lá", i.ok === false && porNome?.ok === false && /ori-pasta/.test(porNome.reason ?? "") && /próprio|grava|apaga/.test(porNome.reason ?? "") && instalado("ori-pasta") === null && mantido(doutro, reg.artefatos["ori-pasta"].tgz), JSON.stringify(i));
 }
 
+console.log("\n== --de-arquivo: nunca dentro da instalação nem do staging do motor ==");
+{
+  const reg = registry({ "ori-bin": "2.0.0", "ori-stage": "2.0.0", "ori-pasta-bin": "2.0.0" });
+  const mantido = (arq, bytes) => Buffer.compare(ler(arq) ?? Buffer.alloc(0), bytes) === 0;
+  for (const [nome, sub] of [["ori-bin", "bin"], ["ori-stage", "stage-2.0.0"]]) {
+    preinstalar(nome, "1.0.0");
+    const arq = gravar(join(homeOf(nome), sub), `${nome}.tgz`, reg.artefatos[nome]);
+    const plano = await planoDeArquivo(nome, fetcherDeArquivo(arq), reg.opts);
+    check(`--dry-run com a origem em <home>/${sub}: recusado, sem plano`, plano.ok === false && /apaga/.test(plano.reason ?? "") && !plano.plan, JSON.stringify(plano));
+    const r = await ensureDeArquivo(nome, arq, reg.opts);
+    check(`origem em <home>/${sub}: recusada antes da troca, instalação e arquivo intactos`, r.ok === false && /apaga/.test(r.reason ?? "") && instalado(nome) === "1.0.0" && mantido(arq, reg.artefatos[nome].tgz), JSON.stringify(r));
+  }
+  preinstalar("ori-pasta-bin", "1.0.0");
+  const dentro = join(homeOf("ori-pasta-bin"), "bin");
+  gravar(dentro, "ori-pasta-bin.tgz", reg.artefatos["ori-pasta-bin"]);
+  const i = await importCommand(documento([{ name: "ori-pasta-bin", version: "2.0.0" }]), { dePasta: dentro, bundled: reg.manifest });
+  const porNome = i.engines?.find(([m]) => m === "ori-pasta-bin")?.[1];
+  check("--de-pasta dentro de <home>/bin: recusado, instalação intacta", i.ok === false && porNome?.ok === false && /apaga/.test(porNome.reason ?? "") && instalado("ori-pasta-bin") === "1.0.0", JSON.stringify(i));
+}
+
 console.log("\n== origem em outro lugar: instala e não apaga a origem ==");
 {
   const reg = registry({ "ori-fora": "2.0.0" });
