@@ -4,7 +4,7 @@
 // Quem confere o que chega é o `ensureCommand` da máquina de destino (sha256, Ed25519 e a chave do manifest embarcado), como em qualquer instalação.
 // NUNCA lança: devolve { ok, reason }.
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
-import { ensureCommand, embarcado, listCommand, pinCommand, pinDaInstalacao, semDuplicados, fetcherDePasta, logDeDisco, recusaAtestado } from "./ensure.mjs";
+import { ensureCommand, embarcado, listCommand, pinCommand, pinDaInstalacao, semDuplicados, fetcherDePasta, logDeDisco, recusaAtestado, recusaOrigem } from "./ensure.mjs";
 import { planoDeArquivo } from "./de-arquivo.mjs"; import { cmpVer, dropFile, readTrust } from "./trust.mjs";
 import { ownVersion } from "./update.mjs";
 
@@ -89,7 +89,7 @@ export function exportCommand(file, { bundled } = {}) {
  * Versão abaixo da maior entre a instalada e a maior já vista no `trust.json` é recusada sem `permitirRebaixar`. Se o ensure instalou mas o daemon não subiu, o pin do documento é gravado
  * mesmo assim e a razão (ok:false) diz se foi aplicado.
  * Com `dryRun` devolve o plano do `ensure --dry-run` (com `fixar` quando havia pin), sem baixar, instalar nem fixar.
- * Com `dePasta` (a pasta do `fetch --de-export <documento> --com-assinaturas --dest <pasta>`) o artefato e os sidecars de cada motor saem dela, sem rede: o descritor é o do manifest embarcado (ou o do `registryUrl`, se dado),
+ * Com `dePasta` (a pasta do `fetch --de-export <documento> --com-assinaturas --dest <pasta>`; pasta inexistente é recusada, mesmo com os motores em dia) o artefato e os sidecars de cada motor saem dela, sem rede: o descritor é o do manifest embarcado (ou o do `registryUrl`, se dado),
  * a política de rebaixamento, o pin e a conferência são os de sempre, e motor atestado é recusado como no `ensure --de-arquivo`. No `dryRun` o plano confere o artefato da pasta (`planoDeArquivo`).
  * @param {string} file documento do `export`; `-` lê a entrada padrão.
  * @param {object=} opts as do `ensureCommand`, menos `version`, mais `dePasta` e `permitirRebaixar`.
@@ -98,6 +98,7 @@ export function exportCommand(file, { bundled } = {}) {
 export async function importCommand(file, { dePasta, ...dado } = {}) {
   const lido = lerDocumento(file); if (!lido.ok) return lido;
   const opts = dePasta ? { ...dado, fetcher: fetcherDePasta(dePasta), log: logDeDisco(dado.log, dePasta), ...(dado.registryUrl || dado.manifest ? {} : { manifest: embarcado(dado.bundled).local }) } : dado;
+  const sumida = recusaOrigem(opts.fetcher); if (sumida) return sumida;
   const { doc } = lido; const engines = []; const l = listCommand({ bundled: opts.bundled });
   const aqui = new Map(l.ok ? l.engines.map((e) => [e.name, e.installed]) : []);
   for (const { name, version, pin } of doc.engines) {

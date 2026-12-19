@@ -2,8 +2,8 @@
 //
 // O que precisa ser verdade:
 //   • o plano é o do `ensure --dry-run` (instalar, atualizar, reusar); instalar e atualizar trazem `conferido`: sha256, assinatura Ed25519 e versão do artefato foram conferidos;
-//   • reusar (instalação que já satisfaz o pin): o ensure real nunca lê o arquivo, então o plano traz `conferido:false` e diz que o arquivo não seria lido, sem conferi-lo;
-//   • nada muda: a instalação, o histórico, o trust.json (nem o primeiro contato é gravado), o cache de conferência e a pasta temporária que o plano usou;
+//   • reusar (instalação que já satisfaz o pin): o ensure real nunca lê o arquivo, então o plano traz `conferido:false` e diz que o arquivo não seria lido, sem conferi-lo; o CAMINHO, porém, tem de existir: inexistente falha alto no plano e na execução real;
+//   • nada muda: a instalação, o histórico, o trust.json (nem o primeiro contato é gravado) e o cache de conferência; a pasta temporária do plano nasce e some na rodada (sucesso, falha ou fetcher que lança): o tmpdir tem as mesmas entradas antes e depois;
 //   • artefato adulterado, assinatura de outra chave, sidecar ausente, versão diferente e chave diferente da gravada no trust.json são recusados, sem instalar;
 //   • motor atestado é recusado como no `ensure --de-arquivo`; o plano não toca a rede;
 //   • o CLI mostra o plano (texto e --json), `--falhar-se-desatualizado` vale e o uso e o README documentam a combinação.
@@ -80,10 +80,41 @@ console.log("\n== reusar: o dry-run não afirma conferência porque a execução
   check("o texto do plano diz que o arquivo não seria lido e não diz conferido", /o arquivo não seria lido/.test(planoEm(p)) && !/artefato local conferido/.test(planoEm(p)), planoEm(p));
   const real = await ensureDeArquivo("dry-reusa", arq, reg.opts);
   check("a execução real reusa a instalação sem ler o arquivo (adulterado, e ainda assim ok)", real.ok && real.reused === true && real.version === "1.3.0" && instalado("dry-reusa") === "1.3.0", JSON.stringify(real));
-  const sumido = await plano("dry-reusa", reg, join(RUN, "nao-existe.tgz"));
-  check("arquivo inexistente: o plano reusar não o lê, como a execução real", sumido.ok && sumido.plan === "reusar" && sumido.conferido === false, JSON.stringify(sumido));
   check("sem pasta temporária de conferência e sem a rede", sobras().length === 0 && rede.chamadas === 0, `${sobras()} ${rede.chamadas}`);
   rmSync(join(KIT_HOME, "trust.json"), { force: true });
+}
+
+console.log("\n== caminho inexistente falha alto, mesmo com o motor em dia ==");
+{
+  const reg = registry({ "dry-sumido": "1.3.0" });
+  preinstalar("dry-sumido", "1.3.0");
+  const sumido = join(RUN, "nao-existe.tgz"), msg = /^--de-arquivo: .*nao-existe\.tgz não existe$/;
+  const dry = await plano("dry-sumido", reg, sumido);
+  check("dry-run, v1.3.0 instalada e no registry, caminho inexistente: recusa com o caminho", dry.ok === false && msg.test(dry.reason), JSON.stringify(dry));
+  const real = await ensureDeArquivo("dry-sumido", sumido, reg.opts);
+  check("execução real: a mesma recusa, e a instalação fica como estava", real.ok === false && msg.test(real.reason) && instalado("dry-sumido") === "1.3.0", JSON.stringify(real));
+  const existente = gravar(reg.artefatos["dry-sumido"]);
+  const ok = await plano("dry-sumido", reg, existente), okReal = await ensureDeArquivo("dry-sumido", existente, reg.opts);
+  check("caminho existente segue como era: reusar, sem conferir e sem ler o conteúdo", ok.ok && ok.plan === "reusar" && ok.conferido === false && okReal.ok && okReal.reused === true, JSON.stringify([ok, okReal]));
+  rmSync(join(KIT_HOME, "trust.json"), { force: true });
+}
+
+console.log("\n== a pasta temporária nunca sobrevive à rodada ==");
+{
+  const reg = registry({ "dry-sobra": "2.0.0" });
+  const a = reg.artefatos["dry-sobra"], adulterado = Buffer.from(a.tgz); adulterado[adulterado.length - 1] ^= 0xff;
+  const bom = gravar(a), ruim = gravar({ ...a, tgz: adulterado });
+  const quebra = () => { throw new Error("leitura quebrou no meio"); };
+  const rodadas = [["sucesso", bom], ["sucesso", bom], ["falha de conferência", ruim], ["falha de conferência", ruim]];
+  const lista = () => readdirSync(tmpdir()).sort();
+  const antes = lista();
+  for (const [rotulo, arq] of rodadas) {
+    const r = await plano("dry-sobra", reg, arq);
+    check(`${rotulo}: ${r.ok ? "plano conferido" : "recusa"} e o tmpdir segue com as mesmas ${antes.length} entradas`, r.ok === (rotulo === "sucesso") && lista().join() === antes.join(), `${lista().length} entradas; ${r.reason ?? ""}`);
+  }
+  const lancou = await planoDeArquivo("dry-sobra", quebra, reg.opts);
+  check("fetcher que lança no meio: recusa sem lançar, e sem sobra", lancou.ok === false && lista().join() === antes.join(), JSON.stringify(lancou));
+  console.log(`  tmpdir: ${antes.length} entradas antes, ${lista().length} depois das 5 rodadas (${lista().length - antes.length} novas)`);
 }
 
 console.log("\n== recusas: o artefato que o ensure recusaria ==");
@@ -148,6 +179,12 @@ console.log("\n== pelo CLI ==");
   check("--json na recusa: ok false e ERRO", jr?.ok === false && jr.state === "ERRO", JSON.stringify(jr));
   const sumiu = cli("ensure", "cli-novo", "--de-arquivo", join(RUN, "nao-existe.tgz"), "--dry-run");
   check("arquivo inexistente: exit 1 com o caminho", sumiu.status === 1 && /nao-existe\.tgz/.test(sumiu.stderr), sumiu.stderr);
+  for (const extra of [["--dry-run"], []]) {
+    const r = cli("ensure", "cli-igual", "--de-arquivo", join(RUN, "nao-existe.tgz"), ...extra);
+    check(`motor em dia${extra.length ? " com --dry-run" : ""}: caminho inexistente falha com exit 1 e o caminho`, r.status === 1 && /FALHOU cli-igual: --de-arquivo: .*nao-existe\.tgz não existe/.test(r.stderr), r.stdout + r.stderr);
+  }
+  const jsonSumiu = json(cli("ensure", "cli-igual", "--de-arquivo", join(RUN, "nao-existe.tgz"), "--dry-run", "--json"));
+  check("--json: ok false e ERRO", jsonSumiu?.ok === false && jsonSumiu.state === "ERRO" && /nao-existe\.tgz/.test(jsonSumiu.detail ?? ""), JSON.stringify(jsonSumiu));
   const comDe = cli("ensure", "--de", "x.json", "--de-arquivo", arq, "--dry-run");
   const inst = cli("ensure", "--instalados", "--de-arquivo", arq, "--dry-run");
   check("segue recusado com --de e com --instalados", comDe.status === 1 && inst.status === 1 && /--de-arquivo/.test(inst.stderr), comDe.stderr + inst.stderr);

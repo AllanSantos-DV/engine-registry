@@ -1,11 +1,11 @@
-// test-doctor-fix-sem-auto-update.mjs — `doctor --fix` com ENGINE_KIT_NO_AUTO_UPDATE reinstala a versão INSTALADA ao reparar, não a do registry.
+// test-doctor-fix-sem-auto-update.mjs — `doctor --fix` com ENGINE_KIT_NO_AUTO_UPDATE repara reinstalando a versão INSTALADA, não a do registry.
 //
 // O que precisa ser verdade:
-//   • motor v1.0.0 instalado, registry em v1.1.0, conferência ADULTERADA ou ILEGÍVEL, atualização automática desligada: o plano diz reparar a v1.0.0 e o --fix
-//     reinstala a v1.0.0 (instalada), sai 0 e o --verify seguinte fica OK;
-//   • sem a variável o reparo continua trazendo a versão do registry (v1.1.0);
-//   • ILEGÍVEL por package.json corrompido (versão instalada desconhecida) com a variável: o plano e o --fix PULAM como falha (exit 1), nomeiam
-//     `ensure <motor> --version <v>` e NÃO instalam a versão do registry; sem a variável o reparo instala a do registry.
+//   • motor v1.0.0 instalado, registry em v1.1.0, conferência ADULTERADA ou ILEGÍVEL, atualização automática desligada: o plano diz reparar a v1.0.0, o --fix a reinstala,
+//     sai 0 e o --verify seguinte fecha OK;
+//   • com a atualização automática ligada o reparo traz a versão do registry (v1.1.0);
+//   • ILEGÍVEL por package.json corrompido (versão instalada desconhecida), com a atualização desligada: o plano e o --fix PULAM como falha (exit 1), nomeiam
+//     `ensure <motor> --version <v>` e não instalam a versão do registry; com a atualização ligada o reparo instala a do registry.
 // Hermético: HOME, USERPROFILE, APPDATA, LOCALAPPDATA e ENGINE_KIT_HOME isolados, registry e downloads de memória (o .tgz é real), o CLI roda numa cópia do kit sem rede.
 //
 //   node tests/test-doctor-fix-sem-auto-update.mjs

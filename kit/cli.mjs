@@ -34,7 +34,6 @@
 // Por padrão o kit se atualiza (roda de novo como a última versão do npm) e atualiza o motor instalado.
 // ENGINE_KIT_NO_AUTO_UPDATE=1 desliga os dois e deixa só o aviso de versão nova (ver update.mjs).
 // Exit code: 0 = motor instalado (ou reusado). 1 = recusou/falhou, com o motivo na saída de erro.
-import { existsSync } from "node:fs";
 import { ensureCommand, ensureDeCommand, pinCommand, unpinCommand, stopCommand, listCommand, listRegistryCommand, rollbackCommand, instaladosAtualizaveis, ensureDeArquivo, fetcherDeArquivo, planoEm } from "./ensure.mjs";
 import { planoDeArquivo } from "./de-arquivo.mjs";
 import { registerNeuralLink, unregisterNeuralLink } from "./register.mjs";
@@ -192,7 +191,6 @@ const done = (verb, r, text) => {
 };
 const avisoCache = (r, nome = name) => { if (r.staleCache) console.log(`aviso: registry inacessível; ${nome} usou o descritor em cache vencido`); };
 const avisosDoPlano = (r) => { for (const w of r.warns ?? []) console.log(`aviso: ${w}`); };
-const ausente = ["--de-arquivo", "--de-pasta"].find((f) => args.includes(f) && !existsSync(flag(f)));
 const semValor = ["--dest", "--registry-url", "--engine", "--de", "--de-arquivo", "--de-export", "--de-pasta"].find((f) => args.includes(f) && (flag(f) ?? "-").startsWith("-"));
 
 if (cmd === "--help" || cmd === "-h") console.log(USAGE); else if (VERBS.includes(cmd) && args.includes("--todos") && !(todos && args.slice(2).every((a) => ["--dry-run", "--json"].includes(a)))) {
@@ -221,9 +219,6 @@ if (cmd === "--help" || cmd === "-h") console.log(USAGE); else if (VERBS.include
   process.exitCode = 1;
 } else if (args.includes("--de-arquivo") && (motores.length !== 1 || deManifesto || instalados || ["--register", "--unregister"].some((f) => args.includes(f)))) {
   console.error("--de-arquivo vale para um motor só e não combina com --instalados, --de, --register nem --unregister: engine-kit ensure <motor> --de-arquivo <artefato.tgz> [--version <x.y.z>] [--registry-url <url>] [--json]");
-  process.exitCode = 1;
-} else if (ausente) {
-  console.error(`${ausente}: ${flag(ausente)} não existe`);
   process.exitCode = 1;
 } else if (lista && !lista.ok) {
   console.error(`FALHOU ${cmd} --instalados: ${lista.reason}`);

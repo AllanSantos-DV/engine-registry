@@ -24,7 +24,7 @@ import { RUNTIME } from "./_daemon-falso.mjs";
 const RUN = mkdtempSync(join(tmpdir(), "ee-revisao-"));
 const KIT_HOME = join(RUN, "kit-home");
 mkdirSync(KIT_HOME, { recursive: true });
-Object.assign(process.env, { HOME: RUN, USERPROFILE: RUN, ENGINE_KIT_HOME: KIT_HOME });
+Object.assign(process.env, { HOME: RUN, USERPROFILE: RUN, APPDATA: join(RUN, "appdata"), LOCALAPPDATA: join(RUN, "local-app-data"), ENGINE_KIT_HOME: KIT_HOME });
 const { lifecycle } = await import("../kit/lifecycle.mjs");
 const { ensureHome } = await import("../kit/client.mjs");
 const { fetchArtifact, provision, tarBinary } = await import("../kit/provision.mjs");
@@ -90,9 +90,10 @@ console.log("\n== .part único por download ==");
 
   const motor = { homeDir: join(RUN, "homes", "sobras"), assetName: "motor.tgz", install: {} };
   mkdirSync(motor.homeDir, { recursive: true });
-  for (const n of ["motor.tgz", "motor.tgz.part", "motor.tgz.1a2b3c4d.part", "outro.tgz.1a2b3c4d.part", "motor.tgz.sig"]) { writeFileSync(join(motor.homeDir, n), "x"); }
-  const sobras = leftovers(motor).map((p) => p.split(/[\\/]/).pop()).sort();
-  check("o doctor reconhece o .part com sufixo do próprio artefato como sobra (e só ele)", JSON.stringify(sobras) === JSON.stringify(["motor.tgz", "motor.tgz.1a2b3c4d.part", "motor.tgz.part"]), sobras.join(", "));
+  const uuid = "0b9d1f3e-5a42-4c7e-9a10-6d2f8c3b7e55";
+  for (const n of ["motor.tgz", "motor.tgz.part", "motor.tgz.1a2b3c4d.part", `motor.tgz.${uuid}.part`, `outro.tgz.${uuid}.part`, "motor.tgz.sig"]) { writeFileSync(join(motor.homeDir, n), "x"); }
+  const sobras = leftovers(motor).left.map((p) => p.split(/[\\/]/).pop()).sort();
+  check("o doctor reconhece só o .part com uuid do próprio artefato como sobra", JSON.stringify(sobras) === JSON.stringify([`motor.tgz.${uuid}.part`]), sobras.join(", "));
 }
 
 console.log("\n== extração que falha limpa o artefato e o staging ==");

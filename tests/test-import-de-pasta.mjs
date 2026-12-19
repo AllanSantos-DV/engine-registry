@@ -5,6 +5,7 @@
 //   • o nome do asset sai do template com a versão do documento, não com a do manifest: documento de versão antiga lê o arquivo dessa versão;
 //   • a política do import é a de sempre (rebaixar exige --permitir-rebaixar) e um motor recusado não impede os outros;
 //   • motor atestado é recusado como no `ensure --de-arquivo`; assinatura de outra chave e chave diferente da gravada no trust.json são recusadas com mensagem clara; arquivo ausente na pasta é ABORT;
+//   • pasta inexistente falha alto, mesmo com os motores em dia; o arquivo ausente de um motor em dia não é lido;
 //   • --dry-run confere os arquivos da pasta e mostra o plano, sem instalar nem gravar o trust.json;
 //   • sem --de-pasta o import segue como era (artefato pela rede); o CLI valida a pasta e o uso e o README documentam a flag.
 // Hermético: registry de memória, o .tgz é real e assinado, HOME, ENGINE_KIT_HOME e LOCALAPPDATA isolados, o CLI roda numa cópia do kit sem artefatos na rede, nenhum daemon.
@@ -122,6 +123,21 @@ console.log("\n== --dry-run confere a pasta e não instala ==");
   check("plano de cada motor, com o artefato conferido (e o pin do documento no plano)", r.dryRun === true && porNome(r, "dry-a")?.plan === "instalar-e-fixar" && porNome(r, "dry-a").conferido === true && porNome(r, "dry-b")?.plan === "atualizar" && porNome(r, "dry-b").conferido === true, JSON.stringify(r));
   check("o artefato adulterado da pasta é recusado no plano", porNome(r, "dry-ruim")?.ok === false && /SHA256 mismatch/.test(porNome(r, "dry-ruim").reason) && r.ok === false, JSON.stringify(porNome(r, "dry-ruim")));
   check("nada instalado, nenhum pin, trust.json intocado e sem sobras", instalado("dry-a") === null && instalado("dry-b") === "1.0.0" && pinOf("dry-a") === undefined && trust() === null && sobras().length === 0 && !existsSync(LOCAL) && rede.chamadas === 0, `${trust()} ${sobras()}`);
+}
+
+console.log("\n== a pasta pedida tem de existir; arquivo ausente num motor em dia não é lido ==");
+{
+  const reg = registry({ "exi-em-dia": "1.3.0" });
+  preinstalar("exi-em-dia", "1.3.0");
+  const doc = documento([{ name: "exi-em-dia", version: "1.3.0" }]);
+  const sumida = join(RUN, "nao-existe");
+  for (const dryRun of [true, false]) {
+    const r = await importCommand(doc, { dePasta: sumida, bundled: reg.manifest, dryRun });
+    check(`${dryRun ? "dry-run" : "real"}: pasta inexistente falha com o caminho, mesmo com o motor em dia`, r.ok === false && !r.engines && /^--de-pasta: .*nao-existe não existe$/.test(r.reason), JSON.stringify(r));
+  }
+  const vazia = nova();
+  const real = await importCommand(doc, { dePasta: vazia, bundled: reg.manifest }), dry = await importCommand(doc, { dePasta: vazia, bundled: reg.manifest, dryRun: true });
+  check("pasta existente sem o arquivo do motor em dia: reusa sem lê-lo, no plano e na execução", real.ok === true && porNome(real, "exi-em-dia")?.reused === true && dry.ok === true && porNome(dry, "exi-em-dia")?.plan === "reusar" && porNome(dry, "exi-em-dia")?.conferido === false, JSON.stringify([real, dry]));
 }
 
 console.log("\n== sem --de-pasta o import é o de antes ==");

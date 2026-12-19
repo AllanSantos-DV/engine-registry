@@ -44,12 +44,12 @@ if (asJson && !dryRun) console.log(JSON.stringify(await Promise.all(rows.map(eng
 
 /**
  * Imprime o plano do `--fix --dry-run` (texto, ou o JSON do plano no stdout) sem alterar nada. Motor em ERRO vai ao stderr no `--json`: o stdout fica só com o plano.
- * @param {{sobras:string[], motores:object[]}} plano o de `planoDoFix`.
+ * @param {{sobras:string[], motores:object[], recusas?:string[]}} plano o de `planoDoFix`.
  * @param {object[]} erros linhas em ERRO do diagnóstico.
  * @returns {number} exit code: 1 se o `--fix` agiria (ou falharia) em algum ponto ou há motor em ERRO; 0 caso contrário. Com `--exit-por-erro`, 1 só se há motor em ERRO, ILEGÍVEL ou ADULTERADO.
  */
 function mostrarPlano(plano, erros) {
-  const age = plano.sobras.length > 0 || plano.motores.some((m) => m.acao !== "pular" || m.falha);
+  const age = plano.sobras.length > 0 || plano.recusas || plano.motores.some((m) => m.acao !== "pular" || m.falha);
   if (asJson) {
     console.log(JSON.stringify(plano, null, 2));
     for (const r of erros) { console.error(`ERRO ${r.name}: ${r.detail}`); }
@@ -58,6 +58,7 @@ function mostrarPlano(plano, erros) {
     console.log("\n-- plano do --fix (--dry-run: nada é instalado, baixado, apagado, derrubado nem religado) --");
     for (const m of plano.motores) { console.log(`PLANO ${m.name}: ${verbo[m.acao]} (${m.motivo})`); }
     for (const p of plano.sobras) { console.log(`PLANO sobras: apagaria ${p}`); }
+    for (const m of plano.recusas ?? []) { console.log(`PLANO sobras: RECUSADA — ${m}`); }
     console.log(age ? "\n== plano: o --fix agiria nos pontos acima; nada foi alterado ==" : "\n== plano: nada a fazer, o --fix não alteraria nada ==");
   }
   return (soPorErro ? quebrado : age || erros.length) ? 1 : 0;
@@ -80,6 +81,7 @@ if (sobras.length) {
     catch (e) { sweepFail++; console.log(` FALHA ${p} — ${e.message}`); }
   }
 }
+if (doFix && !dryRun) for (const m of plano.recusas ?? []) { sweepFail++; console.log(` FALHA sobras — ${m}`); }
 
 const pending = rows.filter((r) => r.needsWork);
 if (dryRun) {

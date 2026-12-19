@@ -8,7 +8,7 @@
 //   • o --fix de verdade, depois, faz o que o plano disse (mesmas sobras, mesmos motores);
 //   • exit 0 sem ação, 1 com ação ou erro; `--json` devolve { sobras, motores }; --dry-run sem --fix é recusado em voz alta; `--json --fix` sem --dry-run segue recusado;
 //   • no MCP, engine_doctor com `plano:true` devolve { ok, engines, plano } sem rede e sem gravar; sem `plano` a saída é a de antes.
-// Hermético: HOME, ENGINE_KIT_HOME e LOCALAPPDATA isolados, registry e downloads de memória (o .tgz é real), daemon falso em 127.0.0.1.
+// Hermético: HOME, USERPROFILE, APPDATA, LOCALAPPDATA e ENGINE_KIT_HOME isolados, registry e downloads de memória (o .tgz é real), daemon falso em 127.0.0.1.
 //
 //   node tests/test-doctor-fix-dry-run.mjs
 import "./_tmp.mjs";
@@ -22,7 +22,7 @@ const RUN = mkdtempSync(join(tmpdir(), "ee-dfdr-"));
 const KIT_HOME = join(RUN, "kit-home");
 const LOCAL = join(RUN, "local");
 mkdirSync(KIT_HOME, { recursive: true });
-Object.assign(process.env, { HOME: RUN, USERPROFILE: RUN, ENGINE_KIT_HOME: KIT_HOME, LOCALAPPDATA: LOCAL });
+Object.assign(process.env, { HOME: RUN, USERPROFILE: RUN, APPDATA: join(RUN, "appdata"), ENGINE_KIT_HOME: KIT_HOME, LOCALAPPDATA: LOCAL });
 delete process.env.ENGINE_KIT_NO_AUTO_UPDATE;
 const { criarRegistroFalso } = await import("./_registro-falso.mjs");
 const { criarCliOffline } = await import("./_kit-copiado.mjs");
@@ -57,10 +57,10 @@ preinstalar("f-quar", "1.0.0");
 recordSwap("f-quar", "1.1.0", "1.0.0", "rollback");
 preinstalar("f-ok", "1.0.0");
 
-const sobras = [join(homeOf("f-velho"), "stage-1.1.0"), join(homeOf("f-velho"), "bin.old-4242"), join(homeOf("f-velho"), "f-velho.tgz"), join(homeOf("f-velho"), "f-velho.tgz.part")];
+const sobras = [join(homeOf("f-velho"), "stage-1.1.0"), join(homeOf("f-velho"), "bin.old-4242"), join(homeOf("f-velho"), "f-velho.tgz.0b9d1f3e-5a42-4c7e-9a10-6d2f8c3b7e55.part")];
 mkdirSync(sobras[0], { recursive: true }); writeFileSync(join(sobras[0], "x"), "");
 mkdirSync(sobras[1], { recursive: true }); writeFileSync(join(sobras[1], "x"), "");
-writeFileSync(sobras[2], "x"); writeFileSync(sobras[3], "x");
+writeFileSync(sobras[2], "x");
 const verifyRoot = join(LOCAL, "engine-kit", "verify");
 const cacheVelho = join(verifyRoot, "f-velho-0.0.1"), cacheFresco = join(verifyRoot, "f-velho-9.9.9");
 mkdirSync(cacheVelho, { recursive: true }); writeFileSync(join(cacheVelho, ".sha256"), "x");
@@ -126,7 +126,7 @@ console.log("\n== --json ==");
   const por = Object.fromEntries((p?.motores ?? []).map((m) => [m.name, m]));
   check("motores: instalar, atualizar, reparar e pular, cada um com o motivo", por["f-novo"]?.acao === "instalar" && por["f-velho"]?.acao === "atualizar" && por["f-adulterado"]?.acao === "reparar" && por["f-quar"]?.acao === "pular" && (p?.motores ?? []).every((m) => typeof m.motivo === "string" && m.motivo), JSON.stringify(p?.motores));
   check("só quem pede ação entra (4 motores)", p?.motores.length === 4, JSON.stringify(p?.motores.map((m) => m.name)));
-  check("sobras: as quatro do provision e o cache vencido, e só elas", JSON.stringify([...(p?.sobras ?? [])].sort()) === JSON.stringify([...apagaveis].sort()), JSON.stringify(p?.sobras));
+  check("sobras: as três do provision e o cache vencido, e só elas", JSON.stringify([...(p?.sobras ?? [])].sort()) === JSON.stringify([...apagaveis].sort()), JSON.stringify(p?.sobras));
   check("o --json também não tocou em nada", foto() === antes && apagaveis.every((p2) => existsSync(p2)));
 }
 

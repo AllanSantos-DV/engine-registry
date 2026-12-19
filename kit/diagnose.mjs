@@ -3,8 +3,8 @@
 // que ele publica (CONTRATO-MOTOR §4). Nunca lança.
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs"; import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative } from "node:path"; import { readRuntime } from "./lifecycle.mjs";
-import { resolve, platformReason } from "./resolve.mjs";
-import { satisfiesPin, installedVersion, hashTree, FILES_MANIFEST, LOCK_STALE_MS, autoUpdateEnabled } from "./provision.mjs";
+import { resolve, platformReason, expandHome } from "./resolve.mjs";
+import { satisfiesPin, installedVersion, hashTree, FILES_MANIFEST, LOCK_STALE_MS, SEMVER, autoUpdateEnabled } from "./provision.mjs";
 import { pinOf, readTrust, firstContactKeys, failedVersions, lc } from "./trust.mjs";
 
 export const alive = (pid) => {
@@ -81,22 +81,29 @@ export function pointerOf(engine) {
     : { state: "OK", detail: `${paths.length} caminho(s) existem` };
 }
 
+const bundled = () => JSON.parse(readFileSync(new URL("../manifest.json", import.meta.url), "utf8")), UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+
 /**
- * Sobras que o `provision` deixa quando extração, swap ou remoção falham: `stage-<versão>`, o artefato (`.tgz` e `.part`) e
- * `<bin>.old-<pid>`. Com `provision.lock` fresco há instalação em curso: nada é sobra.
+ * Sobras que o `provision` deixa quando extração, swap ou remoção falham, só pelos nomes exatos que ele grava: `stage-<semver>` e `<asset>.<uuid>.part` no home,
+ * `<bin>.old-<pid>` ao lado do bin. Com `provision.lock` fresco há instalação em curso: nada é sobra.
+ * O descritor do registry não é confiável para caminhos: motor do manifest embarcado cujo home, no registry, difere do embarcado não é varrido (`recusa` diz por quê).
+ * @param {object} engine descritor resolvido.
+ * @param {object=} manifest o embarcado (default: o do pacote); motor fora dele vale só pelos nomes exatos.
+ * @returns {{left:string[], recusa?:string}}
  */
-export function leftovers(engine) {
-  const bin = join(engine.homeDir, engine.install.extractTo ?? "bin"); const lock = join(engine.homeDir, "provision.lock");
+export function leftovers(engine, manifest = bundled()) {
+  const { name, homeDir } = engine, bin = join(homeDir, engine.install.extractTo ?? "bin"), lock = join(homeDir, "provision.lock"), asset = `${engine.assetName}.`, old = `${basename(bin)}.old-`;
+  const emb = manifest.engines?.find((x) => x.name === name), esperado = emb && expandHome(String(emb.home));
+  if (emb && relative(esperado, homeDir)) return { left: [], recusa: `${name}: o registry declara o home ${homeDir}, mas o embarcado é ${esperado}: as sobras não foram varridas` };
   try {
     const pid = Number(readFileSync(lock, "utf8"));
-    if (Date.now() - statSync(lock).mtimeMs < LOCK_STALE_MS || (pid > 0 && (process.kill(pid, 0), true))) return [];
-  } catch (e) { if (e.code === "EPERM") return []; }
+    if (Date.now() - statSync(lock).mtimeMs < LOCK_STALE_MS || (pid > 0 && (process.kill(pid, 0), true))) return { left: [] };
+  } catch (e) { if (e.code === "EPERM") return { left: [] }; }
   const ls = (dir, isLeft) => { try { return readdirSync(dir).filter(isLeft).map((n) => join(dir, n)); } catch { return []; } };
-  const asset = engine.assetName;
-  return [
-    ...ls(engine.homeDir, (n) => n.startsWith("stage-") || n === asset || (n.startsWith(`${asset}.`) && n.endsWith(".part"))),
-    ...ls(dirname(bin), (n) => n.startsWith(`${basename(bin)}.old-`)),
-  ];
+  return { left: [
+    ...ls(homeDir, (n) => (n.startsWith("stage-") && SEMVER.test(n.slice(6))) || (n.startsWith(asset) && n.endsWith(".part") && UUID.test(n.slice(asset.length, -5)))),
+    ...ls(dirname(bin), (n) => n.startsWith(old) && /^\d+$/.test(n.slice(old.length))),
+  ] };
 }
 
 /** Hooks do neural-link no config global: um `_dispatcher-<Evento>.json` por evento (convenção do próprio motor, gravada pelo `install()`). */
@@ -161,7 +168,7 @@ export function verifyInstall(engine) {
  */
 export async function diagnoseEngines({ only = null, local = false, verify = false, registryUrl, manifest } = {}) {
   try {
-    manifest ??= JSON.parse(readFileSync(new URL("../manifest.json", import.meta.url), "utf8")); readTrust();
+    manifest ??= bundled(); readTrust();
   } catch (e) { return { ok: false, reason: e.message }; }
   const names = (manifest.engines ?? []).map((e) => e.name).filter((n) => !only || n === only);
   if (only && names.length === 0) { return { ok: false, reason: `motor "${only}" não existe no manifest` }; }
@@ -213,9 +220,10 @@ export async function diagnoseEngines({ only = null, local = false, verify = fal
     const first = !known && !registryUrl && firstContactKeys(name)?.[name];
     if (first && engine.install.publicKey && lc(first) !== lc(engine.install.publicKey) && !engine.install.rotation) warns.push("chave do registry ≠ chave embarcada no kit: o próximo ensure/--fix aborta já na primeira instalação (rotação chega com npx engine-kit@latest)");
     const quarantined = pin ? undefined : quarantineOf(name, engine.version, inst); if (quarantined) warns.push(quarantineWarn(quarantined.version));
-    const left = engine.status === "self-managed" ? [] : leftovers(engine);
+    const { left, recusa: recusaSobras } = engine.status === "self-managed" ? { left: [] } : leftovers(engine, manifest);
+    if (recusaSobras) warns.push(recusaSobras);
     if (left.length) warns.push(`${left.length} sobra(s) de instalação interrompida em ${engine.homeDir}: doctor --fix as remove`);
-    rows.push({ name, state, detail, warns, integrity, installed: inst, engine, pin, quarantined, left, attestation: inst ? gravado?.attestation : undefined, hooks: name === "neural-link" ? hooksOf() : undefined, needsWork: !SEM_ACAO.includes(state), engineEm: (version) => resolve(name, { ...opts, version }) });
+    rows.push({ name, state, detail, warns, integrity, installed: inst, engine, pin, quarantined, left, recusaSobras, attestation: inst ? gravado?.attestation : undefined, hooks: name === "neural-link" ? hooksOf() : undefined, needsWork: !SEM_ACAO.includes(state), engineEm: (version) => resolve(name, { ...opts, version }) });
   }
   return { ok: true, rows };
 }
@@ -272,14 +280,17 @@ export function decisaoDoFix(row, autoUpdate) {
 
 /**
  * O plano do `doctor --fix`, sem executar nada: as sobras que ele apagaria (as `left` de cada motor mais o cache de conferência vencido) e a ação por motor
- * que pede ação (a de `decisaoDoFix`; motor sem ação e em ERRO ficam de fora). Só lê: não instala, não baixa, não apaga nem derruba daemon.
+ * que pede ação (a de `decisaoDoFix`; motor sem ação e em ERRO ficam de fora) e, só se houver, as `recusas` da varredura de sobras ({@link leftovers}), que o `--fix` conta como falha.
+ * Só lê: não instala, não baixa, não apaga nem derruba daemon.
  * @param {object[]} rows linhas de `diagnoseEngines`.
  * @param {{autoUpdate?:boolean}=} opts `autoUpdate` default `autoUpdateEnabled()`.
- * @returns {{sobras:string[], motores:{name:string, acao:string, motivo:string, falha?:true}[]}}
+ * @returns {{sobras:string[], motores:{name:string, acao:string, motivo:string, falha?:true}[], recusas?:string[]}}
  */
 export function planoDoFix(rows, { autoUpdate = autoUpdateEnabled() } = {}) {
+  const recusas = rows.flatMap((r) => r.recusaSobras ?? []);
   return {
     sobras: [...rows.flatMap((r) => r.left ?? []), ...staleVerify()],
     motores: rows.filter((r) => r.needsWork).map((r) => { const { por, ...d } = decisaoDoFix(r, autoUpdate); return { name: r.name, ...d }; }),
+    ...(recusas.length && { recusas }),
   };
 }

@@ -138,18 +138,25 @@ export const planoEm = (r) => { const plano = ({
  * Fetcher de `ensureDeArquivo`: o artefato e os sidecars `<tgz>.sha256` e `<tgz>.sig` (os três assets da release) saem do disco,
  * em vez da rede. A conferência de sha256, assinatura e versão é a de sempre: sidecar ausente é ABORT, nunca instalação sem prova.
  * @param {string} tgz caminho do artefato.
- * @returns {Function} no formato `fetcher(url, timeoutMs, { stream })` do `provision`.
+ * @returns {Function} no formato `fetcher(url, timeoutMs, { stream })` do `provision`, com `origem: ["--de-arquivo", tgz]` para o `recusaOrigem`.
  */
-export const fetcherDeArquivo = (tgz) => async (url, _prazo, { stream } = {}) => {
+export const fetcherDeArquivo = (tgz) => Object.assign(async (url, _prazo, { stream } = {}) => {
   const arquivo = /\.sha256$/.test(url) ? `${tgz}.sha256` : /\.sig$/.test(url) ? `${tgz}.sig` : tgz;
   return stream ? createReadStream(arquivo) : readFileSync(arquivo);
-};
+}, { origem: ["--de-arquivo", tgz] });
 
 /**
  * Fetcher de `import --de-pasta`: o `fetcherDeArquivo` com o artefato achado em `pasta` pelo nome do asset na URL (a pasta do `fetch --com-assinaturas`).
  * @param {string} pasta espelho com os `.tgz`, os `.sha256` e os `.sig`.
  */
-export const fetcherDePasta = (pasta) => (url, ...resto) => fetcherDeArquivo(join(pasta, basename(url).replace(/\.(sha256|sig)$/, "")))(url, ...resto);
+export const fetcherDePasta = (pasta) => Object.assign((url, ...resto) => fetcherDeArquivo(join(pasta, basename(url).replace(/\.(sha256|sig)$/, "")))(url, ...resto), { origem: ["--de-pasta", pasta] });
+
+/**
+ * Recusa o caminho de um fetcher de disco que não existe, mesmo quando o plano é reusar. Confere só a existência: o conteúdo de um motor reusado segue sem ser lido.
+ * @param {Function=} fetcher `fetcherDeArquivo` ou `fetcherDePasta`; outro fetcher não é recusado.
+ * @returns {{ok:false, reason:string}|null}
+ */
+export const recusaOrigem = ({ origem } = {}) => origem && !existsSync(origem[1]) ? { ok: false, reason: `${origem[0]}: ${origem[1]} não existe` } : null;
 
 /** `log` que não diz "baixando": o artefato sai do disco. */
 export const logDeDisco = (log = () => {}, de) => (m) => log(m.replace(/baixando \S+/, `lendo ${de} (sem baixar)`));
@@ -171,7 +178,8 @@ export const recusaAtestado = (name, { registryUrl, bundled } = {}) => {
  * @param {string} tgz artefato, com `<tgz>.sha256` e `<tgz>.sig` ao lado.
  */
 export const ensureDeArquivo = async (name, tgz, { log = () => {}, ...opts } = {}) => {
-  return recusaAtestado(name, opts) ?? ensureCommand(name, { ...opts, autoUpdate: true, quarentena: false, fetcher: fetcherDeArquivo(tgz), log: logDeDisco(log, tgz) });
+  const fetcher = fetcherDeArquivo(tgz);
+  return recusaOrigem(fetcher) ?? recusaAtestado(name, opts) ?? ensureCommand(name, { ...opts, autoUpdate: true, quarentena: false, fetcher, log: logDeDisco(log, tgz) });
 };
 
 /**

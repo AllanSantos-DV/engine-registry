@@ -4,6 +4,7 @@
 //   • o artefato vem do arquivo (e dos `.sha256` e `.sig` ao lado, os três assets da release), nada é baixado, e sha256 + Ed25519 + versão continuam obrigatórios;
 //   • artefato adulterado, assinatura de outra chave, sidecar ausente e artefato de versão diferente da do registry são recusados e não deixam o motor instalado;
 //   • um motor já instalado e mais velho é trocado mesmo com a atualização automática desligada (o arquivo foi pedido), e a versão anterior sai no resultado;
+//   • caminho inexistente falha alto mesmo com o motor em dia (o conteúdo, num motor reusado, continua sem ser lido);
 //   • o CLI recusa arquivo inexistente e as combinações que não fazem sentido (vários motores, --instalados, --de), e o uso documenta a flag; o --dry-run tem teste próprio (test-ensure-de-arquivo-dry-run).
 // Hermético: registry de memória, o .tgz é real e assinado, HOME e ENGINE_KIT_HOME isolados, nenhum daemon, nenhuma rede.
 //
@@ -54,6 +55,16 @@ console.log("== instala do arquivo ==");
   preinstalar("arq-velho", "1.0.0");
   const velho = await doArquivo("arq-velho", reg, gravar(reg.artefatos["arq-velho"]), { autoUpdate: false });
   check("motor velho é trocado pelo artefato mesmo com a atualização automática desligada, e a versão anterior sai", velho.ok && velho.previous === "1.0.0" && instalado("arq-velho") === "2.0.0", JSON.stringify(velho));
+}
+
+console.log("\n== o caminho pedido tem de existir, mesmo com o motor em dia ==");
+{
+  const reg = registry({ "arq-em-dia": "1.3.0" });
+  preinstalar("arq-em-dia", "1.3.0");
+  const sumido = await doArquivo("arq-em-dia", reg, join(RUN, "nao-existe.tgz"));
+  check("v1.3.0 instalada, registry em v1.3.0, caminho inexistente: falha com o caminho, sem reusar", sumido.ok === false && /^--de-arquivo: .*nao-existe\.tgz não existe$/.test(sumido.reason) && !sumido.reused, JSON.stringify(sumido));
+  const existente = await doArquivo("arq-em-dia", reg, gravar({ tgz: Buffer.from("conteúdo nunca lido") }));
+  check("caminho existente: reusa a instalação sem ler o conteúdo (nem os sidecars)", existente.ok && existente.reused === true && instalado("arq-em-dia") === "1.3.0", JSON.stringify(existente));
 }
 
 console.log("\n== recusas, fail-closed ==");
