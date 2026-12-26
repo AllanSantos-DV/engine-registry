@@ -213,7 +213,7 @@ console.log("\n== MCP: engine_doctor com `plano` ==");
 
   const com = await chama({ plano: true });
   const p = json(corpo(com));
-  check("com `plano:true`: { ok, engines, plano } e `engines` é o de sempre", com.result?.isError === false && Object.keys(p ?? {}).join() === "ok,engines,plano" && JSON.stringify(p.engines) === JSON.stringify(semPlano.engines), corpo(com).slice(0, 200));
+  check("com `plano:true`: { ok, engines, plano } e `engines` é o de sempre", com.result?.isError === false && Object.keys(p ?? {}).join() === "ok,engines,plano" && JSON.stringify(p.engines) === JSON.stringify(semPlano.engines), (p?.engines ?? []).map((e, i) => JSON.stringify(e) === JSON.stringify(semPlano.engines[i]) ? null : `${e.name}: ${JSON.stringify(e)} ≠ ${JSON.stringify(semPlano.engines[i])}`).filter(Boolean).join(" | ") || corpo(com).slice(0, 200));
   const por = Object.fromEntries((p?.plano.motores ?? []).map((m) => [m.name, m.acao]));
   check("o plano do MCP: instalar, atualizar e pular (sem --verify o ADULTERADO não aparece)", JSON.stringify(por) === JSON.stringify({ "f-novo": "instalar", "f-velho": "atualizar", "f-quar": "pular" }), JSON.stringify(por));
   check("as sobras do MCP são as mesmas do CLI", JSON.stringify([...(p?.plano.sobras ?? [])].sort()) === JSON.stringify([...apagaveis].sort()), JSON.stringify(p?.plano.sobras));
