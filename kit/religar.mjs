@@ -3,13 +3,13 @@
 // Só religa o que estava no ar (runtime + pid + porta; `/health` respondendo ou lento) e que o `shutdown` do gancho `antes` encerrou de fato; daemon parado não é lançado, e o kit
 // continua sem verbo para subir motor. A subida reaproveita a do cliente compartilhado (`launchDetached`: sem janela, saída em <home>/run/boot.log)
 // e a espera pelo anúncio é a do `discover`. Ferramental do CLI: o runtime do consumidor não importa este arquivo.
-import { existsSync, rmSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { CASA, GRAFO, discover, launchDetached } from "./client.mjs";
-import { alive, lifeOf } from "./diagnose.mjs";
-import { readRuntime, fimDoLog, saiuAoSubir } from "./lifecycle.mjs";
-import { sleep, say, descritorRecusado } from "./provision.mjs";
-import { derrubarAntes } from "./ensure.mjs";
+import {existsSync, rmSync} from "node:fs";
+import {dirname, join} from "node:path";
+import {CASA, GRAFO, discover, launchDetached} from "./client.mjs";
+import {alive, lifeOf} from "./diagnose.mjs";
+import {readRuntime, fimDoLog, saiuAoSubir} from "./lifecycle.mjs";
+import {sleep, say, descritorRecusado} from "./provision.mjs";
+import {derrubarAntes} from "./ensure.mjs";
 
 /** Quanto o kit espera o daemon religado anunciar o `runtime.runtimeFile` e responder o `/health`; o mesmo prazo do `ensureHome`. */
 export const PRAZO_RELIGAR_MS = 60000;
@@ -42,41 +42,41 @@ const semMeta = (v) => String(v).replace(/^v/, "").replace(/\+.*$/, "");
  * `sondaMs` é o intervalo entre as sondagens do anúncio.
  */
 async function subir(engine, versao, prazoMs, pisoMs, sondaMs) {
-  const { homeDir, install, runtime } = engine;
+  const {homeDir, install, runtime} = engine;
   const entry = join(homeDir, install.entry);
   const bootLog = join(homeDir, "run", "boot.log");
-  const manifest = { engines: [engine] };
-  const falha = (reason, pid) => ({ ok: false, reason, bootLog, ...(pid ? { pid } : {}) });
+  const manifest = {engines: [engine]};
+  const falha = (reason, pid) => ({ok: false, reason, bootLog, ...(pid ? {pid} : {})});
   const recusa = descritorRecusado(engine, 0, 1);
-  if (recusa) { return falha(`${recusa.reason}: não lancei nem apaguei nada`); }
+  if (recusa) {return falha(`${recusa.reason}: não lancei nem apaguei nada`);}
   const olhar = async () => {
-    const d = await discover(engine.name, { manifest });
-    return d.ok ? { ok: true, pid: d.pid, version: String(d.version ?? versao ?? "").replace(/^v/, ""), bootLog } : null;
+    const d = await discover(engine.name, {manifest});
+    return d.ok ? {ok: true, pid: d.pid, version: String(d.version ?? versao ?? "").replace(/^v/, ""), bootLog} : null;
   };
-  const noAr = async () => { const o = await olhar(); return o && (!versao || semMeta(o.version) === semMeta(versao)) ? o : null; };
+  const noAr = async () => {const o = await olhar(); return o && (!versao || semMeta(o.version) === semMeta(versao)) ? o : null;};
   const fim = Date.now() + prazoMs;
   const esperar = async (segue, limite) => {
     let up = await noAr();
-    for (; !up && segue() && Date.now() < limite; up = await noAr()) { await sleep(sondaMs); }
+    for (; !up && segue() && Date.now() < limite; up = await noAr()) {await sleep(sondaMs);}
     return up ?? noAr();
   };
-  const divergiu = async () => { const o = await olhar(); return o && (semMeta(o.version) === semMeta(versao) ? o : falha(`o daemon está no ar mas anuncia v${o.version}, esperado v${versao}${o.pid ? "" : "; o anúncio não traz pid: não encerrei ninguém"}`, o.pid)); };
+  const divergiu = async () => {const o = await olhar(); return o && (semMeta(o.version) === semMeta(versao) ? o : falha(`o daemon está no ar mas anuncia v${o.version}, esperado v${versao}${o.pid ? "" : "; o anúncio não traz pid: não encerrei ninguém"}`, o.pid));};
   const ja = await noAr();
   if (ja) return ja;
   const anterior = readRuntime(engine)?.pid;
   if (anterior && alive(anterior)) {
     const up = await esperar(() => alive(anterior), fim);
     if (up) return up;
-    if (alive(anterior)) { return (await divergiu()) ?? falha(`o pid ${anterior} anunciado está vivo mas não respondeu o /health em ${prazoMs}ms: não lancei um segundo daemon`, anterior); }
+    if (alive(anterior)) {return (await divergiu()) ?? falha(`o pid ${anterior} anunciado está vivo mas não respondeu o /health em ${prazoMs}ms: não lancei um segundo daemon`, anterior);}
   }
-  if (!existsSync(entry)) { return { ...falha(`${install.entry} não existe mais em ${homeDir}: não lancei nada`), ausente: true }; }
+  if (!existsSync(entry)) {return {...falha(`${install.entry} não existe mais em ${homeDir}: não lancei nada`), ausente: true};}
   const anuncio = readRuntime(engine);
-  if (!(anuncio?.pid && alive(anuncio.pid))) { rmSync(join(homeDir, runtime.runtimeFile), { force: true }); }
-  const opts = { cwd: dirname(entry), env: { ...process.env, NODE_OPTIONS: "", COPILOT_SDK_PATH: "" } };
+  if (!(anuncio?.pid && alive(anuncio.pid))) {rmSync(join(homeDir, runtime.runtimeFile), {force: true});}
+  const opts = {cwd: dirname(entry), env: {...process.env, NODE_OPTIONS: "", COPILOT_SDK_PATH: ""}};
   let boot;
-  try { boot = /\.[cm]?js$/.test(entry) ? launchDetached(process.execPath, bootLog, [entry], opts) : launchDetached(entry, bootLog, [], opts); }
-  catch (e) { return falha(`não consegui subir ${entry} (${e?.message ?? e})`); }
-  const matar = () => { try { process.kill(boot.pid); } catch { /* já saiu */ } };
+  try {boot = /\.[cm]?js$/.test(entry) ? launchDetached(process.execPath, bootLog, [entry], opts) : launchDetached(entry, bootLog, [], opts);}
+  catch (e) {return falha(`não consegui subir ${entry} (${e?.message ?? e})`);}
+  const matar = () => {try {process.kill(boot.pid);} catch { /* já saiu */}};
   const lancadoEm = Date.now();
   const fimDoFilho = Math.max(fim, lancadoEm + Math.min(pisoMs, prazoMs));
   const up = await esperar(() => !boot.dead, fimDoFilho);
@@ -102,7 +102,7 @@ export const aposReligar = (r, instalada) => !r ? "" : r.ok
  * @param {{log?:(m:string)=>void, prazoMs?:number, pisoFilhoMs?:number, sondaMs?:number}} [opts]
  * @returns {{antes:()=>Promise<void>, religar:(versao:string)=>Promise<undefined|{ok:true, pid?:number, version:string, bootLog:string}|{ok:false, reason:string, bootLog:string, pid?:number, ausente?:true}>}}
  */
-export function religador(engine, { log = () => {}, prazoMs = PRAZO_RELIGAR_MS, pisoFilhoMs = PISO_FILHO_MS, sondaMs = 250 } = {}) {
+export function religador(engine, {log = () => {}, prazoMs = PRAZO_RELIGAR_MS, pisoFilhoMs = PISO_FILHO_MS, sondaMs = 250} = {}) {
   let derrubou = false, orfao = false;
   return {
     async antes() {

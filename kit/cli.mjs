@@ -34,16 +34,16 @@
 // Por padrão o kit se atualiza (roda de novo como a última versão do npm) e atualiza o motor instalado.
 // ENGINE_KIT_NO_AUTO_UPDATE=1 desliga os dois e deixa só o aviso de versão nova (ver update.mjs).
 // Exit code: 0 = motor instalado (ou reusado). 1 = recusou/falhou, com o motivo na saída de erro.
-import { ensureCommand, ensureDeCommand, pinCommand, unpinCommand, stopCommand, listCommand, listRegistryCommand, rollbackCommand, instaladosAtualizaveis, ensureDeArquivo, fetcherDeArquivo, planoEm } from "./ensure.mjs";
-import { planoDeArquivo } from "./de-arquivo.mjs";
-import { registerNeuralLink, unregisterNeuralLink } from "./register.mjs";
-import { fetchCommand } from "./fetch.mjs";
-import { exportCommand, importCommand, lerDocumento } from "./export-import.mjs";
-import { historyCommand, checkCommand, urlCommand, updateCommand, reportCommand, trustCommand, trustRestoreCommand, pathCommand, infoCommand, versionsCommand, logCommand } from "./inspect.mjs";
-import { completionScript, SHELLS } from "./completion.mjs";
-import { selfUpdate, autoUpdateEnabled } from "./update.mjs";
-import { DRY_RUN_SEM_FIX, JSON_FIX_SEM_DRY_RUN, quarantineOf, atestadoTexto } from "./diagnose.mjs";
-import { pinOf, readTrust } from "./trust.mjs";
+import {ensureCommand, ensureDeCommand, pinCommand, unpinCommand, stopCommand, listCommand, listRegistryCommand, rollbackCommand, instaladosAtualizaveis, ensureDeArquivo, fetcherDeArquivo, planoEm} from "./ensure.mjs";
+import {planoDeArquivo} from "./de-arquivo.mjs";
+import {registerNeuralLink, unregisterNeuralLink} from "./register.mjs";
+import {fetchCommand} from "./fetch.mjs";
+import {exportCommand, importCommand, lerDocumento} from "./export-import.mjs";
+import {historyCommand, checkCommand, urlCommand, updateCommand, reportCommand, trustCommand, trustRestoreCommand, pathCommand, infoCommand, versionsCommand, logCommand} from "./inspect.mjs";
+import {completionScript, SHELLS} from "./completion.mjs";
+import {selfUpdate, autoUpdateEnabled} from "./update.mjs";
+import {DRY_RUN_SEM_FIX, JSON_FIX_SEM_DRY_RUN, quarantineOf, atestadoTexto} from "./diagnose.mjs";
+import {pinOf, readTrust} from "./trust.mjs";
 
 const USAGE = "uso: engine-kit ensure <motor> [--version <x.y.z>] [--registry-url <url>]\n" +
   "     engine-kit update <motor> [--check] [--json]   pede ao updater do daemon vivo (motor com runtime.updatePath) que se atualize; --check só compara as versões\n" +
@@ -97,7 +97,7 @@ const USAGE = "uso: engine-kit ensure <motor> [--version <x.y.z>] [--registry-ur
   "ENGINE_KIT_NO_AUTO_UPDATE=1 desliga a atualização automática do kit e dos motores (fica só o aviso).";
 
 const args = process.argv.slice(2);
-const flag = (n) => { const i = args.indexOf(n); return i === -1 ? undefined : args[i + 1]; };
+const flag = (n) => {const i = args.indexOf(n); return i === -1 ? undefined : args[i + 1];};
 const VERBS = ["ensure", "pin", "unpin", "fetch", "stop", "doctor", "list", "history", "check", "url", "rollback", "trust", "path", "update", "info", "export", "import", "completion", "mcp", "versions", "log"];
 const NOME_OPCIONAL = ["doctor", "list", "history", "trust", "export", "mcp"];
 const [cmd, name] = args;
@@ -134,7 +134,7 @@ const FLAGS = {
 const sobra = () => {
   const aceitas = FLAGS[cmd] ?? [];
   for (let i = deManifesto || instalados || deExport || (NOME_OPCIONAL.includes(cmd) && !(["history", "trust", "export"].includes(cmd) && nomeOpcional)) ? 1 : 2; i < args.length; i++) {
-    if (!args[i].startsWith("-")) { if (cmd === "check" || cmd === "ensure" || cmd === "pin" || deManifesto || (cmd === "fetch" && (args.includes("--com-assinaturas") || instalados || deExport))) continue; return `argumento inesperado: ${args[i]}`; }
+    if (!args[i].startsWith("-")) {if (cmd === "check" || cmd === "ensure" || cmd === "pin" || deManifesto || (cmd === "fetch" && (args.includes("--com-assinaturas") || instalados || deExport))) continue; return `argumento inesperado: ${args[i]}`;}
     if (!aceitas.includes(args[i]) && /^--(un)?register$/.test(args[i])) return "--register e --unregister só valem para `engine-kit ensure neural-link`";
     if (!aceitas.includes(args[i])) return `${args[i]} não vale para \`${cmd}\``;
     if (COM_VALOR.includes(args[i])) i++;
@@ -150,12 +150,12 @@ const sobra = () => {
   return args.includes("--json") && ["--register", "--unregister"].some((f) => args.includes(f)) ? "--json não combina com --register/--unregister: o registro dos hooks imprime texto" : null;
 };
 /** Argumentos soltos depois do verbo, sem as flags nem os valores delas: os manifestos extras de `check` e `ensure --de`. */
-const posicionais = () => { const o = []; for (let i = 1; i < args.length; i++) if (!args[i].startsWith("-")) o.push(args[i]); else if (COM_VALOR.includes(args[i])) i++; return o; };
+const posicionais = () => {const o = []; for (let i = 1; i < args.length; i++) if (!args[i].startsWith("-")) o.push(args[i]); else if (COM_VALOR.includes(args[i])) i++; return o;};
 const comAssinaturas = cmd === "fetch" && args.includes("--com-assinaturas");
 const motores = ((cmd === "ensure" && !deManifesto) || cmd === "pin") && !instalados || comAssinaturas ? [...new Set(posicionais())] : [];
 const lista = instalados ? instaladosAtualizaveis() : null;
 /** Os motores com pin gravado no trust.json, ou o motivo de não conseguir lê-lo. */
-const fixados = () => { try { return { ok: true, names: Object.entries(readTrust()).filter(([, e]) => e?.pin).map(([m]) => m) }; } catch (e) { return { ok: false, reason: e.message }; } };
+const fixados = () => {try {return {ok: true, names: Object.entries(readTrust()).filter(([, e]) => e?.pin).map(([m]) => m)};} catch (e) {return {ok: false, reason: e.message};}};
 const USO_ESPELHO = "engine-kit fetch --instalados | --de-export <documento> [--com-assinaturas] [--dest <pasta>] [--registry-url <url>] [--json]";
 /** Recusa das formas em lote do `fetch`: as duas juntas, nomes de motor ou --version. */
 const recusaEspelho = () => !["--instalados", "--de-export"].some((f) => args.includes(f)) ? null
@@ -164,33 +164,33 @@ const recusaEspelho = () => !["--instalados", "--de-export"].some((f) => args.in
 const asJson = args.includes("--json");
 const dryRun = args.includes("--dry-run");
 const falharSeDesatualizado = args.includes("--falhar-se-desatualizado");
-const log = (m) => { if (!asJson) console.log(m); };
+const log = (m) => {if (!asJson) console.log(m);};
 
 /** Retorno de um verbo no formato das linhas do `doctor --json` (name, state, detail, warns, pin); o resto é do verbo. */
 const jsonOf = (verb, name, r) => {
-  if (!r.ok) return { name, ok: false, state: "ERRO", detail: r.reason, warns: [], pin: null, ...(r.restarted ? { version: r.version, restarted: r.restarted } : {}) };
+  if (!r.ok) return {name, ok: false, state: "ERRO", detail: r.reason, warns: [], pin: null, ...(r.restarted ? {version: r.version, restarted: r.restarted} : {})};
   const warns = [
     ...(r.staleCache ? ["registry inacessível: descritor do cache vencido"] : []),
     ...(r.warns ?? []),
     ...(r.available ? [`v${r.available} disponível; ENGINE_KIT_NO_AUTO_UPDATE ligado`] : []),
     ...(r.pointer && !["OK", "AUSENTE"].includes(r.pointer.state) ? [`ponteiro cli.json ${r.pointer.state}: ${r.pointer.detail}`] : []),
   ];
-  const base = { name, ok: true, warns, pin: r.pinned ?? null };
-  if (r.dryRun) return { ...base, state: "PLANO", plan: r.plan, detail: planoEm(r), version: r.version, ...(r.files ? { files: r.files } : {}), ...(r.installed ? { installed: r.installed } : {}), ...(r.available ? { available: r.available } : {}), ...(r.quarantined ? { quarantined: r.quarantined } : {}), ...(r.was !== undefined ? { was: r.was } : {}), ...(r.conferido ? { conferido: true } : {}) };
-  if (verb === "stop") return { ...base, state: r.stopped ? "PARADO" : "SEM PROCESSO", detail: r.stopped ? "desligado" : "nada vivo para desligar", stopped: r.stopped };
-  if (verb === "fetch") return { ...base, state: "BAIXADO", detail: `v${r.version} conferido, não instalado`, version: r.version, files: r.files };
-  if (verb === "update") return { ...base, state: r.state, detail: r.detail, ...(r.current ? { current: r.current } : {}), ...(r.available ? { available: r.available } : {}) };
-  if (verb === "pin") return { ...base, state: "FIXADO", detail: `v${r.pinned} fixado`, version: r.version };
+  const base = {name, ok: true, warns, pin: r.pinned ?? null};
+  if (r.dryRun) return {...base, state: "PLANO", plan: r.plan, detail: planoEm(r), version: r.version, ...(r.files ? {files: r.files} : {}), ...(r.installed ? {installed: r.installed} : {}), ...(r.available ? {available: r.available} : {}), ...(r.quarantined ? {quarantined: r.quarantined} : {}), ...(r.was !== undefined ? {was: r.was} : {}), ...(r.conferido ? {conferido: true} : {})};
+  if (verb === "stop") return {...base, state: r.stopped ? "PARADO" : "SEM PROCESSO", detail: r.stopped ? "desligado" : "nada vivo para desligar", stopped: r.stopped};
+  if (verb === "fetch") return {...base, state: "BAIXADO", detail: `v${r.version} conferido, não instalado`, version: r.version, files: r.files};
+  if (verb === "update") return {...base, state: r.state, detail: r.detail, ...(r.current ? {current: r.current} : {}), ...(r.available ? {available: r.available} : {})};
+  if (verb === "pin") return {...base, state: "FIXADO", detail: `v${r.pinned} fixado`, version: r.version};
   const state = r.reused ? "OK" : r.previous ? "ATUALIZADO" : "INSTALADO";
-  return { ...base, state, detail: r.previous ? `v${r.previous} → v${r.version}` : `v${r.version}${r.reused ? " reusado" : ""}`, version: r.version, signed: r.signed ?? null, ...(r.attested ? { attested: true, integradoEm: r.integradoEm } : {}), entryPath: r.entryPath, kind: r.kind, ...(r.previous ? { previous: r.previous } : {}), ...(r.pointer ? { pointer: r.pointer } : {}), ...(r.restarted ? { restarted: r.restarted } : {}), ...(r.quarantined ? { quarantined: r.quarantined } : {}) };
+  return {...base, state, detail: r.previous ? `v${r.previous} → v${r.version}` : `v${r.version}${r.reused ? " reusado" : ""}`, version: r.version, signed: r.signed ?? null, ...(r.attested ? {attested: true, integradoEm: r.integradoEm} : {}), entryPath: r.entryPath, kind: r.kind, ...(r.previous ? {previous: r.previous} : {}), ...(r.pointer ? {pointer: r.pointer} : {}), ...(r.restarted ? {restarted: r.restarted} : {}), ...(r.quarantined ? {quarantined: r.quarantined} : {})};
 };
 const done = (verb, r, text) => {
-  if (asJson) { console.log(JSON.stringify(jsonOf(verb, name, r), null, 2)); if (!r.ok) process.exitCode = 1; return; }
-  if (!r.ok) { console.error(`FALHOU ${name}: ${r.reason}`); process.exitCode = 1; return; }
+  if (asJson) {console.log(JSON.stringify(jsonOf(verb, name, r), null, 2)); if (!r.ok) process.exitCode = 1; return;}
+  if (!r.ok) {console.error(`FALHOU ${name}: ${r.reason}`); process.exitCode = 1; return;}
   text();
 };
-const avisoCache = (r, nome = name) => { if (r.staleCache) console.log(`aviso: registry inacessível; ${nome} usou o descritor em cache vencido`); };
-const avisosDoPlano = (r) => { for (const w of r.warns ?? []) console.log(`aviso: ${w}`); };
+const avisoCache = (r, nome = name) => {if (r.staleCache) console.log(`aviso: registry inacessível; ${nome} usou o descritor em cache vencido`);};
+const avisosDoPlano = (r) => {for (const w of r.warns ?? []) console.log(`aviso: ${w}`);};
 const semValor = ["--dest", "--registry-url", "--engine", "--de", "--de-arquivo", "--de-export", "--de-pasta"].find((f) => args.includes(f) && (flag(f) ?? "-").startsWith("-"));
 
 if (cmd === "--help" || cmd === "-h") console.log(USAGE); else if (VERBS.includes(cmd) && args.includes("--todos") && !(todos && args.slice(2).every((a) => ["--dry-run", "--json"].includes(a)))) {
@@ -252,36 +252,36 @@ if (cmd === "--help" || cmd === "-h") console.log(USAGE); else if (VERBS.include
   process.exitCode = 1;
 } else if (cmd === "completion") {
   const l = listCommand();
-  try { if (!l.ok) throw new Error(l.reason); console.log(completionScript(name, { verbs: VERBS, flags: FLAGS, engines: l.engines.map((e) => e.name) })); }
-  catch (e) { console.error(`FALHOU completion: ${e.message}`); process.exitCode = 1; }
+  try {if (!l.ok) throw new Error(l.reason); console.log(completionScript(name, {verbs: VERBS, flags: FLAGS, engines: l.engines.map((e) => e.name)}));}
+  catch (e) {console.error(`FALHOU completion: ${e.message}`); process.exitCode = 1;}
 } else if (cmd === "mcp") await (await import("./mcp.mjs")).serve(); else {
   if (args.includes("--retry")) process.env.ENGINE_KIT_RETRY = flag("--retry");
   // Sem process.exit() depois de rede: no Windows o Node aborta com sockets ainda fechando (ver doctor.mjs).
   const u = await selfUpdate(args);
   if (u.action === "relaunched") process.exitCode = u.status; else if (cmd === "doctor" && args.includes("--report")) {
-    const r = await reportCommand({ only: flag("--engine"), local: args.includes("--local"), verify: args.includes("--verify"), registryUrl: flag("--registry-url") });
-    if (r.ok) console.log(r.text); else { console.error(`FALHOU doctor --report: ${r.reason}`); process.exitCode = 1; }
+    const r = await reportCommand({only: flag("--engine"), local: args.includes("--local"), verify: args.includes("--verify"), registryUrl: flag("--registry-url")});
+    if (r.ok) console.log(r.text); else {console.error(`FALHOU doctor --report: ${r.reason}`); process.exitCode = 1;}
   } else if (cmd === "doctor") await import("./doctor.mjs"); else if (cmd === "list" && args.includes("--registry")) {
-    const r = await listRegistryCommand({ registryUrl: flag("--registry-url"), apps: args.includes("--apps") });
+    const r = await listRegistryCommand({registryUrl: flag("--registry-url"), apps: args.includes("--apps")});
     if (asJson) console.log(JSON.stringify(r, null, 2));
     else if (!r.ok) console.error(`FALHOU list --registry: ${r.reason}`);
     else {
       const texto = (e) => e.recusado ? `RECUSADO: ${e.recusado}` : e.marca === "novo" ? "NOVO: o manifest embarcado não traz; atualize o kit (npx engine-kit@latest) para instalar" : e.marca === "difere" ? `DIFERE: o manifest embarcado traz v${e.embarcada}` : "igual ao manifest embarcado";
-      const mostra = (itens) => { const w = Math.max(0, ...itens.map((e) => e.name.length)); for (const e of itens) console.log(`${e.supported ? "  ok  " : " fora "} ${e.name.padEnd(w)}  v${e.version.padEnd(8)} ${e.platforms.join(",")}${e.supported ? "" : ` (esta máquina: ${r.platform})`}  ${texto(e)}${e.status ? ` (${e.status})` : ""}`); };
+      const mostra = (itens) => {const w = Math.max(0, ...itens.map((e) => e.name.length)); for (const e of itens) console.log(`${e.supported ? "  ok  " : " fora "} ${e.name.padEnd(w)}  v${e.version.padEnd(8)} ${e.platforms.join(",")}${e.supported ? "" : ` (esta máquina: ${r.platform})`}  ${texto(e)}${e.status ? ` (${e.status})` : ""}`);};
       console.log(`registry ${r.registry}:`);
       mostra(r.engines);
-      if (r.apps) { console.log("apps:"); mostra(r.apps); }
+      if (r.apps) {console.log("apps:"); mostra(r.apps);}
     }
     if (!r.ok) process.exitCode = 1;
   } else if (cmd === "list") {
-    const r = listCommand({ apps: args.includes("--apps") });
+    const r = listCommand({apps: args.includes("--apps")});
     const quarentenaDe = (e, pin) => (pin ? undefined : quarantineOf(e.name, e.version, e.installed));
     // O texto segue listando com o trust.json ilegível; a marca de quarentena só perde a checagem do pin.
-    const pinOuNada = (n) => { try { return pinOf(n); } catch { return undefined; } };
-    if (!r.ok) { console.error(`FALHOU list: ${r.reason}`); process.exitCode = 1; }
+    const pinOuNada = (n) => {try {return pinOf(n);} catch {return undefined;}};
+    if (!r.ok) {console.error(`FALHOU list: ${r.reason}`); process.exitCode = 1;}
     else if (asJson) {
-      try { console.log(JSON.stringify({ ...r, engines: r.engines.map((e) => { const pin = pinOf(e.name) ?? null, q = quarentenaDe(e, pin); return { ...e, pin, ...(q ? { quarantined: [q.version] } : {}) }; }) }, null, 2)); }
-      catch (e) { console.error(`FALHOU list: ${e.message}`); process.exitCode = 1; }
+      try {console.log(JSON.stringify({...r, engines: r.engines.map((e) => {const pin = pinOf(e.name) ?? null, q = quarentenaDe(e, pin); return {...e, pin, ...(q ? {quarantined: [q.version]} : {})};})}, null, 2));}
+      catch (e) {console.error(`FALHOU list: ${e.message}`); process.exitCode = 1;}
     } else {
       const w = Math.max(...r.engines.map((e) => e.name.length));
       for (const e of r.engines) {
@@ -295,7 +295,7 @@ if (cmd === "--help" || cmd === "-h") console.log(USAGE); else if (VERBS.include
       }
     }
   } else if (cmd === "update") {
-    const r = await updateCommand(name, { check: args.includes("--check") });
+    const r = await updateCommand(name, {check: args.includes("--check")});
     done("update", r, () => console.log(r.state === "applying" ? `OK ${name}: ${r.detail}` : `OK ${name} ${r.detail}`));
   } else if (cmd === "url") {
     const r = await urlCommand(name);
@@ -306,14 +306,14 @@ if (cmd === "--help" || cmd === "-h") console.log(USAGE); else if (VERBS.include
   } else if (cmd === "check" || deManifesto) {
     const files = deManifesto ? [flag("--de"), ...posicionais()] : posicionais();
     const rs = [];
-    for (const f of files) rs.push(deManifesto ? await ensureDeCommand(f, { registryUrl: flag("--registry-url"), autoUpdate: autoUpdateEnabled(), dryRun, log }) : await checkCommand(f, { rede: args.includes("--rede"), registryUrl: flag("--registry-url") }));
-    if (asJson) console.log(JSON.stringify(files.length > 1 ? { ok: rs.every((r) => r.ok), manifests: rs } : rs[0], null, 2));
+    for (const f of files) rs.push(deManifesto ? await ensureDeCommand(f, {registryUrl: flag("--registry-url"), autoUpdate: autoUpdateEnabled(), dryRun, log}) : await checkCommand(f, {rede: args.includes("--rede"), registryUrl: flag("--registry-url")}));
+    if (asJson) console.log(JSON.stringify(files.length > 1 ? {ok: rs.every((r) => r.ok), manifests: rs} : rs[0], null, 2));
     else {
       for (const [i, r] of rs.entries()) {
         if (files.length > 1) console.log(`${i ? "\n" : ""}-- ${files[i]} --`);
-        if (!r.engines) { console.error(`FALHOU ${cmd}: ${r.reason}`); continue; }
+        if (!r.engines) {console.error(`FALHOU ${cmd}: ${r.reason}`); continue;}
         const w = Math.max(0, ...r.engines.map((e) => e.name.length));
-        for (const e of r.engines) { console.log(`${e.satisfied ? "  OK  " : "  !!  "} ${e.name.padEnd(w)}  ${String(e.range).padEnd(10)} ${e.acao ? `[${e.acao}] ` : ""}${e.state === "OK" ? e.detail : `${e.state}: ${e.detail}`}${e.available ? ` (v${e.available} disponível; ENGINE_KIT_NO_AUTO_UPDATE ligado)` : ""}`); for (const w of r.dryRun ? e.warns ?? [] : []) console.log(`aviso: ${e.name}: ${w}`); }
+        for (const e of r.engines) {console.log(`${e.satisfied ? "  OK  " : "  !!  "} ${e.name.padEnd(w)}  ${String(e.range).padEnd(10)} ${e.acao ? `[${e.acao}] ` : ""}${e.state === "OK" ? e.detail : `${e.state}: ${e.detail}`}${e.available ? ` (v${e.available} disponível; ENGINE_KIT_NO_AUTO_UPDATE ligado)` : ""}`); for (const w of r.dryRun ? e.warns ?? [] : []) console.log(`aviso: ${e.name}: ${w}`);}
         if (r.reason) console.error(r.reason);
         console.log(r.dryRun ? "\n== plano: nada foi instalado ==" : r.engines.length ? (r.ok ? `\n== os ${r.engines.length} motor(es) satisfazem o manifesto ==` : `\n== ${r.engines.filter((e) => !e.satisfied).length} motor(es) não satisfazem o manifesto ==`) : "nenhum motor declarado no bloco engines");
       }
@@ -348,16 +348,16 @@ if (cmd === "--help" || cmd === "-h") console.log(USAGE); else if (VERBS.include
     if (asJson) console.log(JSON.stringify(r, null, 2));
     else if (!r.ok) console.error(`FALHOU log ${name}: ${r.reason}`);
     else if (!r.exists) console.log(`SEM LOG ${name}: não há ${r.file}; o kit ainda não subiu este motor por aqui (o arquivo nasce na primeira subida feita pelo kit)`);
-    else { console.log(r.lines.length ? r.file : `${r.file} (vazio)`); for (const l of r.lines) console.log(l); }
+    else {console.log(r.lines.length ? r.file : `${r.file} (vazio)`); for (const l of r.lines) console.log(l);}
     if (!r.ok) process.exitCode = 1;
   } else if (cmd === "path") {
     const r = await pathCommand(name);
     if (asJson) console.log(JSON.stringify(r, null, 2));
     else if (!r.ok) console.error(`FALHOU path ${name}: ${r.reason}`);
-    else { console.log(r.path); if (!["OK", "AUSENTE"].includes(r.pointer.state)) console.error(`aviso: ponteiro cli.json ${r.pointer.state}: ${r.pointer.detail}`); }
+    else {console.log(r.path); if (!["OK", "AUSENTE"].includes(r.pointer.state)) console.error(`aviso: ponteiro cli.json ${r.pointer.state}: ${r.pointer.detail}`);}
     if (!r.ok) process.exitCode = 1;
   } else if (cmd === "trust" && args.includes("--restaurar")) {
-    const r = nomeOpcional ? { ok: false, reason: "--restaurar não combina com um motor" } : trustRestoreCommand({ dryRun });
+    const r = nomeOpcional ? {ok: false, reason: "--restaurar não combina com um motor"} : trustRestoreCommand({dryRun});
     if (asJson) console.log(JSON.stringify(r, null, 2));
     else if (r.ok && r.dryRun) console.log(`PLANO trust: restauraria ${r.file} a partir de ${r.backup} (motores: ${r.restored.join(", ") || "nenhum"})`);
     else if (r.ok) console.log(`trust.json restaurado de ${r.file}.bak (motores: ${r.restored.join(", ") || "nenhum"}); confira com engine-kit trust`);
@@ -373,11 +373,11 @@ if (cmd === "--help" || cmd === "-h") console.log(USAGE); else if (VERBS.include
     }
     if (!r.ok) process.exitCode = 1;
   } else if (cmd === "rollback") {
-    const r = await rollbackCommand(name, { registryUrl: flag("--registry-url"), dryRun, log });
-    done("rollback", r, () => { if (r.dryRun) { console.log(`PLANO ${name}: ${planoEm(r)}`); return avisoCache(r); } console.log(`motor revertido: ${name} v${r.previous} → v${r.version}; fixado em v${r.pinned} (engine-kit unpin ${name} volta a atualizar)`); avisoCache(r); });
+    const r = await rollbackCommand(name, {registryUrl: flag("--registry-url"), dryRun, log});
+    done("rollback", r, () => {if (r.dryRun) {console.log(`PLANO ${name}: ${planoEm(r)}`); return avisoCache(r);} console.log(`motor revertido: ${name} v${r.previous} → v${r.version}; fixado em v${r.pinned} (engine-kit unpin ${name} volta a atualizar)`); avisoCache(r);});
   } else if (cmd === "export") {
     const r = exportCommand(nomeOpcional);
-    if (!r.ok) { console.error(`FALHOU export: ${r.reason}`); process.exitCode = 1; }
+    if (!r.ok) {console.error(`FALHOU export: ${r.reason}`); process.exitCode = 1;}
     else {
       console.log(r.file ? `OK ${r.doc.engines.length} motor(es) exportado(s) para ${r.file}` : JSON.stringify(r.doc, null, 2));
       if (r.pinOmitido) console.error(`aviso: pin omitido de ${r.pinOmitido.join(", ")}: o pin gravado é diferente da versão instalada`);
@@ -386,9 +386,9 @@ if (cmd === "--help" || cmd === "-h") console.log(USAGE); else if (VERBS.include
     console.error("import - lê o documento do stdin: use um pipe, ex.: engine-kit export | engine-kit import -");
     process.exitCode = 1;
   } else if (cmd === "import") {
-    const r = await importCommand(name, { registryUrl: flag("--registry-url"), dryRun, permitirRebaixar: args.includes("--permitir-rebaixar"), dePasta: flag("--de-pasta"), log });
+    const r = await importCommand(name, {registryUrl: flag("--registry-url"), dryRun, permitirRebaixar: args.includes("--permitir-rebaixar"), dePasta: flag("--de-pasta"), log});
     if (!r.engines) if (asJson) console.log(JSON.stringify(jsonOf("import", name, r), null, 2)); else console.error(`FALHOU import: ${r.reason}`);
-    else if (asJson) console.log(JSON.stringify({ ok: r.ok, ...(r.dryRun ? { dryRun: true } : {}), engines: r.engines.map(([m, e]) => jsonOf("ensure", m, e)) }, null, 2));
+    else if (asJson) console.log(JSON.stringify({ok: r.ok, ...(r.dryRun ? {dryRun: true} : {}), engines: r.engines.map(([m, e]) => jsonOf("ensure", m, e))}, null, 2));
     else {
       if (!r.engines.length) console.log("nenhum motor no documento");
       for (const [m, e] of r.engines) {
@@ -399,66 +399,66 @@ if (cmd === "--help" || cmd === "-h") console.log(USAGE); else if (VERBS.include
     if (!r.ok) process.exitCode = 1;
   } else if (cmd === "history") {
     const r = historyCommand(nomeOpcional);
-    if (!r.ok) { console.error(`FALHOU history: ${r.reason}`); process.exitCode = 1; }
+    if (!r.ok) {console.error(`FALHOU history: ${r.reason}`); process.exitCode = 1;}
     else if (asJson) console.log(JSON.stringify(r.entries, null, 2));
     else if (!r.entries.length) console.log(`nenhuma troca registrada${nomeOpcional ? ` para ${nomeOpcional}` : ""}`);
     else for (const e of r.entries) console.log(`${e.ts}  ${e.engine}  ${e.from ?? "(nenhuma)"} → ${e.to}  (${e.via})`);
   } else if (cmd === "unpin") {
-    const l = todos ? fixados() : { ok: true, names: [name] };
+    const l = todos ? fixados() : {ok: true, names: [name]};
     const rs = [];
     if (!l.ok && asJson) console.log(JSON.stringify(jsonOf("unpin", "--todos", l), null, 2));
     else if (!l.ok) console.error(`FALHOU unpin --todos: ${l.reason}`);
     if (!l.ok) process.exitCode = 1;
     if (l.ok && todos && !l.names.length && !asJson) console.log("nenhum motor fixado");
     for (const m of l.ok ? l.names : []) {
-      const r = unpinCommand(m, { dryRun });
+      const r = unpinCommand(m, {dryRun});
       rs.push([m, r]);
       if (asJson) continue;
-      if (!r.ok) { console.error(`FALHOU ${m}: ${r.reason}`); process.exitCode = 1; }
-      else if (r.dryRun) { console.log(`PLANO ${m}: ${planoEm(r)}`); if (!todos) avisosDoPlano(r); }
-      else { console.log(r.was ? `OK ${m} solto (estava fixado em v${r.was}); o próximo ensure traz a versão do registry` : `OK ${m} não estava fixado`); if (!todos) avisosDoPlano(r); }
+      if (!r.ok) {console.error(`FALHOU ${m}: ${r.reason}`); process.exitCode = 1;}
+      else if (r.dryRun) {console.log(`PLANO ${m}: ${planoEm(r)}`); if (!todos) avisosDoPlano(r);}
+      else {console.log(r.was ? `OK ${m} solto (estava fixado em v${r.was}); o próximo ensure traz a versão do registry` : `OK ${m} não estava fixado`); if (!todos) avisosDoPlano(r);}
     }
-    if (asJson && l.ok) console.log(JSON.stringify(todos ? { ok: rs.every(([, r]) => r.ok), engines: rs.map(([m, r]) => jsonOf("unpin", m, r)) } : jsonOf("unpin", name, rs[0][1]), null, 2));
+    if (asJson && l.ok) console.log(JSON.stringify(todos ? {ok: rs.every(([, r]) => r.ok), engines: rs.map(([m, r]) => jsonOf("unpin", m, r))} : jsonOf("unpin", name, rs[0][1]), null, 2));
     if (asJson && rs.some(([, r]) => !r.ok)) process.exitCode = 1;
   } else if (cmd === "stop") {
-    const r = await stopCommand(name, { registryUrl: flag("--registry-url"), dryRun, log });
-    done("stop", r, () => { if (r.dryRun) { console.log(`PLANO ${name}: ${planoEm(r)}`); return avisoCache(r); } console.log(r.stopped ? `OK ${name} desligado` : `OK ${name}: nada vivo para desligar`); avisoCache(r); });
+    const r = await stopCommand(name, {registryUrl: flag("--registry-url"), dryRun, log});
+    done("stop", r, () => {if (r.dryRun) {console.log(`PLANO ${name}: ${planoEm(r)}`); return avisoCache(r);} console.log(r.stopped ? `OK ${name} desligado` : `OK ${name}: nada vivo para desligar`); avisoCache(r);});
   } else if (cmd === "fetch") {
     const doc = deExport ? lerDocumento(flag("--de-export")) : null;
     if (doc && !doc.ok) {
       if (asJson) console.log(JSON.stringify(jsonOf("fetch", flag("--de-export"), doc), null, 2)); else console.error(`FALHOU fetch --de-export: ${doc.reason}`);
       process.exitCode = 1;
     } else {
-      const pedido = { version: flag("--version"), registryUrl: flag("--registry-url"), destDir: flag("--dest"), comAssinaturas, soMotor: deExport, dryRun, log };
+      const pedido = {version: flag("--version"), registryUrl: flag("--registry-url"), destDir: flag("--dest"), comAssinaturas, soMotor: deExport, dryRun, log};
       const alvos = doc ? doc.doc.engines.map((e) => [e.name, e.version]) : lista ? lista.names.map((m) => [m]) : (comAssinaturas ? motores : [name]).map((m) => [m]);
       if (!alvos.length) log(doc ? "nenhum motor no documento" : "nenhum motor instalado por este kit para baixar");
       const rs = [];
-      for (const [m, v] of alvos) rs.push([m, await fetchCommand(m, v ? { ...pedido, version: v } : pedido)]);
-      const linhas = (m, r) => { if (r.dryRun) { console.log(`PLANO ${m}: ${planoEm(r)}`); return avisoCache(r, m); } for (const f of r.files) console.log(`OK ${m} v${r.version} (${f.sidecar ? `${f.sidecar} conferido contra o artefato` : f.attested ? "atestado Sigstore conferido" : f.signed ? "assinatura Ed25519 conferida" : "SEM assinatura no registry"}), não instalado: ${f.path}`); avisoCache(r, m); };
+      for (const [m, v] of alvos) rs.push([m, await fetchCommand(m, v ? {...pedido, version: v} : pedido)]);
+      const linhas = (m, r) => {if (r.dryRun) {console.log(`PLANO ${m}: ${planoEm(r)}`); return avisoCache(r, m);} for (const f of r.files) console.log(`OK ${m} v${r.version} (${f.sidecar ? `${f.sidecar} conferido contra o artefato` : f.attested ? "atestado Sigstore conferido" : f.signed ? "assinatura Ed25519 conferida" : "SEM assinatura no registry"}), não instalado: ${f.path}`); avisoCache(r, m);};
       if (!lista && !doc && motores.length < 2) done("fetch", rs[0][1], () => linhas(name, rs[0][1]));
       else {
-        if (asJson) console.log(JSON.stringify({ ok: rs.every(([, r]) => r.ok), engines: rs.map(([m, r]) => jsonOf("fetch", m, r)) }, null, 2));
+        if (asJson) console.log(JSON.stringify({ok: rs.every(([, r]) => r.ok), engines: rs.map(([m, r]) => jsonOf("fetch", m, r))}, null, 2));
         else for (const [m, r] of rs) if (r.ok) linhas(m, r); else console.error(`FALHOU ${m}: ${r.reason}`);
         if (rs.some(([, r]) => !r.ok)) process.exitCode = 1;
       }
     }
   } else if (cmd === "pin" && motores.length < 2 && !lista) {
-    const r = await pinCommand(name, { version: flag("--version"), registryUrl: flag("--registry-url"), dryRun, log });
-    done("pin", r, () => { if (r.dryRun) { console.log(`PLANO ${name}: ${planoEm(r)}`); return avisoCache(r); } console.log(`OK ${name} fixado em v${r.pinned}; a atualização automática pula este motor (engine-kit unpin ${name} solta)`); avisoCache(r); });
+    const r = await pinCommand(name, {version: flag("--version"), registryUrl: flag("--registry-url"), dryRun, log});
+    done("pin", r, () => {if (r.dryRun) {console.log(`PLANO ${name}: ${planoEm(r)}`); return avisoCache(r);} console.log(`OK ${name} fixado em v${r.pinned}; a atualização automática pula este motor (engine-kit unpin ${name} solta)`); avisoCache(r);});
   } else if (motores.length > 1 || lista) {
     const rs = [];
     if (lista && !lista.names.length) log(`nenhum motor instalado por este kit para ${cmd === "pin" ? "fixar" : "atualizar"}`);
-    for (const m of lista ? lista.names : motores) rs.push([m, cmd === "pin" ? await pinCommand(m, { registryUrl: flag("--registry-url"), dryRun, log }) : await ensureCommand(m, { registryUrl: flag("--registry-url"), autoUpdate: autoUpdateEnabled(), dryRun, log })]);
-    if (asJson) console.log(JSON.stringify({ ok: rs.every(([, r]) => r.ok), engines: rs.map(([m, r]) => jsonOf(cmd, m, r)) }, null, 2));
-    else for (const [m, r] of rs) if (r.ok && r.dryRun) { console.log(`PLANO ${m}: ${planoEm(r)}`); avisosDoPlano(r); } else if (r.ok && cmd === "pin") console.log(`OK ${m} fixado em v${r.pinned}`); else if (r.ok) console.log(`OK ${m} v${r.version} (${r.reused ? "já instalado, reusado" : r.previous ? `atualizado de v${r.previous}` : "instalado"}) em ${r.entryPath}`); else console.error(`FALHOU ${m}: ${r.reason}`);
+    for (const m of lista ? lista.names : motores) rs.push([m, cmd === "pin" ? await pinCommand(m, {registryUrl: flag("--registry-url"), dryRun, log}) : await ensureCommand(m, {registryUrl: flag("--registry-url"), autoUpdate: autoUpdateEnabled(), dryRun, log})]);
+    if (asJson) console.log(JSON.stringify({ok: rs.every(([, r]) => r.ok), engines: rs.map(([m, r]) => jsonOf(cmd, m, r))}, null, 2));
+    else for (const [m, r] of rs) if (r.ok && r.dryRun) {console.log(`PLANO ${m}: ${planoEm(r)}`); avisosDoPlano(r);} else if (r.ok && cmd === "pin") console.log(`OK ${m} fixado em v${r.pinned}`); else if (r.ok) console.log(`OK ${m} v${r.version} (${r.reused ? "já instalado, reusado" : r.previous ? `atualizado de v${r.previous}` : "instalado"}) em ${r.entryPath}`); else console.error(`FALHOU ${m}: ${r.reason}`);
     if (rs.some(([, r]) => !r.ok || (falharSeDesatualizado && r.plan !== "reusar"))) process.exitCode = 1;
   } else {
     const autoUpdate = autoUpdateEnabled();
-    const arquivo = flag("--de-arquivo"), pedido = { version: flag("--version"), registryUrl: flag("--registry-url"), autoUpdate, dryRun, log };
+    const arquivo = flag("--de-arquivo"), pedido = {version: flag("--version"), registryUrl: flag("--registry-url"), autoUpdate, dryRun, log};
     const r = arquivo ? await (dryRun ? planoDeArquivo(name, fetcherDeArquivo(arquivo), pedido) : ensureDeArquivo(name, arquivo, pedido)) : await ensureCommand(name, pedido);
     if (falharSeDesatualizado && r.plan !== "reusar") process.exitCode = 1;
     if (asJson) done("ensure", r);
-    else if (r.ok && r.dryRun) { console.log(`PLANO ${name}: ${planoEm(r)}`); avisoCache(r); avisosDoPlano(r); }
+    else if (r.ok && r.dryRun) {console.log(`PLANO ${name}: ${planoEm(r)}`); avisoCache(r); avisosDoPlano(r);}
     else if (r.ok) {
       const how = r.reused ? "já instalado, reusado" : r.attested ? "atestado Sigstore conferido" : r.signed ? "assinatura Ed25519 conferida" : "SEM assinatura no registry";
       if (r.previous) console.log(`motor atualizado: ${name} v${r.previous} → v${r.version}`);
@@ -473,12 +473,12 @@ if (cmd === "--help" || cmd === "-h") console.log(USAGE); else if (VERBS.include
           console.log(`OK neural-link: hooks registrados em ~/.copilot/hooks (${reg.written?.length ?? 0} gravado(s), ${reg.unchanged?.length ?? 0} já estava(m) em dia, ${reg.companions?.selados?.length ?? 0} companion(s) selado(s))`);
           if (reg.written?.length) console.log(`  eventos gravados: ${reg.written.join(", ")}`);
           if (reg.removed?.length) console.log(`  eventos removidos: ${reg.removed.join(", ")}`);
-        } catch (e) { console.error(`FALHOU neural-link --register: ${e?.message || e}`); process.exitCode = 1; }
+        } catch (e) {console.error(`FALHOU neural-link --register: ${e?.message || e}`); process.exitCode = 1;}
       } else if (args.includes("--unregister")) {
         try {
           const reg = await unregisterNeuralLink(r.entryPath);
           console.log(`OK neural-link: hooks desregistrados de ~/.copilot/hooks${reg?.removed?.length ? ` (eventos removidos: ${reg.removed.join(", ")})` : ""}`);
-        } catch (e) { console.error(`FALHOU neural-link --unregister: ${e?.message || e}`); process.exitCode = 1; }
+        } catch (e) {console.error(`FALHOU neural-link --unregister: ${e?.message || e}`); process.exitCode = 1;}
       } else if (name === "neural-link") console.log("hooks não registrados: para registrá-los no config global rode `npx engine-kit ensure neural-link --register`");
       if (r.kind === "daemon" && !r.restarted) console.log("daemon: quem sobe o motor é o consumidor (ensureEngine com healthCheck).");
     } else {

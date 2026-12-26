@@ -58,9 +58,9 @@ export const SHELLS = Object.keys(GERADORES);
  * @returns {string}
  * @throws {Error} se algum nome de motor não casa com `NOME`: o shell interpretaria o resto.
  */
-export function completionScript(shell, { verbs, flags, engines }) {
+export function completionScript(shell, {verbs, flags, engines}) {
   const ruim = engines.find((e) => !NOME.test(e));
-  if (ruim !== undefined) { throw new Error(`nome de motor inválido para o completion: ${JSON.stringify(ruim)} (minúsculas, números, ponto e hífen)`); }
+  if (ruim !== undefined) {throw new Error(`nome de motor inválido para o completion: ${JSON.stringify(ruim)} (minúsculas, números, ponto e hífen)`);}
   const tabela = verbs.map((v) => [v, [...(v === "completion" ? SHELLS : COM_MOTOR.includes(v) ? engines : []), ...(flags[v] ?? [])]]);
   return GERADORES[shell](verbs, tabela).join("\n");
 }

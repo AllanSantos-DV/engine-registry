@@ -1,14 +1,14 @@
 // engine-kit/diagnose.mjs — diagnóstico SOMENTE LEITURA de vida e de ponteiro, usado pelo doctor.
 // Não sobe nem derruba o motor: lê o runtime que ele anuncia, pergunta o `/health` ao daemon vivo e lê o `cli.json`
 // que ele publica (CONTRATO-MOTOR §4). Nunca lança.
-import { existsSync, readFileSync, readdirSync, statSync } from "node:fs"; import { homedir } from "node:os";
-import { basename, dirname, isAbsolute, join, relative } from "node:path"; import { readRuntime } from "./lifecycle.mjs";
-import { resolve, platformReason } from "./resolve.mjs";
-import { satisfiesPin, installedVersion, hashTree, FILES_MANIFEST, LOCK_STALE_MS, SEMVER, autoUpdateEnabled, desvioDoEmbarcado } from "./provision.mjs";
-import { pinOf, readTrust, firstContactKeys, failedVersions, lc } from "./trust.mjs";
+import {existsSync, readFileSync, readdirSync, statSync} from "node:fs"; import {homedir} from "node:os";
+import {basename, dirname, isAbsolute, join, relative} from "node:path"; import {readRuntime} from "./lifecycle.mjs";
+import {resolve, platformReason} from "./resolve.mjs";
+import {satisfiesPin, installedVersion, hashTree, FILES_MANIFEST, LOCK_STALE_MS, SEMVER, autoUpdateEnabled, desvioDoEmbarcado} from "./provision.mjs";
+import {pinOf, readTrust, firstContactKeys, failedVersions, lc} from "./trust.mjs";
 
 export const alive = (pid) => {
-  try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; }
+  try {process.kill(pid, 0); return true;} catch (e) {return e.code === "EPERM";}
 };
 
 /**
@@ -17,9 +17,9 @@ export const alive = (pid) => {
  */
 export async function probeHealth(url, path = "/health", timeoutMs = 2000) {
   try {
-    const r = await fetch(url + path, { signal: AbortSignal.timeout(timeoutMs) });
-    return r.status === 200 || r.status === 503 ? { ok: true } : { ok: false, reason: `HTTP ${r.status}` };
-  } catch (e) { return { ok: false, reason: e.name === "TimeoutError" ? `sem resposta em ${timeoutMs}ms` : e.cause?.code ?? e.message }; }
+    const r = await fetch(url + path, {signal: AbortSignal.timeout(timeoutMs)});
+    return r.status === 200 || r.status === 503 ? {ok: true} : {ok: false, reason: `HTTP ${r.status}`};
+  } catch (e) {return {ok: false, reason: e.name === "TimeoutError" ? `sem resposta em ${timeoutMs}ms` : e.cause?.code ?? e.message};}
 }
 
 /**
@@ -31,29 +31,29 @@ export async function probeHealth(url, path = "/health", timeoutMs = 2000) {
  * @param {{now?:number, timeoutMs?:number}=} opts `timeoutMs` é o prazo do `/health`.
  * @returns {Promise<{state:string, detail:string, warns:string[]}>}
  */
-export async function lifeOf(engine, { now = Date.now(), timeoutMs } = {}) {
+export async function lifeOf(engine, {now = Date.now(), timeoutMs} = {}) {
   const rt = engine.runtime, warns = [];
-  if (!rt?.runtimeFile) { return { state: "SEM-DECLARAÇÃO", detail: rt?.transport ? `transporte ${rt.transport}, sem arquivo de runtime` : "motor sem bloco runtime", warns }; }
+  if (!rt?.runtimeFile) {return {state: "SEM-DECLARAÇÃO", detail: rt?.transport ? `transporte ${rt.transport}, sem arquivo de runtime` : "motor sem bloco runtime", warns};}
   const data = readRuntime(engine);
-  if (!data) { return { state: "PARADO", detail: `sem ${rt.runtimeFile}`, warns }; }
+  if (!data) {return {state: "PARADO", detail: `sem ${rt.runtimeFile}`, warns};}
   // O mcp-gateway escreve o runtime só no boot: a idade do arquivo não diz nada sobre a saúde dele.
   const limitMs = engine.name === "mcp-gateway" || !rt.heartbeatMs ? 0 : rt.heartbeatMs * 3; let age = "";
   try {
     const ms = now - statSync(join(engine.homeDir, rt.runtimeFile)).mtimeMs, limit = limitMs ? ` (limite ${Math.round(limitMs / 1000)}s)` : "";
     age = `, runtime atualizado há ${Math.round(ms / 1000)}s${limit}`;
-    if (limitMs && ms > limitMs) { warns.push(`heartbeat atrasado: runtime atualizado há ${Math.round(ms / 1000)}s${limit}`); }
-  } catch { /* o arquivo sumiu entre a leitura e o stat */ }
+    if (limitMs && ms > limitMs) {warns.push(`heartbeat atrasado: runtime atualizado há ${Math.round(ms / 1000)}s${limit}`);}
+  } catch { /* o arquivo sumiu entre a leitura e o stat */}
   const where = `pid ${data.pid ?? "?"}${data.port ? `, porta ${data.port}` : ""}${age}`;
-  if (!(data.pid && alive(data.pid))) { return { state: "ÓRFÃO", detail: `${where}; o pid não existe mais`, warns }; }
+  if (!(data.pid && alive(data.pid))) {return {state: "ÓRFÃO", detail: `${where}; o pid não existe mais`, warns};}
 
   const installed = installedVersion(join(engine.homeDir, engine.install?.extractTo ?? "bin")), announced = String(data.version ?? "").replace(/^v/, "");
-  if (announced && installed && announced !== installed) { warns.push(`versão anunciada ${announced} ≠ instalada ${installed}: o daemon roda outra versão que a do disco → engine-kit stop ${engine.name} e suba de novo`); }
+  if (announced && installed && announced !== installed) {warns.push(`versão anunciada ${announced} ≠ instalada ${installed}: o daemon roda outra versão que a do disco → engine-kit stop ${engine.name} e suba de novo`);}
 
-  const { port } = data, url = data.url ?? `http://127.0.0.1:${port}`;
+  const {port} = data, url = data.url ?? `http://127.0.0.1:${port}`;
   const semUrl = data.url || (port > 0 && port < 65536 && Number.isInteger(port)) ? null : port === undefined ? "o anúncio não traz porta nem url" : `porta inválida ${JSON.stringify(port)} no anúncio`;
-  if (semUrl) { return { state: "PID-VIVO", detail: `${where}; /health não conferido: ${semUrl}`, warns }; }
+  if (semUrl) {return {state: "PID-VIVO", detail: `${where}; /health não conferido: ${semUrl}`, warns};}
   const path = rt.healthPath ?? "/health", h = await probeHealth(url, path, timeoutMs);
-  return h.ok ? { state: "VIVO", detail: where, warns } : { state: "TRAVADO", detail: `${where}; o pid existe, mas ${path} em ${url} não responde (${h.reason})`, warns };
+  return h.ok ? {state: "VIVO", detail: where, warns} : {state: "TRAVADO", detail: `${where}; o pid existe, mas ${path} em ${url} não responde (${h.reason})`, warns};
 }
 
 /**
@@ -64,21 +64,21 @@ export async function lifeOf(engine, { now = Date.now(), timeoutMs } = {}) {
  */
 export function pointerOf(engine) {
   const file = join(engine.homeDir, "cli.json");
-  if (!existsSync(file)) { return { state: "AUSENTE", detail: "o motor ainda não publicou o ponteiro" }; }
+  if (!existsSync(file)) {return {state: "AUSENTE", detail: "o motor ainda não publicou o ponteiro"};}
   let data;
-  try { data = JSON.parse(readFileSync(file, "utf8")); }
-  catch { return { state: "ILEGÍVEL", detail: `${file} não é JSON válido` }; }
+  try {data = JSON.parse(readFileSync(file, "utf8"));}
+  catch {return {state: "ILEGÍVEL", detail: `${file} não é JSON válido`};}
   const paths = Object.entries(data).filter(([, v]) => typeof v === "string" && isAbsolute(v));
   const missing = paths.filter(([, v]) => !existsSync(v)).map(([k]) => k);
-  if (missing.length) { return { state: "QUEBRADO", detail: `aponta para caminho inexistente: ${missing.join(", ")}` }; }
+  if (missing.length) {return {state: "QUEBRADO", detail: `aponta para caminho inexistente: ${missing.join(", ")}`};}
   const binDir = join(engine.homeDir, engine.install.extractTo ?? "bin");
   const outside = paths.filter(([k, v]) => {
     const rel = relative(binDir, v);
     return k !== "node" && (rel.startsWith("..") || isAbsolute(rel));
   });
   return outside.length
-    ? { state: "FORA-DA-INSTALAÇÃO", detail: `${outside.map(([k]) => k).join(", ")} fora de ${binDir}` }
-    : { state: "OK", detail: `${paths.length} caminho(s) existem` };
+    ? {state: "FORA-DA-INSTALAÇÃO", detail: `${outside.map(([k]) => k).join(", ")} fora de ${binDir}`}
+    : {state: "OK", detail: `${paths.length} caminho(s) existem`};
 }
 
 const bundled = () => JSON.parse(readFileSync(new URL("../manifest.json", import.meta.url), "utf8")), UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
@@ -93,19 +93,19 @@ const bundled = () => JSON.parse(readFileSync(new URL("../manifest.json", import
  * @returns {{left:string[], recusa?:string}}
  */
 export function leftovers(engine, manifest = bundled()) {
-  const { name, homeDir } = engine, bin = join(homeDir, engine.install.extractTo ?? "bin"), lock = join(homeDir, "provision.lock"), asset = `${engine.assetName}.`, old = `${basename(bin)}.old-`;
+  const {name, homeDir} = engine, bin = join(homeDir, engine.install.extractTo ?? "bin"), lock = join(homeDir, "provision.lock"), asset = `${engine.assetName}.`, old = `${basename(bin)}.old-`;
   const desvio = desvioDoEmbarcado(engine, manifest.engines?.find((x) => x.name === name));
-  if (desvio) return { left: [], recusa: `${name}: ${desvio}: as sobras não foram varridas` };
+  if (desvio) return {left: [], recusa: `${name}: ${desvio}: as sobras não foram varridas`};
   const vivos = [bin, join(homeDir, `${engine.install.entry ?? ""}`)].map((p) => relative(homeDir, p).split(/[\\/]/)[0]);
   try {
     const pid = Number(readFileSync(lock, "utf8"));
-    if (Date.now() - statSync(lock).mtimeMs < LOCK_STALE_MS || (pid > 0 && (process.kill(pid, 0), true))) return { left: [] };
-  } catch (e) { if (e.code === "EPERM") return { left: [] }; }
-  const ls = (dir, isLeft) => { try { return readdirSync(dir).filter(isLeft).map((n) => join(dir, n)); } catch { return []; } };
-  return { left: [
+    if (Date.now() - statSync(lock).mtimeMs < LOCK_STALE_MS || (pid > 0 && (process.kill(pid, 0), true))) return {left: []};
+  } catch (e) {if (e.code === "EPERM") return {left: []};}
+  const ls = (dir, isLeft) => {try {return readdirSync(dir).filter(isLeft).map((n) => join(dir, n));} catch {return [];}};
+  return {left: [
     ...ls(homeDir, (n) => !vivos.includes(n) && ((n.startsWith("stage-") && SEMVER.test(n.slice(6))) || (n.startsWith(asset) && n.endsWith(".part") && UUID.test(n.slice(asset.length, -5))))),
     ...ls(dirname(bin), (n) => n.startsWith(old) && /^\d+$/.test(n.slice(old.length))),
-  ] };
+  ]};
 }
 
 /** Hooks do neural-link no config global: um `_dispatcher-<Evento>.json` por evento (convenção do próprio motor, gravada pelo `install()`). */
@@ -113,12 +113,12 @@ function hooksOf() {
   const dir = join(homedir(), ".copilot", "hooks");
   try {
     const events = readdirSync(dir).filter((n) => n.startsWith("_dispatcher-") && n.endsWith(".json")).map((n) => n.slice(12, -5));
-    return { registered: events.length > 0, events };
-  } catch { return { registered: false, events: [] }; }
+    return {registered: events.length > 0, events};
+  } catch {return {registered: false, events: []};}
 }
 
 /** Versão que o histórico marca como volta e que o registry ainda oferece ao motor instalado, a regra do `ensureEngine`; undefined se não há. */
-export const quarantineOf = (name, offered, installed) => installed && !satisfiesPin(installed, offered) && failedVersions(name).includes(offered) ? { version: offered } : undefined;
+export const quarantineOf = (name, offered, installed) => installed && !satisfiesPin(installed, offered) && failedVersions(name).includes(offered) ? {version: offered} : undefined;
 
 /** O aviso de uma versão em quarentena, o mesmo no doctor, no info e no plano do ensure. */
 export const quarantineWarn = (version) => `v${version} em quarentena: não subiu aqui; sai com versão nova ou --version ${version}`;
@@ -135,8 +135,8 @@ export const verifyRoot = () => join(process.env.LOCALAPPDATA || join(homedir(),
 export function staleVerify(now = Date.now()) {
   const root = verifyRoot();
   let names;
-  try { names = readdirSync(root); } catch { return []; }
-  return names.map((n) => join(root, n)).filter((p) => { try { return now - statSync(p).mtimeMs > LOCK_STALE_MS; } catch { return false; } });
+  try {names = readdirSync(root);} catch {return [];}
+  return names.map((n) => join(root, n)).filter((p) => {try {return now - statSync(p).mtimeMs > LOCK_STALE_MS;} catch {return false;}});
 }
 
 /**
@@ -148,17 +148,17 @@ export function staleVerify(now = Date.now()) {
 export function verifyInstall(engine) {
   const bin = join(engine.homeDir, engine.install.extractTo ?? "bin");
   let expected;
-  try { expected = JSON.parse(readFileSync(join(bin, FILES_MANIFEST), "utf8")); }
-  catch (e) { return e.code === "ENOENT" ? { state: "SEM-REGISTRO", detail: "instalação anterior ao registro de hashes: reprovisionar para poder conferir" } : { state: "ILEGÍVEL", detail: `registro de hashes corrompido: ${e.message}` }; }
+  try {expected = JSON.parse(readFileSync(join(bin, FILES_MANIFEST), "utf8"));}
+  catch (e) {return e.code === "ENOENT" ? {state: "SEM-REGISTRO", detail: "instalação anterior ao registro de hashes: reprovisionar para poder conferir"} : {state: "ILEGÍVEL", detail: `registro de hashes corrompido: ${e.message}`};}
   const hashes = expected && typeof expected === "object" && !Array.isArray(expected) ? Object.values(expected) : [];
-  if (!hashes.length || !hashes.every((h) => typeof h === "string")) return { state: "ILEGÍVEL", detail: "registro de hashes inválido: esperava caminho → sha256" };
+  if (!hashes.length || !hashes.every((h) => typeof h === "string")) return {state: "ILEGÍVEL", detail: "registro de hashes inválido: esperava caminho → sha256"};
   let actual;
-  try { actual = hashTree(bin); } catch (e) { return { state: "ILEGÍVEL", detail: `não consegui ler ${bin}: ${e.message}` }; }
+  try {actual = hashTree(bin);} catch (e) {return {state: "ILEGÍVEL", detail: `não consegui ler ${bin}: ${e.message}`};}
   const missing = Object.keys(expected).filter((f) => !(f in actual));
   const changed = Object.keys(expected).filter((f) => f in actual && actual[f] !== expected[f]);
   return missing.length || changed.length
-    ? { state: "ADULTERADO", detail: [...changed.map((f) => `alterado: ${f}`), ...missing.map((f) => `ausente: ${f}`)].join("; "), changed, missing }
-    : { state: "OK", detail: `${Object.keys(expected).length} arquivo(s) conferem` };
+    ? {state: "ADULTERADO", detail: [...changed.map((f) => `alterado: ${f}`), ...missing.map((f) => `ausente: ${f}`)].join("; "), changed, missing}
+    : {state: "OK", detail: `${Object.keys(expected).length} arquivo(s) conferem`};
 }
 
 /**
@@ -168,20 +168,20 @@ export function verifyInstall(engine) {
  *        `verify` confere os hashes dos arquivos instalados (estado ADULTERADO); `manifest` default = o embarcado no pacote.
  * @returns {Promise<{ok:true, rows:object[]} | {ok:false, reason:string}>}
  */
-export async function diagnoseEngines({ only = null, local = false, verify = false, registryUrl, manifest } = {}) {
+export async function diagnoseEngines({only = null, local = false, verify = false, registryUrl, manifest} = {}) {
   try {
     manifest ??= bundled(); readTrust();
-  } catch (e) { return { ok: false, reason: e.message }; }
+  } catch (e) {return {ok: false, reason: e.message};}
   const names = (manifest.engines ?? []).map((e) => e.name).filter((n) => !only || n === only);
-  if (only && names.length === 0) { return { ok: false, reason: `motor "${only}" não existe no manifest` }; }
+  if (only && names.length === 0) {return {ok: false, reason: `motor "${only}" não existe no manifest`};}
 
   const rows = [];
   for (const name of names) {
     // `refresh`: diagnóstico com cache velho mente — dizer "atualizado" olhando um descritor vencido é pior do que não diagnosticar.
-    const opts = { allowNetwork: !local, manifest: local ? manifest : undefined, refresh: !local, registryUrl }; let r = await resolve(name, opts);
+    const opts = {allowNetwork: !local, manifest: local ? manifest : undefined, refresh: !local, registryUrl}; let r = await resolve(name, opts);
     const latest = r.engine?.version, pin = r.ok && r.engine.status !== "self-managed" && pinOf(name);
-    if (pin && pin !== latest) { r = await resolve(name, { ...opts, version: pin }); }
-    if (!r.ok) { rows.push({ name, state: "ERRO", detail: r.reason }); continue; }
+    if (pin && pin !== latest) {r = await resolve(name, {...opts, version: pin});}
+    if (!r.ok) {rows.push({name, state: "ERRO", detail: r.reason}); continue;}
 
     const engine = r.engine; const present = existsSync(join(engine.homeDir, engine.install.entry));
     const inst = present ? installedVersion(join(engine.homeDir, engine.install.extractTo ?? "bin")) : null;
@@ -212,8 +212,8 @@ export async function diagnoseEngines({ only = null, local = false, verify = fal
     let integrity;
     if (verify && inst && engine.status !== "self-managed" && !engine.runtime?.updatePath) {
       integrity = verifyInstall(engine);
-      if (integrity.state === "ADULTERADO") { state = "ADULTERADO"; detail = `v${inst} em disco difere do que foi extraído (${integrity.detail}) → doctor --fix reinstala`; }
-      else if (integrity.state === "ILEGÍVEL") { state = "ILEGÍVEL"; detail = `v${inst}: conferência impossível (${integrity.detail}) → doctor --fix reinstala`; }
+      if (integrity.state === "ADULTERADO") {state = "ADULTERADO"; detail = `v${inst} em disco difere do que foi extraído (${integrity.detail}) → doctor --fix reinstala`;}
+      else if (integrity.state === "ILEGÍVEL") {state = "ILEGÍVEL"; detail = `v${inst}: conferência impossível (${integrity.detail}) → doctor --fix reinstala`;}
     }
     const warns = [];
     if (!local && engine.offline) warns.push(engine.staleCache ? "registry fora do ar: descritor do cache vencido" : "registry não consultado nesta execução");
@@ -222,16 +222,16 @@ export async function diagnoseEngines({ only = null, local = false, verify = fal
     const first = !known && !registryUrl && firstContactKeys(name)?.[name];
     if (first && engine.install.publicKey && lc(first) !== lc(engine.install.publicKey) && !engine.install.rotation) warns.push("chave do registry ≠ chave embarcada no kit: o próximo ensure/--fix aborta já na primeira instalação (rotação chega com npx engine-kit@latest)");
     const quarantined = pin ? undefined : quarantineOf(name, engine.version, inst); if (quarantined) warns.push(quarantineWarn(quarantined.version));
-    const { left, recusa: recusaSobras } = engine.status === "self-managed" ? { left: [] } : leftovers(engine, manifest);
+    const {left, recusa: recusaSobras} = engine.status === "self-managed" ? {left: []} : leftovers(engine, manifest);
     if (recusaSobras) warns.push(recusaSobras);
     if (left.length) warns.push(`${left.length} sobra(s) de instalação interrompida em ${engine.homeDir}: doctor --fix as remove`);
-    rows.push({ name, state, detail, warns, integrity, installed: inst, engine, pin, quarantined, left, recusaSobras, attestation: inst ? gravado?.attestation : undefined, hooks: name === "neural-link" ? hooksOf() : undefined, needsWork: !SEM_ACAO.includes(state), engineEm: (version) => resolve(name, { ...opts, version }) });
+    rows.push({name, state, detail, warns, integrity, installed: inst, engine, pin, quarantined, left, recusaSobras, attestation: inst ? gravado?.attestation : undefined, hooks: name === "neural-link" ? hooksOf() : undefined, needsWork: !SEM_ACAO.includes(state), engineEm: (version) => resolve(name, {...opts, version})});
   }
-  return { ok: true, rows };
+  return {ok: true, rows};
 }
 
 /** O atestado Sigstore gravado na instalação (`{repositorio, workflow, ref, integradoEm}`) em uma linha, como o `info` e o `doctor` o mostram. */
-export const atestadoTexto = ({ repositorio, workflow, ref, integradoEm }) => `${repositorio}, ${workflow}, ${ref} (Rekor ${integradoEm})`;
+export const atestadoTexto = ({repositorio, workflow, ref, integradoEm}) => `${repositorio}, ${workflow}, ${ref} (Rekor ${integradoEm})`;
 
 /** Linhas de detalhe de uma linha de `diagnoseEngines` (avisos, vida, ponteiro, stop, integridade, atestado, hooks), como o doctor e o `doctor --report` as mostram. */
 export async function detailLines(row) {
@@ -246,12 +246,12 @@ export async function detailLines(row) {
 }
 
 /** Linha de `diagnoseEngines` no formato do `engine-kit doctor --json`. */
-export async function engineView({ name, state, detail, warns, pin, engine, hooks, integrity }) {
+export async function engineView({name, state, detail, warns, pin, engine, hooks, integrity}) {
   return {
     name, state, detail, warns: warns ?? [], pin: pin || null,
-    ...(engine && engine.status !== "self-managed" ? { life: await lifeOf(engine), pointer: pointerOf(engine), stoppable: Boolean(engine.runtime?.shutdownPath) } : {}),
-    ...(hooks ? { hooks } : {}),
-    ...(integrity ? { integrity: { state: integrity.state, detail: integrity.detail } } : {}),
+    ...(engine && engine.status !== "self-managed" ? {life: await lifeOf(engine), pointer: pointerOf(engine), stoppable: Boolean(engine.runtime?.shutdownPath)} : {}),
+    ...(hooks ? {hooks} : {}),
+    ...(integrity ? {integrity: {state: integrity.state, detail: integrity.detail}} : {}),
   };
 }
 
@@ -272,12 +272,12 @@ export const JSON_FIX_SEM_DRY_RUN = "--json e --fix não combinam: o --fix impri
  */
 export function decisaoDoFix(row, autoUpdate) {
   const q = row.quarantined?.version, reparo = ["ADULTERADO", "ILEGÍVEL"].includes(row.state);
-  if (row.state === "DESATUALIZADO" && !autoUpdate) { return { acao: "pular", por: "auto-update", motivo: `ENGINE_KIT_NO_AUTO_UPDATE desliga a troca de versão; engine-kit ensure ${row.name} --version ${row.engine.version} atualiza de propósito` }; }
-  if (q) { return reparo ? { acao: "pular", por: "quarentena", falha: true, motivo: `${row.state} e v${q} em quarentena: nada foi reparado (--version ${q} reinstala)` } : { acao: "pular", por: "quarentena", motivo: `v${q} em quarentena (--version ${q} força)` }; }
+  if (row.state === "DESATUALIZADO" && !autoUpdate) {return {acao: "pular", por: "auto-update", motivo: `ENGINE_KIT_NO_AUTO_UPDATE desliga a troca de versão; engine-kit ensure ${row.name} --version ${row.engine.version} atualiza de propósito`};}
+  if (q) {return reparo ? {acao: "pular", por: "quarentena", falha: true, motivo: `${row.state} e v${q} em quarentena: nada foi reparado (--version ${q} reinstala)`} : {acao: "pular", por: "quarentena", motivo: `v${q} em quarentena (--version ${q} força)`};}
   const fixa = reparo && !autoUpdate && !row.pin;
-  if (fixa && !row.installed) return { acao: "pular", por: "auto-update", falha: true, motivo: `${row.state} e versão instalada desconhecida (ENGINE_KIT_NO_AUTO_UPDATE): engine-kit ensure ${row.name} --version <v> instala de propósito` };
+  if (fixa && !row.installed) return {acao: "pular", por: "auto-update", falha: true, motivo: `${row.state} e versão instalada desconhecida (ENGINE_KIT_NO_AUTO_UPDATE): engine-kit ensure ${row.name} --version <v> instala de propósito`};
   const versao = fixa && row.installed !== row.engine.version ? row.installed : undefined;
-  return { acao: reparo ? "reparar" : row.installed ? "atualizar" : "instalar", motivo: row.detail + (versao ? ` (ENGINE_KIT_NO_AUTO_UPDATE: reinstala v${versao})` : ""), ...(versao && { versao }) };
+  return {acao: reparo ? "reparar" : row.installed ? "atualizar" : "instalar", motivo: row.detail + (versao ? ` (ENGINE_KIT_NO_AUTO_UPDATE: reinstala v${versao})` : ""), ...(versao && {versao})};
 }
 
 /**
@@ -288,11 +288,11 @@ export function decisaoDoFix(row, autoUpdate) {
  * @param {{autoUpdate?:boolean}=} opts `autoUpdate` default `autoUpdateEnabled()`.
  * @returns {{sobras:string[], motores:{name:string, acao:string, motivo:string, falha?:true}[], recusas?:string[]}}
  */
-export function planoDoFix(rows, { autoUpdate = autoUpdateEnabled() } = {}) {
+export function planoDoFix(rows, {autoUpdate = autoUpdateEnabled()} = {}) {
   const recusas = rows.flatMap((r) => r.recusaSobras ?? []);
   return {
     sobras: [...rows.flatMap((r) => r.left ?? []), ...staleVerify()],
-    motores: rows.filter((r) => r.needsWork).map((r) => { const { por, ...d } = decisaoDoFix(r, autoUpdate); return { name: r.name, ...d }; }),
-    ...(recusas.length && { recusas }),
+    motores: rows.filter((r) => r.needsWork).map((r) => {const {por, ...d} = decisaoDoFix(r, autoUpdate); return {name: r.name, ...d};}),
+    ...(recusas.length && {recusas}),
   };
 }

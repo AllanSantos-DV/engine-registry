@@ -16,19 +16,19 @@
 // Exit code: 0 = tudo conciliado. 1 = há divergência (e `--fix` não foi passado) ou algo falhou. No `--fix --dry-run`: 0 = o --fix não faria nada, 1 = faria (ou há motor em ERRO).
 // `--dry-run` sem `--fix` é recusado; `--json --fix` só vale com `--dry-run`.
 // `--exit-por-erro`: o exit 1 do diagnóstico e do `--fix --dry-run` só vale para ERRO, ILEGÍVEL e ADULTERADO; motor AUSENTE, desatualizado e sobras saem com 0. No `--fix` de verdade a falha de uma ação segue com 1.
-import { rmSync } from "node:fs"; import { provision, autoUpdateEnabled } from "./provision.mjs";
-import { religador, aposReligar } from "./religar.mjs";
-import { diagnoseEngines, engineView, detailLines, decisaoDoFix, planoDoFix, DRY_RUN_SEM_FIX, JSON_FIX_SEM_DRY_RUN, SEM_ACAO } from "./diagnose.mjs";
-import { firstContactKeys } from "./trust.mjs"; import { keysWithoutBackup, backupReminder } from "./key-backup.mjs";
+import {rmSync} from "node:fs"; import {provision, autoUpdateEnabled} from "./provision.mjs";
+import {religador, aposReligar} from "./religar.mjs";
+import {diagnoseEngines, engineView, detailLines, decisaoDoFix, planoDoFix, DRY_RUN_SEM_FIX, JSON_FIX_SEM_DRY_RUN, SEM_ACAO} from "./diagnose.mjs";
+import {firstContactKeys} from "./trust.mjs"; import {keysWithoutBackup, backupReminder} from "./key-backup.mjs";
 
 const args = process.argv.slice(2);
-if (args.includes("--report")) { console.error("--report só pelo bin: engine-kit doctor --report"); process.exit(1); }
+if (args.includes("--report")) {console.error("--report só pelo bin: engine-kit doctor --report"); process.exit(1);}
 const useLocal = args.includes("--local"); const doFix = args.includes("--fix");
 const dryRun = args.includes("--dry-run");
-if (dryRun && !doFix) { console.error(DRY_RUN_SEM_FIX); process.exit(1); }
+if (dryRun && !doFix) {console.error(DRY_RUN_SEM_FIX); process.exit(1);}
 const soPorErro = args.includes("--exit-por-erro"); const asJson = args.includes("--json");
-if (asJson && doFix && !dryRun) { console.error(JSON_FIX_SEM_DRY_RUN); process.exit(1); }
-const say = (m) => { if (!asJson) console.log(m); }; const onlyIdx = args.indexOf("--engine"); const only = onlyIdx === -1 ? null : args[onlyIdx + 1];
+if (asJson && doFix && !dryRun) {console.error(JSON_FIX_SEM_DRY_RUN); process.exit(1);}
+const say = (m) => {if (!asJson) console.log(m);}; const onlyIdx = args.indexOf("--engine"); const only = onlyIdx === -1 ? null : args[onlyIdx + 1];
 const regIdx = args.indexOf("--registry-url"); const registryUrl = regIdx === -1 ? undefined : args[regIdx + 1];
 
 say(`== engine-kit doctor ==  (registry: ${useLocal ? "manifest LOCAL" : "publicado"}${doFix ? (dryRun ? ", modo --fix --dry-run: só o plano" : ", modo --fix") : ", só diagnóstico"})\n`);
@@ -36,9 +36,9 @@ say(`== engine-kit doctor ==  (registry: ${useLocal ? "manifest LOCAL" : "public
 // Sem process.exit() depois de rede: o fetch (undici) ainda tem sockets fechando e o Node do
 // Windows aborta com "Assertion failed: !(handle->flags & UV_HANDLE_CLOSING)" (exit 127).
 // Deixar o event loop esvaziar e só marcar process.exitCode.
-const diag = await diagnoseEngines({ only, local: useLocal, verify: args.includes("--verify"), registryUrl });
-if (!diag.ok) { console.error(`FALHOU: ${diag.reason}`); process.exit(1); }
-const { rows } = diag; const quebrado = rows.some((r) => ["ERRO", "ILEGÍVEL", "ADULTERADO"].includes(r.state));
+const diag = await diagnoseEngines({only, local: useLocal, verify: args.includes("--verify"), registryUrl});
+if (!diag.ok) {console.error(`FALHOU: ${diag.reason}`); process.exit(1);}
+const {rows} = diag; const quebrado = rows.some((r) => ["ERRO", "ILEGÍVEL", "ADULTERADO"].includes(r.state));
 
 if (asJson && !dryRun) console.log(JSON.stringify(await Promise.all(rows.map(engineView)), null, 2)); const pad = (s, n) => String(s).padEnd(n);
 
@@ -52,13 +52,13 @@ function mostrarPlano(plano, erros) {
   const age = plano.sobras.length > 0 || plano.recusas || plano.motores.some((m) => m.acao !== "pular" || m.falha);
   if (asJson) {
     console.log(JSON.stringify(plano, null, 2));
-    for (const r of erros) { console.error(`ERRO ${r.name}: ${r.detail}`); }
+    for (const r of erros) {console.error(`ERRO ${r.name}: ${r.detail}`);}
   } else {
-    const verbo = { instalar: "instalaria", atualizar: "atualizaria", reparar: "repararia", pular: "pularia" };
+    const verbo = {instalar: "instalaria", atualizar: "atualizaria", reparar: "repararia", pular: "pularia"};
     console.log("\n-- plano do --fix (--dry-run: nada é instalado, baixado, apagado, derrubado nem religado) --");
-    for (const m of plano.motores) { console.log(`PLANO ${m.name}: ${verbo[m.acao]} (${m.motivo})`); }
-    for (const p of plano.sobras) { console.log(`PLANO sobras: apagaria ${p}`); }
-    for (const m of plano.recusas ?? []) { console.log(`PLANO sobras: RECUSADA — ${m}`); }
+    for (const m of plano.motores) {console.log(`PLANO ${m.name}: ${verbo[m.acao]} (${m.motivo})`);}
+    for (const p of plano.sobras) {console.log(`PLANO sobras: apagaria ${p}`);}
+    for (const m of plano.recusas ?? []) {console.log(`PLANO sobras: RECUSADA — ${m}`);}
     console.log(age ? "\n== plano: o --fix agiria nos pontos acima; nada foi alterado ==" : "\n== plano: nada a fazer, o --fix não alteraria nada ==");
   }
   return (soPorErro ? quebrado : age || erros.length) ? 1 : 0;
@@ -71,17 +71,17 @@ for (const r of rows) {
 
 // Só quem publica tem pasta de chaves; no --json o stdout segue sendo o JSON das linhas.
 const lembrete = backupReminder(keysWithoutBackup());
-if (lembrete) { if (asJson) console.error(lembrete); else console.log(`\n${lembrete}`); }
+if (lembrete) {if (asJson) console.error(lembrete); else console.log(`\n${lembrete}`);}
 
 let sweepFail = 0; const plano = doFix ? planoDoFix(rows) : null; const sobras = doFix && !dryRun ? plano.sobras : [];
 if (sobras.length) {
   console.log("\n-- limpando sobras de instalação interrompida e cache de conferência (--fix) --");
   for (const p of sobras) {
-    try { rmSync(p, { recursive: true, force: true }); console.log(`  removido ${p}`); }
-    catch (e) { sweepFail++; console.log(` FALHA ${p} — ${e.message}`); }
+    try {rmSync(p, {recursive: true, force: true}); console.log(`  removido ${p}`);}
+    catch (e) {sweepFail++; console.log(` FALHA ${p} — ${e.message}`);}
   }
 }
-if (doFix && !dryRun) for (const m of plano.recusas ?? []) { sweepFail++; console.log(` FALHA sobras — ${m}`); }
+if (doFix && !dryRun) for (const m of plano.recusas ?? []) {sweepFail++; console.log(` FALHA sobras — ${m}`);}
 
 const pending = rows.filter((r) => r.needsWork);
 if (dryRun) {
@@ -102,9 +102,9 @@ for (const r of pending) {
     console.log(d.falha ? ` FALHA ${r.name} — ${d.motivo}` : `  PULADO ${r.name}${d.por === "quarentena" ? ":" : " —"} ${d.motivo}`);
     continue;
   }
-  const alvo = d.versao ? await r.engineEm(d.versao) : { ok: true, engine: r.engine };
-  if (!alvo.ok) { failures++; console.log(` FALHA ${r.name} — ${alvo.reason}`); continue; }
-  const rel = religador(alvo.engine, { log });
+  const alvo = d.versao ? await r.engineEm(d.versao) : {ok: true, engine: r.engine};
+  if (!alvo.ok) {failures++; console.log(` FALHA ${r.name} — ${alvo.reason}`); continue;}
+  const rel = religador(alvo.engine, {log});
   const p = await provision(alvo.engine, {
     exact: Boolean(r.pin || d.versao),
     repair: d.acao === "reparar",
