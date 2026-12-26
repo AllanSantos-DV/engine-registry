@@ -173,7 +173,7 @@ export const expandHome = (p) => (p.startsWith("~") ? join(homedir(), p.slice(1)
  * @param {boolean=} semBin não confere o `extractTo`.
  * @returns {string|null} o que difere, com o valor declarado e o embarcado; null se nada difere.
  */
-export function desvioDoEmbarcado(engine, emb, semBin){if (!emb) return null; const d = [["home", expandHome(String(emb.home)), engine.homeDir], ["extractTo", {...emb.install, ...emb.install?.byPlatform?.[`${process.platform}-${process.arch}`]}.extractTo ?? "bin", engine.install?.extractTo ?? "bin"], ["runtime.runtimeFile", emb.runtime?.runtimeFile ?? "", engine.runtime?.runtimeFile ?? ""]].find(([, c, x], n) => (n != 1 || !semBin) && relative(c, x)); return d ? `${d[0]} "${d[2]}" difere do embarcado "${d[1]}"` : null;
+export function desvioDoEmbarcado(engine, emb, semBin){if (!emb) return null; const d = [["home", expandHome(String(emb.home)), engine.homeDir], ["extractTo", {...emb.install, ...emb.install?.byPlatform?.[`${process.platform}-${process.arch}`]}.extractTo ?? "bin", engine.install?.extractTo ?? "bin"], ["runtime.runtimeFile", emb.runtime?.runtimeFile ?? "", `${engine.runtime?.runtimeFile ?? ""}`]].find(([, c, x], n) => (n != 1 || !semBin) && relative(c, x)); return d ? `${d[0]} "${d[2]}" difere do embarcado "${d[1]}"` : null;
 }
 
 /** `p` (relativo a `home` ou absoluto) fica fora de `home`; o próprio `home` está dentro. */

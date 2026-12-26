@@ -8,6 +8,7 @@ import {satisfiesPin, installedVersion, hashTree, FILES_MANIFEST, LOCK_STALE_MS,
 import {pinOf, readTrust, firstContactKeys, failedVersions, lc} from "./trust.mjs";
 
 export const alive = (pid) => {
+  if (!(pid > 0)) return false;
   try {process.kill(pid, 0); return true;} catch (e) {return e.code === "EPERM";}
 };
 

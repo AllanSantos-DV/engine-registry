@@ -1,4 +1,4 @@
-// test-fetch-preserva-destino.mjs — o `fetch` nunca perde nem troca por algo não conferido um arquivo que já estava na pasta de destino.
+// test-fetch-preserva-destino.mjs — o `fetch` só troca um arquivo que já estava na pasta de destino por um artefato conferido; se a conferência ou a entrega falha, o arquivo volta intacto.
 //
 // O que precisa ser verdade:
 //   • pasta com `<asset>`, `.sha256` e `.sig` do usuário + download que falha (sha256 errado, assinatura de outra chave, rede, versão divergente do artefato assinado,
