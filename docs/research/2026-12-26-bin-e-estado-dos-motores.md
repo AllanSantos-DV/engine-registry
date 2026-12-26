@@ -4,7 +4,7 @@ Pergunta: algum dos motores do manifest grava estado ou dados dentro da pasta qu
 
 ## Como foi medido
 
-Script de LEITURA `C:\Users\allan\Desktop\Projetos\er-bin-estado.mjs` (fora do repo): lê só nomes de arquivo e pasta, datas, o `.engine-kit-files.json` de cada pasta de instalação e, onde existe, o `MANIFEST.sha256` do próprio artefato. Não abre o conteúdo de nenhum outro arquivo e não escreve nada. O manifest lido é o embarcado (`manifest.json`), no `win32-x64`.
+Script de LEITURA `<pasta-de-trabalho>\er-bin-estado.mjs` (fora do repo): lê só nomes de arquivo e pasta, datas, o `.engine-kit-files.json` de cada pasta de instalação e, onde existe, o `MANIFEST.sha256` do próprio artefato. Não abre o conteúdo de nenhum outro arquivo e não escreve nada. O manifest lido é o embarcado (`manifest.json`), no `win32-x64`.
 
 - Com registro do kit (`.engine-kit-files.json`): extras = arquivos presentes no `bin` que não estão no registro; pastas novas no topo = pasta de topo só com extras.
 - Sem registro (instalação anterior à gravação dele): não há comparação possível. Indícios apenas: arquivo com extensão de estado (`.db`, `.sqlite`, `.log`, `.jsonl`, `.lock`, `.pid`, `.wal`, `.shm`) ou pasta de topo de estado (`data`, `cache`, `logs`, `run`, `tmp`, `state`, `models`, `sessions`), fora de `node_modules`, e, no artefato que traz `MANIFEST.sha256`, os arquivos presentes que ele não lista.
@@ -31,4 +31,4 @@ Nenhum motor grava estado ou dados dentro do `bin`. A evidência é firme em `ca
 
 Quando esses motores forem reinstalados pelo kit (troca de versão ou `doctor --fix`), o registro passa a existir e a medição deixa de ser indício; basta rodar o script de novo. Nenhum achado a abrir no projeto de outro motor.
 
-Fontes (caminhos lidos, somente leitura, em 2026-12-26): `C:\Users\allan\Desktop\Projetos\engine-registry\manifest.json`; `.engine-kit-files.json` e a listagem de arquivos de `C:\Users\allan\.casa-de-embeddings\bin`; listagem e `MANIFEST.sha256` de `C:\Users\allan\.motor-de-grafo\bin`; listagem das pastas de instalação `C:\Users\allan\.embed-house\bin`, `C:\Users\allan\.mcp-gateway\bin`, `C:\Users\allan\.copilot\neural-link\runtimes\neural-link`, `C:\Users\allan\.vxk\bin`, `C:\Users\allan\.skill-engine\runtimes\skill-engine`, `C:\Users\allan\.client-harness\runtimes\client-harness`; nomes de topo de cada home.
+Fontes (caminhos lidos, somente leitura, em 2026-12-26): `<repo>\manifest.json`; `.engine-kit-files.json` e a listagem de arquivos de `~\.casa-de-embeddings\bin`; listagem e `MANIFEST.sha256` de `~\.motor-de-grafo\bin`; listagem das pastas de instalação `~\.embed-house\bin`, `~\.mcp-gateway\bin`, `~\.copilot\neural-link\runtimes\neural-link`, `~\.vxk\bin`, `~\.skill-engine\runtimes\skill-engine`, `~\.client-harness\runtimes\client-harness`; nomes de topo de cada home.
