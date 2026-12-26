@@ -20,6 +20,7 @@ for (const d of Object.values(ambiente).slice(2)) mkdirSync(d, { recursive: true
 Object.assign(process.env, ambiente);
 delete process.env.ENGINE_KIT_NO_AUTO_UPDATE;
 const { criarRegistroFalso } = await import("./_registro-falso.mjs");
+const { RUNTIME } = await import("./_daemon-falso.mjs");
 const { criarCliOffline } = await import("./_kit-copiado.mjs");
 const { ensureCommand } = await import("../kit/ensure.mjs");
 const { resolve, DEFAULT_REGISTRY_URL } = await import("../kit/resolve.mjs");
@@ -33,7 +34,7 @@ const foto = (dir) => { try { return readdirSync(dir, { recursive: true }).map((
 const tocar = (dir, ...nomes) => { for (const n of nomes) { mkdirSync(join(dir, n, ".."), { recursive: true }); writeFileSync(join(dir, n), "do usuário"); } };
 const UUID = "0b9d1f3e-5a42-4c7e-9a10-6d2f8c3b7e55";
 
-const real = registry({ vxk: "9.0.0" }, { extra: { vxk: { home: "~/.vxk" } } });
+const real = registry({ vxk: "9.0.0" }, { extra: { vxk: { home: "~/.vxk", runtime: RUNTIME } } });
 const doEmbarcado = join(RUN, ".vxk");
 const comHome = (home) => { const m = structuredClone(real.manifest); m.engines[0].home = home; return m; };
 const comExtractTo = (extractTo, entry) => { const m = structuredClone(real.manifest); Object.assign(m.engines[0].install, { extractTo, entry }); return m; };

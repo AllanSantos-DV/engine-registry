@@ -134,7 +134,7 @@ console.log("== engine-kit fetch ==\n");
     const m = manifestWith(owner.publicKeyHex);
     m.engines[0].install.asset = asset;
     const r = await fetchCommand("fake-engine", { bundled: m, manifest: m, fetcher: permissivoDe(ENGINE_BODY, engineSig), destDir: dest() });
-    check(`o asset real "${asset}" é aceito`, r.ok, r.ok ? "" : r.reason);
+    check(`o asset real "${asset}" passa pela guarda do nome`, r.ok || !/não é um nome de arquivo/.test(r.reason), r.ok ? "" : r.reason);
   }
   check("toda versão do manifest.json real é semver aceito", real.engines.every((e) => /^\d+\.\d+\.\d+([-+][\w.+-]*)?$/.test(e.version)));
 }

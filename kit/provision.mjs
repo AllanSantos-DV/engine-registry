@@ -167,13 +167,13 @@ const {repositorio, workflow, ref} = v.identidade, integradoEm = v.integradoEm.t
 export const expandHome = (p) => (p.startsWith("~") ? join(homedir(), p.slice(1).replace(/^[/\\]/, "")) : p);
 
 /**
- * O que o descritor declara de `home` (e de `extractTo`, salvo com `soHome`) e difere do motor `emb` do manifest embarcado: o registry não move a pasta que o kit instala, troca e apaga.
+ * O que o descritor declara de `home`, de `extractTo` (salvo com `semBin`) e de `runtime.runtimeFile` e difere do motor `emb` do manifest embarcado: o registry não move a pasta que o kit instala, troca e apaga nem o anúncio que o religar apaga.
  * @param {object} engine descritor resolvido, com `homeDir` texto.
  * @param {object=} emb o motor no manifest embarcado; sem ele nada é conferido.
- * @param {boolean=} soHome confere só o `home`.
+ * @param {boolean=} semBin não confere o `extractTo`.
  * @returns {string|null} o que difere, com o valor declarado e o embarcado; null se nada difere.
  */
-export function desvioDoEmbarcado(engine, emb, soHome){if (!emb) return null; const home = expandHome(String(emb.home)), certo = {...emb.install, ...emb.install?.byPlatform?.[`${process.platform}-${process.arch}`]}.extractTo ?? "bin", dado = engine.install?.extractTo ?? "bin"; return relative(home, engine.homeDir) ? `home "${engine.homeDir}" difere do embarcado "${home}"` : !soHome && relative(certo, dado) ? `extractTo "${dado}" difere do embarcado "${certo}"` : null;
+export function desvioDoEmbarcado(engine, emb, semBin){if (!emb) return null; const d = [["home", expandHome(String(emb.home)), engine.homeDir], ["extractTo", {...emb.install, ...emb.install?.byPlatform?.[`${process.platform}-${process.arch}`]}.extractTo ?? "bin", engine.install?.extractTo ?? "bin"], ["runtime.runtimeFile", emb.runtime?.runtimeFile ?? "", engine.runtime?.runtimeFile ?? ""]].find(([, c, x], n) => (n != 1 || !semBin) && relative(c, x)); return d ? `${d[0]} "${d[2]}" difere do embarcado "${d[1]}"` : null;
 }
 
 /** `p` (relativo a `home` ou absoluto) fica fora de `home`; o próprio `home` está dentro. */
@@ -188,7 +188,7 @@ const RUIM = /(^|[\\/])(?!\.\.?([\\/]|$))[^\\/]*[ .]([\\/]|$)|[\\/]$|:|(^|[\\/])
  * ou se casam com {@link RUIM}. O `runtimeFile` também não pode ser o `entry` nem ficar dentro da pasta do artefato (`extractTo`, que o swap troca; no self-managed com `extractTo` igual ao home só vale o `entry`).
  * Com `exigeEntry`, o `name` segue o schema (`^[a-z0-9][a-z0-9-]*$`) e vale o {@link fetchRefusal} (asset e versão semver): viram nome de arquivo e de pasta. `extractTo` não começa com `stage-` (o staging do `provision`).
  * O `entry` também fica dentro de `extractTo` (o `provision` o confere no staging), salvo no motor self-managed, que o kit não instala.
- * Motor do manifest embarcado: o `home` e, fora de `soCaminhos`, o `extractTo` (default `bin`) têm de ser os embarcados ({@link desvioDoEmbarcado}); o registry não move onde o kit troca e apaga.
+ * Motor do manifest embarcado: o `home`, o `runtime.runtimeFile` (ausente vale ausente) e, fora de `soCaminhos`, o `extractTo` (default `bin`) têm de ser os embarcados ({@link desvioDoEmbarcado}); o registry não move onde o kit troca, apaga e lê o anúncio.
  * `shutdownPath`, `updatePath` e `healthPath` (nulo vale como ausente) precisam ser caminho do servidor local: começam com um único `/` e não têm `@`, espaço nem `\` (senão o token mudaria de host ou de porta).
  * @param {object} engine descritor resolvido.
  * @param {boolean} [soCaminhos] confere só o `home`, o `runtimeFile` e os caminhos do servidor.

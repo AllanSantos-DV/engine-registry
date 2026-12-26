@@ -4,7 +4,7 @@ Melhorias encontradas durante outro trabalho e deixadas para depois.
 
 ## Técnico
 
-Nenhum item aberto.
+- **Aberto (2026-12-26): `shutdownPath`, `updatePath`, `healthPath` e `install.entry` de motor do manifest embarcado não são ancorados ao embarcado.** O `runtime.runtimeFile` passou a ser (único campo de caminho que o kit apaga, no religar). Os três caminhos do servidor só são confinados a `/…` local: o token do anúncio vai só para `127.0.0.1` na porta anunciada, mas o registry ainda escolhe qual endpoint do próprio motor recebe o POST com token (por exemplo o `updatePath`). O `entry` fica dentro do `extractTo`, mas pode apontar outro arquivo do artefato assinado. Ancorar os três caminhos do servidor na `desvioDoEmbarcado` custaria cerca de 52 B de runtime (folga de 97 B no teto de 54000), e ancorar o `entry` mais alguns; em ambos, um motor que mude de endpoint ou de executável passaria a exigir kit novo: decisão do dono.
 
 ## Aguardando decisão do dono
 
@@ -220,3 +220,5 @@ Seis funções irmãs: **decididas e construídas** (decisão do dono, 2026-11-1
   `manifest.json`, e a linha do README ficou em 1.3.21 até `af6e567`. A mensagem delas ("agent-launcher 1.3.23") não é a de `tools/publish-manifest.mjs`
   ("… no manifest, no README e na vitrine"), que alinha o README de aplicativo desde `c024068`: o publish do agent-launcher passa por outro caminho,
   no repositório dele. O `tests/test-readme-versions.mjs` pegou a deriva; falta o publish do próprio agent-launcher chamar `publish-manifest`.
+
+- **Aberto (2026-12-26): `fetch` de app não confere a versão do artefato.** O motor confere a versão pelos bytes (`.tgz`, `.zip` e `.exe`, `versaoDivergente`); o app (`agent-launcher` `.tgz`, `smart-design` `.whl`) só passa por sha256 e assinatura, então uma release antiga legitimamente assinada serviria sob a URL da nova. Fora do escopo do fetch de motor; detalhe em `docs/research/2026-12-26-fetch-preserva-destino-e-replay-self-managed.md`.

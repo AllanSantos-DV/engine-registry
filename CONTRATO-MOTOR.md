@@ -37,6 +37,7 @@ Requisitos do artefato:
 - **self-contained**: sobe numa máquina limpa, sem depender do consumidor (traz o próprio
   `node_modules` trimado, ou o runtime que precisar);
 - o conteúdo vai na **raiz** do `.tgz` (o kit renomeia o staging inteiro para `<home>/<extractTo>`);
+- a pasta de instalação `<home>/<extractTo>` (padrão `bin`) é **substituída inteira** a cada troca de versão e a cada reparo (`doctor --fix`): o motor não grava estado nem dados ali; estado e dados ficam no próprio home, fora do `bin` (por exemplo `<home>/data` e `<home>/run`);
 - traz um `package.json` com o **mesmo `version`** que vai para o `manifest.json`.
 
 > **Armadilha real:** o `provision` compara a versão do `package.json` **de dentro** do artefato

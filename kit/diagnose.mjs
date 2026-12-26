@@ -86,6 +86,7 @@ const bundled = () => JSON.parse(readFileSync(new URL("../manifest.json", import
 /**
  * Sobras que o `provision` deixa quando extração, swap ou remoção falham, só pelos nomes exatos que ele grava: `stage-<semver>` e `<asset>.<uuid>.part` no home,
  * `<bin>.old-<pid>` ao lado do bin. Com `provision.lock` fresco há instalação em curso: nada é sobra.
+ * O `.old-<pid>` só é sobra se o pid do nome morreu: o `ensureEngine` guarda a versão anterior ali, sem lock, até o motor novo responder, e a volta precisa dela. Pid morto é sobra mesmo que um consumidor de `provision` com `keepPrevious` ainda quisesse a pasta.
  * O descritor do registry não é confiável para caminhos: motor do manifest embarcado cujo home ou `extractTo`, no registry, difere do embarcado não é varrido (`recusa` diz por quê).
  * A pasta de instalação e a da entrada viva nunca são sobra, mesmo com nome de sobra.
  * @param {object} engine descritor resolvido.
@@ -99,12 +100,12 @@ export function leftovers(engine, manifest = bundled()) {
   const vivos = [bin, join(homeDir, `${engine.install.entry ?? ""}`)].map((p) => relative(homeDir, p).split(/[\\/]/)[0]);
   try {
     const pid = Number(readFileSync(lock, "utf8"));
-    if (Date.now() - statSync(lock).mtimeMs < LOCK_STALE_MS || (pid > 0 && (process.kill(pid, 0), true))) return {left: []};
-  } catch (e) {if (e.code === "EPERM") return {left: []};}
+    if (Date.now() - statSync(lock).mtimeMs < LOCK_STALE_MS || (pid > 0 && alive(pid))) return {left: []};
+  } catch { /* sem lock legível: nada indica instalação em curso */ }
   const ls = (dir, isLeft) => {try {return readdirSync(dir).filter(isLeft).map((n) => join(dir, n));} catch {return [];}};
   return {left: [
     ...ls(homeDir, (n) => !vivos.includes(n) && ((n.startsWith("stage-") && SEMVER.test(n.slice(6))) || (n.startsWith(asset) && n.endsWith(".part") && UUID.test(n.slice(asset.length, -5))))),
-    ...ls(dirname(bin), (n) => n.startsWith(old) && /^\d+$/.test(n.slice(old.length))),
+    ...ls(dirname(bin), (n) => n.startsWith(old) && /^\d+$/.test(n.slice(old.length)) && !alive(+n.slice(old.length))),
   ]};
 }
 
@@ -141,7 +142,7 @@ export function staleVerify(now = Date.now()) {
 
 /**
  * Confere a pasta instalada contra os hashes gravados na extração: arquivo alterado ou sumido é ADULTERADO.
- * Arquivos novos não contam (o motor pode criar estado dentro da pasta). Instalação anterior ao registro volta SEM-REGISTRO; registro que não é um objeto não vazio de caminho → sha256 volta ILEGÍVEL.
+ * Arquivos novos não contam: a conferência olha só os arquivos do registro. Instalação anterior ao registro volta SEM-REGISTRO; registro que não é um objeto não vazio de caminho → sha256 volta ILEGÍVEL.
  * Nunca lança.
  * @returns {{state:"OK"|"ADULTERADO"|"SEM-REGISTRO"|"ILEGÍVEL", detail:string, changed?:string[], missing?:string[]}}
  */
