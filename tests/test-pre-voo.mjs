@@ -17,7 +17,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 
 const RUN = mkdtempSync(join(tmpdir(), "ee-prevoo-"));
-Object.assign(process.env, { HOME: RUN, USERPROFILE: RUN, ENGINE_KIT_HOME: join(RUN, "kit-home") });
+Object.assign(process.env, { HOME: RUN, USERPROFILE: RUN, APPDATA: RUN, LOCALAPPDATA: RUN, ENGINE_KIT_HOME: join(RUN, "kit-home") });
 const { generateKeyPairHex, signBlob } = await import("../kit/signature.mjs");
 const { tarBinary } = await import("../kit/provision.mjs");
 const { preVoo } = await import("../kit/pre-voo.mjs");

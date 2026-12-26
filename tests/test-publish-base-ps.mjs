@@ -55,6 +55,7 @@ function publish(shell, releaseState, extra = []) {
     windowsHide: true,
     env: {
       ...process.env,
+      LOCALAPPDATA: fakeDir,
       PATH: `${fakeDir}${path.delimiter}${process.env.PATH}`,
       ENGINE_SIGNING_KEY_FAKE_ENGINE: keyFile,
       FAKE_GH_RELEASE: releaseState,

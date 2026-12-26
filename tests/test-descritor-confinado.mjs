@@ -37,7 +37,7 @@ import { RUNTIME } from "./_daemon-falso.mjs";
 const RUN = mkdtempSync(join(tmpdir(), "ee-confinado-"));
 const KIT_HOME = join(RUN, "kit-home");
 mkdirSync(KIT_HOME, { recursive: true });
-Object.assign(process.env, { HOME: RUN, USERPROFILE: RUN, ENGINE_KIT_HOME: KIT_HOME });
+Object.assign(process.env, { HOME: RUN, USERPROFILE: RUN, APPDATA: RUN, LOCALAPPDATA: RUN, ENGINE_KIT_HOME: KIT_HOME });
 const { resolve } = await import("../kit/resolve.mjs");
 const { shutdown, lifecycle } = await import("../kit/lifecycle.mjs");
 const { provision, tarBinary, extractTgz } = await import("../kit/provision.mjs");
@@ -477,7 +477,7 @@ console.log("\n== updatePath sem runtimeFile: o update não lança ==");
   writeFileSync(join(casa, "runtime.json"), JSON.stringify({ url: `http://127.0.0.1:${daemon.address().port}`, pid: process.pid, [alvo.runtime.shutdownTokenField]: "TOKEN-FICTICIO-4" }));
   const script = join(kc, "roda.mjs");
   writeFileSync(script, `import { updateCommand } from "./kit/inspect.mjs"; try { console.log(JSON.stringify(await updateCommand(${JSON.stringify(alvo.name)}))); } catch (e) { console.log(JSON.stringify({ lancou: e.message })); }`);
-  const out = await new Promise((ok) => execFile(process.execPath, [script], { env: { ...process.env, HOME: RUN, USERPROFILE: RUN, ENGINE_KIT_HOME: KIT_HOME }, windowsHide: true }, (err, so, se) => ok(so || se || String(err))));
+  const out = await new Promise((ok) => execFile(process.execPath, [script], { env: { ...process.env, HOME: RUN, USERPROFILE: RUN, APPDATA: RUN, LOCALAPPDATA: RUN, ENGINE_KIT_HOME: KIT_HOME }, windowsHide: true }, (err, so, se) => ok(so || se || String(err))));
   check("o update usa runtime.json como o discover e segue, em vez de lançar", /"ok":true/.test(out) && !/lancou/.test(out), out);
   daemon.close();
 }
