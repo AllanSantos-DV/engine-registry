@@ -21,7 +21,7 @@ import { crc32 } from "node:zlib";
 const RUN = mkdtempSync(join(tmpdir(), "ft-xv-"));
 const KIT_HOME = join(RUN, "kit-home");
 mkdirSync(KIT_HOME, { recursive: true });
-Object.assign(process.env, { HOME: RUN, USERPROFILE: RUN, ENGINE_KIT_HOME: KIT_HOME });
+Object.assign(process.env, { HOME: RUN, USERPROFILE: RUN, APPDATA: RUN, LOCALAPPDATA: RUN, ENGINE_KIT_HOME: KIT_HOME });
 const { criarRegistroFalso } = await import("./_registro-falso.mjs");
 const { fetchCommand, versaoDivergente } = await import("../kit/fetch.mjs");
 const { generateKeyPairHex, signBlob } = await import("../kit/index.mjs");

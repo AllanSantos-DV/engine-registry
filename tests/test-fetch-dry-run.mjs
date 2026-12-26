@@ -17,7 +17,7 @@ import { tmpdir } from "node:os";
 const RUN = mkdtempSync(join(tmpdir(), "ft-dry-"));
 const KIT_HOME = join(RUN, "kit-home");
 mkdirSync(KIT_HOME, { recursive: true });
-Object.assign(process.env, { HOME: RUN, USERPROFILE: RUN, ENGINE_KIT_HOME: KIT_HOME });
+Object.assign(process.env, { HOME: RUN, USERPROFILE: RUN, APPDATA: RUN, LOCALAPPDATA: RUN, ENGINE_KIT_HOME: KIT_HOME });
 const { criarRegistroFalso } = await import("./_registro-falso.mjs");
 const { criarCliOffline } = await import("./_kit-copiado.mjs");
 const { fetchCommand } = await import("../kit/fetch.mjs");
