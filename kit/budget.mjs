@@ -223,10 +223,11 @@ const ROOT = resolvePath(KIT, "..");
 //   2026-12-19 runtime 54000, teto mantido: o `home` e o `extractTo` de motor do manifest embarcado passam a ser os embarcados em qualquer registry (`desvioDoEmbarcado` e a recusa no `descritorRecusado`, kit/provision.mjs; `expandHome` foi de kit/resolve.mjs para lá, sem ciclo de import), +0.76 KB medidos, 53972 → 54733, pagos compactando o fecho (sem espaço interno de chaves, AST idêntica): 54733 → 53851 de 54000 (a cifra de 54 KB da vitrine segue).
 //   O descritor do registry próprio ou comprometido não move mais a pasta que o swap do `provision` renomeia e apaga. Runtime porque `resolve`, `provision`, `lifecycle` e `shutdown` precisam recusar o descritor antes de tocar o disco, e os quatro estão no fecho de `kit/index.mjs`.
 //   Ferramental 179137 → 179992 de 180000 sem subir o teto (kit/ensure.mjs +0.80, kit/diagnose.mjs +0.05, kit/de-arquivo.mjs +0.01): origem local por tipo (arquivo ou pasta) e a recusa da origem que é o próprio `<home>/<asset>`.
+//   2026-12-26 tooling 180000 → 180400: o `fetch` confere em staging, recusa release antiga de self-managed e de app e trata exceção como recusa (kit/fetch.mjs); o `doctor --fix` relê cada sobra antes de apagar (kit/diagnose.mjs, kit/doctor.mjs). Ferramental porque nada disso entra no fecho do consumidor. O runtime fica em 54000.
 const BUDGETS = {
   runtime: { codeBytes: 54000, baseline: 24519, loc: 900 },
   client: { codeBytes: 10700, baseline: 8500, loc: 230 },
-  tooling: { codeBytes: 180000, baseline: 16420, loc: 1050 },
+  tooling: { codeBytes: 180400, baseline: 16420, loc: 1050 },
   adapter: { codeBytes: 7800, baseline: 1859, loc: 150 },
 };
 

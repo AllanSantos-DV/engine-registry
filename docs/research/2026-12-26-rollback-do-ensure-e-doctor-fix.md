@@ -30,7 +30,7 @@ Só o `ensureEngine` e consumidores diretos do `provision` passam `keepPrevious`
 ## O que continua de fora
 
 - Reuso de pid: um pid morto reaproveitado por outro processo deixa o `.old-` até esse processo sair. Falha para o lado seguro (não apaga).
-- Janela entre o cálculo (`diagnoseEngines`) e o `rmSync` do `doctor`: o `ensure` poderia começar nesse intervalo. Fechá-la exigiria reconferir no sweep ou pegar o lock no `doctor`; não construído (chance de segundos, e o próximo `ensure` reinstala).
+- Janela entre o cálculo (`diagnoseEngines`) e o `rmSync` do `doctor`: o `ensure` poderia começar nesse intervalo. Fechá-la exigiria reconferir no sweep ou pegar o lock no `doctor`; fechada depois com a releitura de cada sobra antes do `rmSync`, em `docs/research/2026-12-26-janela-do-sweep-de-sobras.md`.
 - Hardening do runtime não feito (custa bytes do runtime, folga de 149 B): o rollback do `ensureEngine` faz `rmTree(bin)` antes de conferir `existsSync(previousDir)`. Se a pasta anterior sumir por outro motivo, o motor fica sem instalação até o próximo `ensure`, que o reinstala (a versão ruim não entra em quarentena nesse caminho, porque o `recordSwap` do rollback não chega a rodar).
 
 ## Chance real

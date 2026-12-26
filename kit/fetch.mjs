@@ -26,30 +26,30 @@ const mkdirSemCriar = (dir) => {let d = absoluto(dir); while (!existsSync(d) && 
  * Roda `produzir(stage)` numa pasta de staging dentro de `destDir` (mesmo volume: o rename é atômico) e só depois entrega os arquivos que ela devolveu, todos ou nenhum:
  * o que já existia sai do caminho e volta se algum rename falhar, e destino que é pasta é recusado. Falha em qualquer passo não toca no que estava em `destDir`.
  * @param {string} destDir pasta de destino.
- * @param {string} quem prefixo da recusa de entrega.
+ * @param {string} quem prefixo da recusa.
+ * @param {(m:string) => void} log recebe a linha com o caminho final, dentro da entrega: se ela lançar, a entrega é desfeita.
  * @param {(stage:string) => Promise<{ok:true, files:{path:string}[]} | {ok:false, reason:string}>} produzir grava e confere os arquivos em `stage`.
- * @returns {Promise<object>} o resultado de `produzir` com `files[].path` já em `destDir`, ou a recusa. Nunca lança.
+ * @returns {Promise<object>} o resultado de `produzir` com `files[].path` já em `destDir`, ou a recusa (a exceção de `produzir` vira recusa com a razão dela). Nunca lança.
  */
-async function emStage(destDir, quem, produzir) {
+async function emStage(destDir, quem, log, produzir) {
   const stage = join(destDir, `.engine-kit-fetch-${randomUUID()}`), desfaz = []; let manter;
   try {
     const r = await produzir(stage); if (!r.ok) return r;
     const files = r.files.map((f) => ({...f, path: join(destDir, basename(f.path))}));
-    try {
-      r.files.forEach((f, i) => {const final = files[i].path, guarda = `${f.path}.anterior`, antes = lstatSync(final, {throwIfNoEntry: false}); if (antes?.isDirectory()) throw new Error(`${final} é uma pasta`); if (antes) {renameSync(final, guarda); desfaz.push(() => renameSync(guarda, final));} renameSync(f.path, final); desfaz.push(() => rmSync(final));});
-    } catch (e) {
-      for (const u of desfaz.reverse()) try {u();} catch {manter = true;}
-      return ko(`${quem}não consegui gravar em ${destDir}: ${e.message}${manter ? ` — o que existia antes ficou em ${stage}` : ""}`);
-    }
+    r.files.forEach((f, i) => {const final = files[i].path, guarda = `${f.path}.anterior`, antes = lstatSync(final, {throwIfNoEntry: false}); if (antes?.isDirectory()) throw new Error(`${final} é uma pasta`); if (antes) {renameSync(final, guarda); desfaz.push(() => renameSync(guarda, final));} renameSync(f.path, final); desfaz.push(() => rmSync(final));});
+    log(`${quem}gravado em ${files.map((f) => f.path).join(", ")}`);
     return {...r, files};
+  } catch (e) {
+    for (const u of desfaz.reverse()) try {u();} catch {manter = true;}
+    return ko(`${quem}não consegui concluir em ${destDir}: ${e?.message || e}${manter ? ` — o que existia antes ficou em ${stage}` : ""}`);
   } finally {if (!manter) rmTree(stage);}
 }
 
-/** Lê até `n` bytes de `fd` a partir de `pos`. */
-const ler = (fd, pos, n) => {const b = Buffer.alloc(n); return b.subarray(0, readSync(fd, b, 0, n, pos));};
+/** Lê até `n` bytes de `fd` a partir de `pos`, nunca além do fim do arquivo (`pos` depois do fim lança): o tamanho escrito num zip ou PE hostil não decide a alocação. */
+const ler = (fd, pos, n) => {const b = Buffer.alloc(Math.min(n, fstatSync(fd).size - pos)); return b.subarray(0, readSync(fd, b, {position: pos}));};
 
-/** Versão do wheel `<dist>-<versão>-<tags>.whl`, pelo nome no diretório central do zip do instalador (lido do fim do arquivo, sem extrair). */
-const versaoDoZip = (fd, tam) => {const t = ler(fd, Math.max(0, tam - 65557), 65557), e = t.lastIndexOf("PK\x05\x06"); return e < 0 ? undefined : /[\w.]+-(\d[^-/\0]*)-[^/\0]*\.whl/.exec(ler(fd, t.readUInt32LE(e + 16), t.readUInt32LE(e + 12)).toString())?.[1];};
+/** Versão pelo nome no diretório central do zip (lido do fim do arquivo, sem extrair): o wheel `<dist>-<versão>-<tags>.whl` dentro do instalador, ou o `<dist>-<versão>.dist-info/` do próprio wheel. */
+const versaoDoZip = (fd, tam) => {const t = ler(fd, Math.max(0, tam - 65557), 65557), e = t.lastIndexOf("PK\x05\x06"); return e < 0 ? undefined : /[\w.]+-(\d[^-/\0]*)(?:-[^/\0]*\.whl|\.dist-info\/)/.exec(ler(fd, t.readUInt32LE(e + 16), t.readUInt32LE(e + 12)).toString())?.[1];};
 
 /** `ProductVersion` do recurso de versão do PE, lido da seção `.rsrc` (o instalador Inno Setup traz o stub no começo e os dados depois). */
 const versaoDoPe = (fd) => {const h = ler(fd, 0, 4096), pe = h.readUInt32LE(60), o = h.indexOf(".rsrc\0\0\0", pe); return h.readUInt32LE(pe) === 0x4550 && o > 0 ? /ProductVersion\0+([^\0\s]+)/.exec(ler(fd, h.readUInt32LE(o + 20), h.readUInt32LE(o + 16)).toString("utf16le"))?.[1] : undefined;};
@@ -57,11 +57,14 @@ const versaoDoPe = (fd) => {const h = ler(fd, 0, 4096), pe = h.readUInt32LE(60),
 /**
  * A assinatura prova quem publicou o artefato, não qual versão ele é: uma release antiga legitimamente assinada passaria. A versão sai dos bytes do próprio artefato,
  * que a assinatura cobre, sem executá-lo: `.tgz` pelo `package.json` extraído (o `provision` faz a mesma conferência ao instalar; o hash do marcador de extração é calculado em fluxo),
- * `.zip` pelo nome do wheel no diretório central, `.exe` pelo `ProductVersion` do PE. Zip ou exe sem versão legível é recusado; instalador de outro formato fica como veio.
- * @returns {Promise<string|null>} o motivo da recusa, ou null se confere.
+ * `.zip` pelo nome do wheel no diretório central, `.whl` pelo `<dist>-<versão>.dist-info/` do próprio wheel, `.exe` pelo `ProductVersion` do PE. Zip, wheel ou exe sem versão legível é recusado; instalador de outro formato fica como veio.
+ * O `package.json` do `.tgz` vale na raiz ou em `package/` (o prefixo do `npm pack`).
+ * @param {string} arquivo artefato já gravado.
+ * @param {{name:string, version:string}} engine motor ou app, com a versão que o descritor pede.
+ * @returns {Promise<string|null>} o motivo da recusa, ou null se confere. Lança se não consegue ler o artefato.
  */
 export async function versaoDivergente(arquivo, engine) {
-  const tgz = /\.(tgz|tar\.gz)$/i.test(arquivo), leitor = /\.zip$/i.test(arquivo) ? versaoDoZip : /\.exe$/i.test(arquivo) ? versaoDoPe : null;
+  const tgz = /\.(tgz|tar\.gz)$/i.test(arquivo), leitor = /\.(zip|whl)$/i.test(arquivo) ? versaoDoZip : /\.exe$/i.test(arquivo) ? versaoDoPe : null;
   if (!tgz && !leitor) return null;
   if (!SEMVER.test(engine.version)) return `${engine.name}: versão "${engine.version}" não é semver (x.y.z)`;
   let got;
@@ -71,7 +74,7 @@ export async function versaoDivergente(arquivo, engine) {
     let feito = false;
     try {feito = readFileSync(marker, "utf8") === hash;} catch { /* sem marcador: extrai */}
     if (!feito) {rmTree(dir); mkdirSync(dir, {recursive: true}); const ex = await extractTgz(arquivo, dir); if (!ex.ok) {rmTree(dir); return `${engine.name}: ${ex.reason}`;} writeFileSync(marker, hash);}
-    got = installedVersion(dir);
+    got = installedVersion(dir) ?? installedVersion(join(dir, "package"));
   }
   return got === engine.version ? null : `${engine.name}: o artefato diz v${got ?? "? (versão ausente/ilegível)"} e o registry pede v${engine.version} → ABORT (arquivo removido)`;
 }
@@ -129,10 +132,10 @@ export async function fetchCommand(name, {version, registryUrl, destDir = proces
     const previa = fetchRefusal(r.engine, destDir); if (previa) return previa;
     if (dryRun) {const recusa = mkdirRefusal(destDir, r.engine, mkdirSemCriar); if (recusa) {return recusa;} let auth; try {auth = await verifyAuthenticity(r.engine, null, {plano: true, trustedKeys: {[name]: publicKey}});} catch (e) {auth = ko(`${name}: ${e.message}`);} if (!auth.ok) {return auth;} return {ok: true, dryRun: true, plan: "baixar", kind: "engine", version: r.engine.version, files: [{name: r.engine.assetName, path: join(destDir, r.engine.assetName), size: Number.isSafeInteger(r.engine.install.size) && r.engine.install.size >= 0 ? r.engine.install.size : null}], ...(r.engine.staleCache ? {staleCache: true} : {})};}
     const vistos = {}, guarda = async (url, ...resto) => {const bytes = await (fetcher ?? fetchBuf)(url, ...resto); if (url === r.engine.checksumUrl || url === r.engine.signatureUrl) {vistos[url] = bytes;} return bytes;};
-    return emStage(destDir, `${name}: `, async (stage) => {
+    return emStage(destDir, `${name}: `, log, async (stage) => {
       const f = await fetchArtifact(r.engine, {log, destDir: stage, trustedKeys: {[name]: publicKey}, ...(comAssinaturas ? {fetcher: guarda} : fetcher ? {fetcher} : {})});
       if (!f.ok) return f;
-      const dif = await versaoDivergente(f.path, r.engine).catch((e) => `${name}: conferência da versão falhou: ${e.message}`), files = [{path: f.path, signed: f.signed, ...(f.attested ? {attested: true} : {})}];
+      const dif = await versaoDivergente(f.path, r.engine), files = [{path: f.path, signed: f.signed, ...(f.attested ? {attested: true} : {})}];
       if (dif) return ko(dif);
       const s = comAssinaturas && await salvarSidecars(f.path, {sha256: vistos[r.engine.checksumUrl], sig: vistos[r.engine.signatureUrl], publicKey: r.engine.install?.publicKey ?? publicKey, algorithm: r.engine.install?.signatureAlgorithm, atestado: f.attested === true});
       if (s && !s.ok) return ko(`${name}: ${s.reason}`);
@@ -149,5 +152,5 @@ export async function fetchCommand(name, {version, registryUrl, destDir = proces
   const app = version ? {...found.app, version} : found.app;
   if (app.release.signatureRequired && !app.release.publicKey) return ko(`${name}: signatureRequired sem publicKey na entrada do app`);
   if (dryRun) {const recusa = mkdirRefusal(destDir, app, mkdirSemCriar); if (recusa) {return recusa;} return {ok: true, dryRun: true, plan: "baixar", kind: "app", version: app.version, files: appAssetUrls(app).assets.map((a) => ({name: a.name, path: join(destDir, a.name), size: null}))};}
-  return emStage(destDir, "", async (stage) => {const v = await verifyAppRelease(app, {log, destDir: stage, ...(appGet ? {get: appGet} : {})}); return v.ok ? {ok: true, kind: "app", version: app.version, files: v.assets.map((a) => ({path: a.path, signed: a.signed}))} : v;});
+  return emStage(destDir, `${name}: `, log, async (stage) => {const v = await verifyAppRelease(app, {log, destDir: stage, ...(appGet ? {get: appGet} : {})}); if (!v.ok) return v; for (const a of v.assets) {const d = await versaoDivergente(a.path, app); if (d) return ko(d);} return {ok: true, kind: "app", version: app.version, files: v.assets.map((a) => ({path: a.path, signed: a.signed}))};});
 }

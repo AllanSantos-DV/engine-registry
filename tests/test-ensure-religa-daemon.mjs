@@ -8,7 +8,7 @@
 //   • `--dry-run` não derruba nem religa (o plano avisa que derrubaria e religaria); motor com `runtime.updatePath` não é trocado nem religado;
 //   • kind=cli que não é a casa nem o grafo (o vxk) é derrubado como antes e NÃO é religado;
 //   • o daemon novo que outro consumidor já subiu é reconhecido (nada lançado, anúncio intacto); o anúncio de um pid ainda vivo nunca é apagado, e o lançado que perde a corrida não vira falha;
-//   • o daemon que anuncia a versão com sufixo `+build` é aceito; o saudável que anuncia outra versão devolve ok:false com a razão e NÃO é morto;
+//   • o daemon que anuncia a versão com sufixo `+build` é aceito; o saudável que anuncia outra versão devolve ok:false com a razão e NÃO é morto, e o veredito vem no primeiro anúncio saudável, não no fim do prazo;
 //   • o anúncio de um pid vivo que ainda não responde o /health é esperado até o prazo, sem lançar um segundo daemon;
 //   • a troca que falha depois de o daemon cair religa a instalação ANTIGA e diz se subiu; se também não sobe, diz que o daemon NÃO está no ar;
 //   • a razão não leva o shutdownToken do runtime.json nem sequência de 24+ caracteres [A-Za-z0-9_-] (hexadecimal, base64, ?token=) do fim do boot.log (viram [omitido]); as outras linhas ficam, em até 5 linhas e 400 caracteres;
@@ -141,10 +141,13 @@ writeFileSync(join(aqui, '..', 'run', 'daemon.json'), JSON.stringify({ port: 1, 
 console.error('subindo com shutdownToken=segredo-do-shutdown');`),
   vazaHex: VAZA("console.error('chave ' + 'ab12'.repeat(16) + ' fim');"),
 });
+const anunciando = (expr) => SOBE.replace(/const version = (.*);/, `const version = ${expr};`);
 const fonteDe = (v2, v1 = SOBE) => (_nome, versao) => (versao === "1.0.0" ? v1 : FONTES[v2] ?? v2);
 
 const ler = (f) => { try { return readFileSync(f, "utf8"); } catch { return ""; } };
 const daemonJson = (home) => { try { return JSON.parse(readFileSync(join(home, "run", "daemon.json"), "utf8")); } catch { return null; } };
+/** Espera o anúncio do daemon `pid`; o teto de 30 s só evita pendurar, e uma máquina ocupada não pode derrubar o preparo. */
+const esperarAnuncio = async (home, pid) => { for (let i = 0; i < 300 && daemonJson(home)?.pid !== pid; i++) { await sleep(100); } return daemonJson(home)?.pid === pid; };
 const saude = async (home) => { const d = daemonJson(home); try { return (await fetch(`http://127.0.0.1:${d.port}/health`, { signal: AbortSignal.timeout(2000) })).status; } catch { return null; } };
 
 /** Instala a v1 e, com `vivoAntes`, sobe o daemon dela (cwd = bin, como o real) e espera o anúncio. */
@@ -161,8 +164,7 @@ async function preparar(nome, { v2 = "sobe", v1 = SOBE, vivoAntes = true, extraE
   if (vivoAntes) {
     const proc = spawn(process.execPath, [join(home, "bin", `${name}.mjs`)], { cwd: join(home, "bin"), windowsHide: true, stdio: "ignore" });
     pid1 = proc.pid; lancados.add(pid1);
-    for (let i = 0; i < 100 && daemonJson(home)?.pid !== pid1; i++) { await sleep(100); }
-    if (daemonJson(home)?.pid !== pid1) { throw new Error("o daemon v1 não anunciou"); }
+    if (!(await esperarAnuncio(home, pid1))) { throw new Error("o daemon v1 não anunciou"); }
   }
   const r2 = registry({ [name]: "1.1.0" }, { extra, fonte: fonteDe(v2, v1) });
   return { name, home, pid1, r2, bootLog: join(home, "run", "boot.log") };
@@ -305,7 +307,6 @@ console.log("\n== kind=cli que não é a casa nem o grafo: derrubado, não relig
 const motorDe = async (c) => (await resolverMotor(c.name, { manifest: c.r2.manifest })).engine;
 const entryDe = (c) => join(c.home, "bin", c.name + ".mjs");
 const lerJson = (f) => { try { return JSON.parse(readFileSync(f, "utf8")); } catch { return null; } };
-const esperarAnuncio = async (home, pid) => { for (let i = 0; i < 100 && daemonJson(home)?.pid !== pid; i++) { await sleep(100); } return daemonJson(home)?.pid === pid; };
 const subirComo = async (c, args, opts = {}) => {
   const p = spawn(process.execPath, args, { windowsHide: true, stdio: "ignore", ...opts });
   lancados.add(p.pid);
@@ -348,17 +349,28 @@ console.log("\n== o anúncio de um pid ainda vivo nunca é apagado; o lançado q
 
 console.log("\n== a versão anunciada: '+metadata' de semver não conta; versão diferente não mata o daemon saudável ==");
 {
-  const anunciando = (expr) => SOBE.replace(/const version = (.*);/, `const version = ${expr};`);
   const c = await preparar("sufixo", { v2: anunciando("$1 + '+build.7'") });
-  const r = await ensureCommand(c.name, { ...c.r2.opts, religarPrazoMs: 3000 });
+  const r = await ensureCommand(c.name, c.r2.opts);
   guardar(r);
   check("daemon que anuncia 1.1.0+build.7 é o religado da v1.1.0", r.ok && r.restarted?.ok === true && r.restarted.version === "1.1.0+build.7" && vivo(r.restarted.pid) && (await saude(c.home)) === 200, JSON.stringify(r));
   const d = await preparar("diverge", { v2: anunciando("'9.9.9'") });
-  const t0 = Date.now();
-  const rd = await ensureCommand(d.name, { ...d.r2.opts, religarPrazoMs: 1500 });
+  const rd = await ensureCommand(d.name, d.r2.opts);
   guardar(rd);
   check("versão realmente diferente: ok:false com a razão 'no ar mas anuncia vX, esperado vY' e o pid do daemon", rd.ok === false && rd.restarted?.ok === false && /o daemon está no ar mas anuncia v9\.9\.9, esperado v1\.1\.0/.test(rd.restarted.reason) && rd.restarted.pid > 0, JSON.stringify(rd.restarted));
-  check("o daemon saudável que anuncia outra versão não é morto: segue vivo e o /health responde", vivo(rd.restarted?.pid) && daemonJson(d.home)?.pid === rd.restarted?.pid && (await saude(d.home)) === 200 && Date.now() - t0 < 20000);
+  check("o daemon saudável que anuncia outra versão não é morto: segue vivo e o /health responde", vivo(rd.restarted?.pid) && daemonJson(d.home)?.pid === rd.restarted?.pid && (await saude(d.home)) === 200);
+}
+
+console.log("\n== a versão diferente é veredito do primeiro anúncio saudável, não do fim do prazo ==");
+{
+  const prazo = 120000;
+  const c = await preparar("diverge-cedo", { v2: anunciando("'9.9.9'") });
+  const rel = await derrubadoEInstalado(c, prazo);
+  const t0 = Date.now();
+  const r = await rel.religar("1.1.0");
+  const gasto = Date.now() - t0;
+  if (r?.pid) { lancados.add(r.pid); }
+  check("ok:false com as duas versões e o pid do daemon, que segue vivo e respondendo", r?.ok === false && /anuncia v9\.9\.9, esperado v1\.1\.0/.test(r.reason) && vivo(r.pid) && (await saude(c.home)) === 200, JSON.stringify(r));
+  check("o veredito veio quando o daemon anunciou, sem esperar o prazo inteiro", gasto < prazo / 2, `${gasto}ms para um prazo de ${prazo}ms`);
 }
 
 console.log("\n== pid vivo anunciado que ainda não responde o /health: espera, sem lançar um segundo daemon ==");

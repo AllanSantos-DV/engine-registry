@@ -37,9 +37,9 @@ const semMeta = (v) => String(v).replace(/^v/, "").replace(/\+.*$/, "");
  * Sobe o executável e espera o anúncio da `versao`; no prazo, ou se o processo morre, devolve a causa e o `bootLog`.
  * Daemon já no ar na `versao` (outro consumidor subiu durante a troca) é devolvido sem lançar nada; o anúncio de um pid vivo nunca é apagado e esse pid é esperado, não duplicado.
  * Sem o executável no disco (a troca apagou a instalação anterior) nada é lançado: `ausente:true`. Anúncio sem pid não permite saber quem é o filho: ninguém é encerrado e a razão diz isso.
- * A versão anunciada vale sem o sufixo `+metadata`; daemon saudável que anuncia outra versão devolve ok:false e continua vivo; o filho lançado que não é o anunciante (outro pid, de qualquer versão) é encerrado.
+ * A versão anunciada vale sem o sufixo `+metadata`; daemon saudável que anuncia outra versão devolve ok:false e continua vivo, no primeiro anúncio saudável e não no fim do prazo; o filho lançado que não é o anunciante (outro pid, de qualquer versão) é encerrado.
  * O prazo vale para a espera do pid anterior; o filho lançado espera ao menos `pisoMs`, de modo que o total fica em até prazo + piso.
- * `sondaMs` é o intervalo entre as sondagens do anúncio.
+ * `sondaMs` é o intervalo entre as sondagens do anúncio: o `/health` de um daemon de outro processo não tem evento a esperar.
  */
 async function subir(engine, versao, prazoMs, pisoMs, sondaMs) {
   const {homeDir, install, runtime} = engine;
@@ -53,15 +53,15 @@ async function subir(engine, versao, prazoMs, pisoMs, sondaMs) {
     const d = await discover(engine.name, {manifest});
     return d.ok ? {ok: true, pid: d.pid, version: String(d.version ?? versao ?? "").replace(/^v/, ""), bootLog} : null;
   };
-  const noAr = async () => {const o = await olhar(); return o && (!versao || semMeta(o.version) === semMeta(versao)) ? o : null;};
+  const certa = (o) => o && (!versao || semMeta(o.version) === semMeta(versao)) ? o : null;
   const fim = Date.now() + prazoMs;
   const esperar = async (segue, limite) => {
-    let up = await noAr();
-    for (; !up && segue() && Date.now() < limite; up = await noAr()) {await sleep(sondaMs);}
-    return up ?? noAr();
+    let o = await olhar();
+    for (; !o && segue() && Date.now() < limite; o = await olhar()) {await sleep(sondaMs);}
+    return certa(o ?? await olhar());
   };
-  const divergiu = async () => {const o = await olhar(); return o && (semMeta(o.version) === semMeta(versao) ? o : falha(`o daemon está no ar mas anuncia v${o.version}, esperado v${versao}${o.pid ? "" : "; o anúncio não traz pid: não encerrei ninguém"}`, o.pid));};
-  const ja = await noAr();
+  const divergiu = async () => {const o = await olhar(); return certa(o) ?? (o && falha(`o daemon está no ar mas anuncia v${o.version}, esperado v${versao}${o.pid ? "" : "; o anúncio não traz pid: não encerrei ninguém"}`, o.pid));};
+  const ja = certa(await olhar());
   if (ja) return ja;
   const anterior = readRuntime(engine)?.pid;
   if (anterior && alive(anterior)) {

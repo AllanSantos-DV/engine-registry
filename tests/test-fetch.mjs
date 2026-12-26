@@ -46,7 +46,7 @@ const tgzOf = (version) => {
 };
 const ENGINE_BODY = tgzOf("1.2.3");
 const engineSig = signBlob(ENGINE_BODY, owner.privateKeyHex);
-const APP_BODY = Buffer.from("conteudo-do-app");
+const APP_BODY = tgzOf("2.0.0");
 const appSig = signBlob(APP_BODY, owner.privateKeyHex);
 
 let seq = 0;

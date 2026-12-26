@@ -4,7 +4,7 @@
 import {mkdirSync, readFileSync, writeFileSync, statSync} from "node:fs";
 import {join} from "node:path";
 import {homedir} from "node:os";
-import {fetchBuf, descritorRecusado, expandHome} from "./provision.mjs";
+import {fetchBuf, descritorRecusado, expandHome, target} from "./provision.mjs";
 import {sha256, ko} from "./signature.mjs";
 
 export const DEFAULT_REGISTRY_URL = "https://raw.githubusercontent.com/AllanSantos-DV/engine-registry/main/manifest.json";
@@ -13,9 +13,7 @@ const CACHE_DIR = join(homedir(), ".engine-kit"), CACHE = join(CACHE_DIR, "manif
 // 6h
 const CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 
-export {expandHome};
-
-export const target = () => `${process.platform}-${process.arch}`;
+export {expandHome, target};
 
 /** Motivo da recusa quando o motor não tem build para esta máquina (`platforms` do descritor), ou null. */
 export const platformReason = ({name, platforms: p = []}, plat = target()) => p.length && !p.includes("any") && !p.includes(plat) ? `${name} não tem build para ${plat} (suporta: ${p.join(", ")})` : null;

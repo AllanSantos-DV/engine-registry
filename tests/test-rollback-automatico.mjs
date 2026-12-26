@@ -7,7 +7,7 @@ import "./_tmp.mjs";
 import { createServer } from "node:http";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
@@ -22,16 +22,17 @@ const check = (name, cond, detail = "") => { if (!cond) failures++; console.log(
 const HOME = join(ROOT, "motor");
 const owner = generateKeyPairHex();
 const TRUST_FILE = join(ROOT, "trust-home", "trust.json");
-const BOOM = { "1.1.0": "process.exit(1);\n", "1.3.0": 'writeFileSync(process.env.TRUST_FILE, "{ ilegível");\nprocess.exit(1);\n' };
+const SOME_A_ANTERIOR = 'for (const f of readdirSync(process.env.FAKE_HOME)) if (/^bin\\.old-/.test(f)) rmSync(join(process.env.FAKE_HOME, f), { recursive: true, force: true });\nprocess.exit(1);\n';
+const BOOM = { "1.1.0": "process.exit(1);\n", "1.3.0": 'writeFileSync(process.env.TRUST_FILE, "{ ilegível");\nprocess.exit(1);\n', "1.4.0": SOME_A_ANTERIOR };
 const motorDe = (version) => `
-import { writeFileSync } from "node:fs";
+import { readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 ${BOOM[version] ?? ""}writeFileSync(join(process.env.FAKE_HOME, "runtime.json"), JSON.stringify({ pid: process.pid, version: "${version}" }));
 setTimeout(() => process.exit(0), 8000);
 `;
 
 const artefatos = {};
-for (const version of ["1.0.0", "1.1.0", "1.2.0", "1.3.0"]) {
+for (const version of ["1.0.0", "1.1.0", "1.2.0", "1.3.0", "1.4.0"]) {
   const src = join(ROOT, `src-${version}`);
   mkdirSync(src, { recursive: true });
   writeFileSync(join(src, "package.json"), JSON.stringify({ name: "motor", version }));
@@ -88,6 +89,16 @@ let lancou = null;
 const sem = await ensure().catch((e) => { lancou = e; return null; });
 check("a v1.3.0 derruba o trust.json ao subir e não sobe: o ensure não lança e devolve a v1.2.0 no ar", lancou === null && sem?.available === true && sem.engine.installedVersion === "1.2.0" && instalada() === "1.2.0", lancou?.message ?? JSON.stringify(sem).slice(0, 300));
 check("o retorno ainda diz qual versão falhou", sem?.engine?.rolledBack?.version === "1.3.0", JSON.stringify(sem?.engine?.rolledBack));
+
+console.log("\n== a pasta anterior some antes da volta: o bin novo não é apagado ==");
+for (const f of [TRUST_FILE, `${TRUST_FILE}.bak`]) rmSync(f, { force: true });
+oferecida = "1.4.0";
+const logsSem = [];
+const orfa = await ensure((m) => logsSem.push(m));
+check("sem pasta anterior o ensure devolve available:false", orfa.available === false, JSON.stringify(orfa).slice(0, 300));
+check("o bin novo continua no disco, em vez de o motor ficar sem versão", existsSync(join(HOME, "bin", "package.json")) && instalada() === "1.4.0", existsSync(join(HOME, "bin")) ? "bin existe" : "bin sumiu");
+check("a razão diz que não há versão anterior e traz o caminho dela", /não há versão anterior/.test(orfa.reason ?? "") && /bin\.old-/.test(orfa.reason ?? "") && /saiu ao subir/.test(orfa.reason ?? ""), orfa.reason);
+check("o log não anuncia uma volta que não houve", !logsSem.some((m) => /voltei para/.test(m)), logsSem.join(" | "));
 
 registry.close();
 await new Promise((r) => setTimeout(r, 300));

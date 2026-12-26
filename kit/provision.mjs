@@ -163,17 +163,21 @@ let v; for (const a of lista){v = verificarAtestado({bundle: a?.bundle, digestHe
 const {repositorio, workflow, ref} = v.identidade, integradoEm = v.integradoEm.toISOString(); say(log, engine, `atestado Sigstore CONFERE (${repositorio}, ${workflow}, ${ref}, Rekor ${integradoEm})`); return {ok: true, signed: true, attested: true, integradoEm, atestado: {repositorio, workflow, ref, integradoEm}};
 }
 
+/** Chave `<plataforma>-<arquitetura>` desta máquina, a de `platforms` e de `install.byPlatform`. */
+export const target = () => `${process.platform}-${process.arch}`;
+
 /** Expande o `~` do começo de um caminho do manifest para o home do usuário. */
 export const expandHome = (p) => (p.startsWith("~") ? join(homedir(), p.slice(1).replace(/^[/\\]/, "")) : p);
 
 /**
- * O que o descritor declara de `home`, de `extractTo` (salvo com `semBin`) e de `runtime.runtimeFile` e difere do motor `emb` do manifest embarcado: o registry não move a pasta que o kit instala, troca e apaga nem o anúncio que o religar apaga.
+ * O que o descritor declara de `home`, de `extractTo` (salvo com `semBin`), de `runtime.runtimeFile` e de `runtime.updatePath` e difere do motor `emb` do manifest embarcado: o registry não move a pasta que o kit instala, troca e apaga, nem o anúncio que o religar apaga, nem o endereço do motor que recebe o token do updater.
+ * O `updatePath` é comparado letra a letra (rota de servidor, não caminho de arquivo). `shutdownPath` e `healthPath` não entram: já mudaram em motor publicado (vxk, mcp-gateway, vox-engine) e um kit com o embarcado antigo recusaria o motor novo.
  * @param {object} engine descritor resolvido, com `homeDir` texto.
  * @param {object=} emb o motor no manifest embarcado; sem ele nada é conferido.
  * @param {boolean=} semBin não confere o `extractTo`.
  * @returns {string|null} o que difere, com o valor declarado e o embarcado; null se nada difere.
  */
-export function desvioDoEmbarcado(engine, emb, semBin){if (!emb) return null; const d = [["home", expandHome(String(emb.home)), engine.homeDir], ["extractTo", {...emb.install, ...emb.install?.byPlatform?.[`${process.platform}-${process.arch}`]}.extractTo ?? "bin", engine.install?.extractTo ?? "bin"], ["runtime.runtimeFile", emb.runtime?.runtimeFile ?? "", `${engine.runtime?.runtimeFile ?? ""}`]].find(([, c, x], n) => (n != 1 || !semBin) && relative(c, x)); return d ? `${d[0]} "${d[2]}" difere do embarcado "${d[1]}"` : null;
+export function desvioDoEmbarcado(engine, emb, semBin){if (!emb) return null; const d = [["home", expandHome(String(emb.home)), engine.homeDir], ["extractTo", {...emb.install, ...emb.install?.byPlatform?.[target()]}.extractTo ?? "bin", engine.install?.extractTo ?? "bin"], ...["runtimeFile", "updatePath"].map((k) => [`runtime.${k}`, emb.runtime?.[k] ?? "", `${engine.runtime?.[k] ?? ""}`])].find(([, c, x], n) => (n != 1 || !semBin) && (n > 2 ? c !== x : relative(c, x))); return d ? `${d[0]} "${d[2]}" difere do embarcado "${d[1]}"` : null;
 }
 
 /** `p` (relativo a `home` ou absoluto) fica fora de `home`; o próprio `home` está dentro. */
@@ -188,7 +192,7 @@ const RUIM = /(^|[\\/])(?!\.\.?([\\/]|$))[^\\/]*[ .]([\\/]|$)|[\\/]$|:|(^|[\\/])
  * ou se casam com {@link RUIM}. O `runtimeFile` também não pode ser o `entry` nem ficar dentro da pasta do artefato (`extractTo`, que o swap troca; no self-managed com `extractTo` igual ao home só vale o `entry`).
  * Com `exigeEntry`, o `name` segue o schema (`^[a-z0-9][a-z0-9-]*$`) e vale o {@link fetchRefusal} (asset e versão semver): viram nome de arquivo e de pasta. `extractTo` não começa com `stage-` (o staging do `provision`).
  * O `entry` também fica dentro de `extractTo` (o `provision` o confere no staging), salvo no motor self-managed, que o kit não instala.
- * Motor do manifest embarcado: o `home`, o `runtime.runtimeFile` (ausente vale ausente) e, fora de `soCaminhos`, o `extractTo` (default `bin`) têm de ser os embarcados ({@link desvioDoEmbarcado}); o registry não move onde o kit troca, apaga e lê o anúncio.
+ * Motor do manifest embarcado: o `home`, o `runtime.runtimeFile` e o `runtime.updatePath` (ausente vale ausente) e, fora de `soCaminhos`, o `extractTo` (default `bin`) têm de ser os embarcados ({@link desvioDoEmbarcado}); o registry não move onde o kit troca, apaga e lê o anúncio, nem o endereço que recebe o token do updater.
  * `shutdownPath`, `updatePath` e `healthPath` (nulo vale como ausente) precisam ser caminho do servidor local: começam com um único `/` e não têm `@`, espaço nem `\` (senão o token mudaria de host ou de porta).
  * @param {object} engine descritor resolvido.
  * @param {boolean} [soCaminhos] confere só o `home`, o `runtimeFile` e os caminhos do servidor.
@@ -235,7 +239,7 @@ export function fetchRefusal(engine, dir, intoHome){const {assetName: a, version
 export async function fetchArtifact(engine, {log = () => {}, destDir: dir = process.cwd(), idleTimeoutMs, downloadTimeoutMs, fetcher = fetchBuf, trustedKeys, intoHome = false, sigstoreRaiz} = {}){const a = engine.assetName, recusa = fetchRefusal(engine, dir, intoHome) ?? mkdirRefusal(dir, engine); if (recusa) return recusa;
 
   // .part → rename: nunca entregar um caminho que aponta para download pela metade nem não conferido.
-const part = join(dir, `${a}.${randomUUID()}.part`); const dl = await downloadChecked(engine, part, {log, fetcher, idleMs: idleTimeoutMs ?? downloadTimeoutMs ?? 60000}), auth = dl.digest ? await verifyAuthenticity(engine, dl.digest, {log, fetcher, trustedKeys, sigstoreRaiz}).catch((e) => refuse(engine, e.message)) : dl; if (!auth.ok){dropFile(part); return auth;} const out = join(dir, a); try {renameSync(part, out);} catch (e){dropFile(part); return refuse(engine, `não consegui gravar ${out}: ${e?.message || e}`);} log(`[engine-kit] ${engine.name} v${engine.version} verificado em ${out}`); return {ok: true, path: out, version: engine.version, signed: auth.signed, ...atestadoDe(auth)};
+const part = join(dir, `${a}.${randomUUID()}.part`); const dl = await downloadChecked(engine, part, {log, fetcher, idleMs: idleTimeoutMs ?? downloadTimeoutMs ?? 60000}), auth = dl.digest ? await verifyAuthenticity(engine, dl.digest, {log, fetcher, trustedKeys, sigstoreRaiz}).catch((e) => refuse(engine, e.message)) : dl; if (!auth.ok){dropFile(part); return auth;} const out = join(dir, a); try {renameSync(part, out);} catch (e){dropFile(part); return refuse(engine, `não consegui gravar ${out}: ${e?.message || e}`);} log(`[engine-kit] ${engine.name} v${engine.version} verificado`); return {ok: true, path: out, version: engine.version, signed: auth.signed, ...atestadoDe(auth)};
 }
 
 /**

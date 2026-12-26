@@ -16,9 +16,9 @@
 // Exit code: 0 = tudo conciliado. 1 = há divergência (e `--fix` não foi passado) ou algo falhou. No `--fix --dry-run`: 0 = o --fix não faria nada, 1 = faria (ou há motor em ERRO).
 // `--dry-run` sem `--fix` é recusado; `--json --fix` só vale com `--dry-run`.
 // `--exit-por-erro`: o exit 1 do diagnóstico e do `--fix --dry-run` só vale para ERRO, ILEGÍVEL e ADULTERADO; motor AUSENTE, desatualizado e sobras saem com 0. No `--fix` de verdade a falha de uma ação segue com 1.
-import {rmSync} from "node:fs"; import {provision, autoUpdateEnabled} from "./provision.mjs";
+import {provision, autoUpdateEnabled} from "./provision.mjs";
 import {religador, aposReligar} from "./religar.mjs";
-import {diagnoseEngines, engineView, detailLines, decisaoDoFix, planoDoFix, DRY_RUN_SEM_FIX, JSON_FIX_SEM_DRY_RUN, SEM_ACAO} from "./diagnose.mjs";
+import {diagnoseEngines, engineView, detailLines, decisaoDoFix, planoDoFix, limparSobras, DRY_RUN_SEM_FIX, JSON_FIX_SEM_DRY_RUN, SEM_ACAO} from "./diagnose.mjs";
 import {firstContactKeys} from "./trust.mjs"; import {keysWithoutBackup, backupReminder} from "./key-backup.mjs";
 
 const args = process.argv.slice(2);
@@ -74,13 +74,7 @@ const lembrete = backupReminder(keysWithoutBackup());
 if (lembrete) {if (asJson) console.error(lembrete); else console.log(`\n${lembrete}`);}
 
 let sweepFail = 0; const plano = doFix ? planoDoFix(rows) : null; const sobras = doFix && !dryRun ? plano.sobras : [];
-if (sobras.length) {
-  console.log("\n-- limpando sobras de instalação interrompida e cache de conferência (--fix) --");
-  for (const p of sobras) {
-    try {rmSync(p, {recursive: true, force: true}); console.log(`  removido ${p}`);}
-    catch (e) {sweepFail++; console.log(` FALHA ${p} — ${e.message}`);}
-  }
-}
+if (sobras.length) {console.log("\n-- limpando sobras de instalação interrompida e cache de conferência (--fix) --"); sweepFail += limparSobras(rows, sobras);}
 if (doFix && !dryRun) for (const m of plano.recusas ?? []) {sweepFail++; console.log(` FALHA sobras — ${m}`);}
 
 const pending = rows.filter((r) => r.needsWork);

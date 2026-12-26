@@ -1,7 +1,7 @@
 // engine-kit/diagnose.mjs — diagnóstico SOMENTE LEITURA de vida e de ponteiro, usado pelo doctor.
 // Não sobe nem derruba o motor: lê o runtime que ele anuncia, pergunta o `/health` ao daemon vivo e lê o `cli.json`
 // que ele publica (CONTRATO-MOTOR §4). Nunca lança.
-import {existsSync, readFileSync, readdirSync, statSync} from "node:fs"; import {homedir} from "node:os";
+import {existsSync, readFileSync, readdirSync, rmSync, statSync} from "node:fs"; import {homedir} from "node:os";
 import {basename, dirname, isAbsolute, join, relative} from "node:path"; import {readRuntime} from "./lifecycle.mjs";
 import {resolve, platformReason} from "./resolve.mjs";
 import {satisfiesPin, installedVersion, hashTree, FILES_MANIFEST, LOCK_STALE_MS, SEMVER, autoUpdateEnabled, desvioDoEmbarcado} from "./provision.mjs";
@@ -101,13 +101,30 @@ export function leftovers(engine, manifest = bundled()) {
   const vivos = [bin, join(homeDir, `${engine.install.entry ?? ""}`)].map((p) => relative(homeDir, p).split(/[\\/]/)[0]);
   try {
     const pid = Number(readFileSync(lock, "utf8"));
-    if (Date.now() - statSync(lock).mtimeMs < LOCK_STALE_MS || (pid > 0 && alive(pid))) return {left: []};
+    if (Date.now() - statSync(lock).mtimeMs < LOCK_STALE_MS || alive(pid)) return {left: []};
   } catch { /* sem lock legível: nada indica instalação em curso */ }
   const ls = (dir, isLeft) => {try {return readdirSync(dir).filter(isLeft).map((n) => join(dir, n));} catch {return [];}};
   return {left: [
     ...ls(homeDir, (n) => !vivos.includes(n) && ((n.startsWith("stage-") && SEMVER.test(n.slice(6))) || (n.startsWith(asset) && n.endsWith(".part") && UUID.test(n.slice(asset.length, -5))))),
     ...ls(dirname(bin), (n) => n.startsWith(old) && /^\d+$/.test(n.slice(old.length)) && !alive(+n.slice(old.length))),
   ]};
+}
+
+/**
+ * Apaga as sobras do plano, relendo cada uma na hora (a mesma regra de {@link leftovers} e {@link staleVerify}): entre o diagnóstico e a remoção um `provision` pode ter tomado o lock e recriado o mesmo
+ * `stage-<semver>`, um `fetch` pode ter reescrito o cache de conferência e o pid de um `.old-` pode ter voltado a viver; o que não é mais sobra fica ("mantido"). Resta só o intervalo entre essa leitura e o `rmSync`:
+ * o `provision` é o único que cria o lock (`openSync(lock, "wx")`, helper não exportado do runtime), então o doctor só o lê.
+ * @param {object[]} rows linhas do diagnóstico que geraram `sobras`.
+ * @param {string[]} sobras caminhos do plano ({@link planoDoFix}).
+ * @returns {number} quantas remoções falharam.
+ */
+export function limparSobras(rows, sobras, log = console.log) {
+  let n = 0;
+  for (const p of sobras) {
+    const r = rows.find((x) => x.left?.includes(p)), ainda = (r ? leftovers(r.engine).left : staleVerify()).includes(p);
+    try {if (ainda) rmSync(p, {recursive: true, force: true}); log(`  ${ainda ? "removido" : "mantido (em uso)"} ${p}`);} catch (e) {n++; log(` FALHA ${p} — ${e.message}`);}
+  }
+  return n;
 }
 
 /** Hooks do neural-link no config global: um `_dispatcher-<Evento>.json` por evento (convenção do próprio motor, gravada pelo `install()`). */
@@ -156,11 +173,10 @@ export function verifyInstall(engine) {
   if (!hashes.length || !hashes.every((h) => typeof h === "string")) return {state: "ILEGÍVEL", detail: "registro de hashes inválido: esperava caminho → sha256"};
   let actual;
   try {actual = hashTree(bin);} catch (e) {return {state: "ILEGÍVEL", detail: `não consegui ler ${bin}: ${e.message}`};}
-  const missing = Object.keys(expected).filter((f) => !(f in actual));
-  const changed = Object.keys(expected).filter((f) => f in actual && actual[f] !== expected[f]);
+  const files = Object.keys(expected), missing = files.filter((f) => !(f in actual)), changed = files.filter((f) => f in actual && actual[f] !== expected[f]);
   return missing.length || changed.length
     ? {state: "ADULTERADO", detail: [...changed.map((f) => `alterado: ${f}`), ...missing.map((f) => `ausente: ${f}`)].join("; "), changed, missing}
-    : {state: "OK", detail: `${Object.keys(expected).length} arquivo(s) conferem`};
+    : {state: "OK", detail: `${files.length} arquivo(s) conferem`};
 }
 
 /**
@@ -189,28 +205,17 @@ export async function diagnoseEngines({only = null, local = false, verify = fals
     const inst = present ? installedVersion(join(engine.homeDir, engine.install.extractTo ?? "bin")) : null;
 
     let state, detail, semBuild;
-    if (engine.status === "self-managed") {
-      // O doctor não opina sobre a versão: olhar o disco pelo caminho do manifest daria "ausente" para um motor instalado em outro lugar.
-      state = "SELF-MANAGED"; detail = `v${engine.version} no registry — atualiza pelo próprio updater`;
-    } else if ((semBuild = platformReason(engine))) {
-      state = "SEM-BUILD"; detail = semBuild;
-    } else if (engine.status === "pending-release") {
-      state = "SEM-RELEASE"; detail = `v${engine.version} ainda sem release publicada`;
-    } else if (pin && inst === pin) {
-      state = "FIXADO"; detail = `v${pin} fixado (registry v${latest}) → engine-kit unpin ${name} volta a atualizar`;
-    } else if (!present) {
-      state = "AUSENTE"; detail = `baixar v${engine.version}`;
-    } else if (!inst) {
-      state = "ILEGÍVEL"; detail = "instalado, mas package.json ausente/corrompido → reprovisionar";
-    } else if (pin) {
-      state = "FORA DO PIN"; detail = `v${inst} → v${pin} fixada`;
-    } else if (satisfiesPin(inst, engine.version)) {
-      state = "OK"; detail = `v${inst} satisfaz o pin v${engine.version} → reusar`;
-    } else if (engine.runtime?.updatePath) {
-      state = "OK"; detail = `v${inst} (registry v${engine.version}) → o motor atualiza pelo próprio updater`;
-    } else {
-      state = "DESATUALIZADO"; detail = `v${inst} → v${engine.version}`;
-    }
+    // O doctor não opina sobre a versão: olhar o disco pelo caminho do manifest daria "ausente" para um motor instalado em outro lugar.
+    if (engine.status === "self-managed") {state = "SELF-MANAGED"; detail = `v${engine.version} no registry — atualiza pelo próprio updater`;}
+    else if ((semBuild = platformReason(engine))) {state = "SEM-BUILD"; detail = semBuild;}
+    else if (engine.status === "pending-release") {state = "SEM-RELEASE"; detail = `v${engine.version} ainda sem release publicada`;}
+    else if (pin && inst === pin) {state = "FIXADO"; detail = `v${pin} fixado (registry v${latest}) → engine-kit unpin ${name} volta a atualizar`;}
+    else if (!present) {state = "AUSENTE"; detail = `baixar v${engine.version}`;}
+    else if (!inst) {state = "ILEGÍVEL"; detail = "instalado, mas package.json ausente/corrompido → reprovisionar";}
+    else if (pin) {state = "FORA DO PIN"; detail = `v${inst} → v${pin} fixada`;}
+    else if (satisfiesPin(inst, engine.version)) {state = "OK"; detail = `v${inst} satisfaz o pin v${engine.version} → reusar`;}
+    else if (engine.runtime?.updatePath) {state = "OK"; detail = `v${inst} (registry v${engine.version}) → o motor atualiza pelo próprio updater`;}
+    else {state = "DESATUALIZADO"; detail = `v${inst} → v${engine.version}`;}
     let integrity;
     if (verify && inst && engine.status !== "self-managed" && !engine.runtime?.updatePath) {
       integrity = verifyInstall(engine);
