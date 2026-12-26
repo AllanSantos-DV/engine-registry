@@ -132,6 +132,17 @@ console.log("\n== --de-arquivo: link para dentro da instalação e caixa do stag
   check("arquivo de nome iniciado por `..` dentro de <home>/bin: recusado, arquivo intacto", p.ok === false && /apaga/.test(p.reason ?? "") && mantido(arqPonto, reg.artefatos["ori-ponto"].tgz), JSON.stringify(p));
 }
 
+console.log("\n== --de-pasta: junção para dentro da instalação ==");
+{
+  const reg = registry({ "ori-pj": "2.0.0" });
+  preinstalar("ori-pj", "1.0.0");
+  gravar(join(homeOf("ori-pj"), "bin"), "ori-pj.tgz", reg.artefatos["ori-pj"]);
+  const espelho = join(RUN, "espelho-junc"); symlinkSync(join(homeOf("ori-pj"), "bin"), espelho, "junction");
+  const i = await importCommand(documento([{ name: "ori-pj", version: "2.0.0" }]), { dePasta: espelho, bundled: reg.manifest });
+  const porNome = i.engines?.find(([m]) => m === "ori-pj")?.[1];
+  check("--de-pasta por junção para <home>/bin: recusado, instalação e arquivo intactos", i.ok === false && porNome?.ok === false && /apaga/.test(porNome.reason ?? "") && instalado("ori-pj") === "1.0.0" && existsSync(join(homeOf("ori-pj"), "bin", "ori-pj.tgz")), JSON.stringify(i));
+}
+
 console.log("\n== --de-arquivo: pastas vizinhas de bin e stage no home não são a instalação ==");
 {
   const reg = registry({ "ori-viz": "2.0.0" });
