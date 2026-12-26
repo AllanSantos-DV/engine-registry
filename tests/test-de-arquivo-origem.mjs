@@ -9,7 +9,7 @@
 //
 //   node tests/test-de-arquivo-origem.mjs
 import "./_tmp.mjs";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
@@ -111,6 +111,35 @@ console.log("\n== --de-arquivo: nunca dentro da instalação nem do staging do m
   const i = await importCommand(documento([{ name: "ori-pasta-bin", version: "2.0.0" }]), { dePasta: dentro, bundled: reg.manifest });
   const porNome = i.engines?.find(([m]) => m === "ori-pasta-bin")?.[1];
   check("--de-pasta dentro de <home>/bin: recusado, instalação intacta", i.ok === false && porNome?.ok === false && /apaga/.test(porNome.reason ?? "") && instalado("ori-pasta-bin") === "1.0.0", JSON.stringify(i));
+}
+
+console.log("\n== --de-arquivo: link para dentro da instalação e caixa do stage ==");
+{
+  const reg = registry({ "ori-junc": "2.0.0", "ori-caixa": "2.0.0", "ori-ponto": "2.0.0" });
+  const mantido = (arq, bytes) => Buffer.compare(ler(arq) ?? Buffer.alloc(0), bytes) === 0;
+  preinstalar("ori-junc", "1.0.0");
+  gravar(join(homeOf("ori-junc"), "bin"), "ori-junc.tgz", reg.artefatos["ori-junc"]);
+  const junc = join(RUN, "atalho-bin"); symlinkSync(join(homeOf("ori-junc"), "bin"), junc, "junction");
+  const j = await ensureDeArquivo("ori-junc", join(junc, "ori-junc.tgz"), reg.opts);
+  check("origem por junção para <home>/bin: recusada, instalação e arquivo intactos", j.ok === false && /apaga/.test(j.reason ?? "") && instalado("ori-junc") === "1.0.0" && mantido(join(homeOf("ori-junc"), "bin", "ori-junc.tgz"), reg.artefatos["ori-junc"].tgz), JSON.stringify(j));
+  preinstalar("ori-caixa", "1.0.0");
+  const arqCaixa = gravar(join(homeOf("ori-caixa"), "STAGE-2.0.0"), "ori-caixa.tgz", reg.artefatos["ori-caixa"]);
+  const c = await ensureDeArquivo("ori-caixa", arqCaixa, reg.opts);
+  check("origem em <home>/STAGE-<versão> (caixa diferente): recusada, arquivo intacto", c.ok === false && /apaga/.test(c.reason ?? "") && mantido(arqCaixa, reg.artefatos["ori-caixa"].tgz), JSON.stringify(c));
+  preinstalar("ori-ponto", "1.0.0");
+  const arqPonto = gravar(join(homeOf("ori-ponto"), "bin"), "..ori-ponto.tgz", reg.artefatos["ori-ponto"]);
+  const p = await ensureDeArquivo("ori-ponto", arqPonto, reg.opts);
+  check("arquivo de nome iniciado por `..` dentro de <home>/bin: recusado, arquivo intacto", p.ok === false && /apaga/.test(p.reason ?? "") && mantido(arqPonto, reg.artefatos["ori-ponto"].tgz), JSON.stringify(p));
+}
+
+console.log("\n== --de-arquivo: pastas vizinhas de bin e stage no home não são a instalação ==");
+{
+  const reg = registry({ "ori-viz": "2.0.0" });
+  for (const sub of ["bin-antigo", "binario", "stagex", "stage"]) {
+    const arq = gravar(join(homeOf("ori-viz"), sub), "ori-viz.tgz", reg.artefatos["ori-viz"]);
+    const plano = await planoDeArquivo("ori-viz", fetcherDeArquivo(arq), reg.opts);
+    check(`origem em <home>/${sub}: não é recusada no --dry-run, e o arquivo segue lá`, plano.ok === true && existsSync(arq), JSON.stringify(plano));
+  }
 }
 
 console.log("\n== origem em outro lugar: instala e não apaga a origem ==");

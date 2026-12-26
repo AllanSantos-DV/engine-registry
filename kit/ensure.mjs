@@ -9,7 +9,7 @@
 // Motor que não está no manifest deste pacote é recusado: sem a chave embarcada não há primeiro contato
 // verificável, e cair no TOFU calado seria justamente o buraco que o pacote fecha. Saída: atualizar o kit.
 // NUNCA lança: devolve { ok, reason } para o cli decidir o exit code.
-import {readFileSync, existsSync, createReadStream, statSync} from "node:fs"; import {basename, join, relative, isAbsolute, resolve as caminho} from "node:path";
+import {readFileSync, existsSync, createReadStream, statSync, realpathSync} from "node:fs"; import {basename, join, relative, isAbsolute, resolve as caminho} from "node:path";
 import {resolve, fill, target, expandHome, platformReason, DEFAULT_REGISTRY_URL} from "./resolve.mjs"; export {platformReason};
 import {provision, installedVersion, satisfiesPin, atestadoDe, fetchBuf} from "./provision.mjs";
 import {shutdown, stopEngine, readRuntime, readFreshRuntime} from "./lifecycle.mjs"; import {pinOf, setPin, rollbackReason} from "./trust.mjs";
@@ -164,7 +164,7 @@ export const recusaOrigem = ({origem} = {}) => {if (!origem) return null; const 
  * @param {object} engine descritor resolvido.
  * @returns {{ok:false, reason:string}|null}
  */
-export const recusaOrigemNoHome = ({origem} = {}, {name, homeDir, assetName, install}) => {if (!origem) return null; const [flag, p] = origem, id = (f) => {try {const s = statSync(f, {bigint: true}); return s.ino && `${s.dev}:${s.ino}`;} catch {}}, fonte = id(flag === "--de-pasta" ? join(p, assetName) : p), r = (d) => relative(d, caminho(p)), bin = r(join(homeDir, install.extractTo ?? "bin")); return fonte && fonte === id(join(homeDir, assetName)) || !bin.startsWith("..") && !isAbsolute(bin) || /^stage-/.test(r(homeDir)) ? {ok: false, reason: `${name}: ${flag} ${p} está em ${homeDir}, onde o kit grava e apaga: use uma cópia em outra pasta`} : null;};
+export const recusaOrigemNoHome = ({origem} = {}, {name, homeDir, assetName, install}) => {if (!origem) return null; const [flag, p] = origem, id = (f) => {try {const s = statSync(f, {bigint: true}); return s.ino && `${s.dev}:${s.ino}`;} catch {}}, fonte = id(flag === "--de-pasta" ? join(p, assetName) : p), real = (f) => {try {return realpathSync.native(f);} catch {return caminho(f);}}, r = (d) => relative(real(d), real(p)), bin = r(join(homeDir, install.extractTo ?? "bin")); return fonte && fonte === id(join(homeDir, assetName)) || !/^\.\.([\\/]|$)/.test(bin) && !isAbsolute(bin) || /^stage-/i.test(r(homeDir)) ? {ok: false, reason: `${name}: ${flag} ${p} está em ${homeDir}, onde o kit grava e apaga: use uma cópia em outra pasta`} : null;};
 
 /** `log` que não diz "baixando": o artefato sai do disco. */
 export const logDeDisco = (log = () => {}, de) => (m) => log(m.replace(/baixando \S+/, `lendo ${de} (sem baixar)`));
