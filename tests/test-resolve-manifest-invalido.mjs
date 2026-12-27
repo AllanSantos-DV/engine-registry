@@ -6,6 +6,9 @@
 //   node tests/test-resolve-manifest-invalido.mjs
 import "./_casa-isolada.mjs";
 import { createServer } from "node:http";
+import { readdirSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 
 const { resolve } = await import("../kit/resolve.mjs");
 
@@ -19,7 +22,8 @@ const registryUrl = `http://127.0.0.1:${server.address().port}/manifest.json`;
 const tenta = (opts = {}) => resolve("motor-x", { registryUrl, timeoutMs: 3000, ...opts }).then((r) => ({ r }), (e) => ({ lancou: e.message }));
 
 console.log("== manifest que não é manifest ==");
-for (const [rotulo, texto] of [["null", "null"], ["objeto sem engines", "{}"], ["engines que não é lista", '{"engines":"x"}']]) {
+const INVALIDOS = [["null", "null"], ["objeto sem engines", "{}"], ["engines que não é lista", '{"engines":"x"}'], ["item null em engines", '{"engines":[null]}']];
+for (const [rotulo, texto] of INVALIDOS) {
   corpo = texto;
   const { r, lancou } = await tenta();
   check(`${rotulo}: o resolve devolve ok:false e não lança`, lancou === undefined && r?.ok === false, lancou ?? JSON.stringify(r));
@@ -30,6 +34,24 @@ console.log("\n== o cache não é envenenado ==");
 corpo = JSON.stringify({ engines: [{ name: "motor-x", version: "1.0.0", kind: "daemon", summary: "x", home: "~/.motor-x", install: { type: "github-release", repo: "x/y", tag: "v{version}", asset: "m.tgz", checksum: "{asset}.sha256", extractTo: "bin", entry: "bin/m.mjs" }, runtime: { transport: "http", runtimeFile: "runtime.json" } }] });
 const { r: boa, lancou } = await tenta({ allowNetwork: true });
 check("depois de um manifest válido o motor resolve (nada inválido ficou em cache)", lancou === undefined && boa?.ok === true && boa.engine?.version === "1.0.0", lancou ?? JSON.stringify(boa).slice(0, 300));
+const valido = corpo;
+
+console.log("\n== resposta inválida com cache bom ==");
+for (const [rotulo, texto] of INVALIDOS) {
+  corpo = texto;
+  const { r, lancou: erro } = await tenta({ refresh: true });
+  check(`${rotulo}: o resolve usa o cache bom`, erro === undefined && r?.ok === true && r.engine?.version === "1.0.0", erro ?? JSON.stringify(r).slice(0, 200));
+}
+
+console.log("\n== cache que já está inválido no disco ==");
+corpo = valido;
+const casa = join(homedir(), ".engine-kit");
+const arquivoDoCache = join(casa, readdirSync(casa).find((n) => n.startsWith("manifest-")));
+for (const [rotulo, texto] of INVALIDOS) {
+  writeFileSync(arquivoDoCache, texto);
+  const { r, lancou: erro } = await tenta();
+  check(`${rotulo}: o cache é ignorado e o registry é consultado`, erro === undefined && r?.ok === true && r.offline === undefined && r.engine?.offline === false, erro ?? JSON.stringify(r).slice(0, 200));
+}
 
 server.close();
 console.log(`\n== ${failures === 0 ? "TUDO VERDE" : `${failures} FALHA(S)`} ==`);

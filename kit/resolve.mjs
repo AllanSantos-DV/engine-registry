@@ -24,7 +24,10 @@ export const fill = (tpl, vars) => String(tpl).replace(/\{(\w+)\}/g, (m, k) => (
 /** Cada registry tem o seu cache: o descritor de um registry próprio nunca serve ao público. */
 const cacheFile = (url) => (url === DEFAULT_REGISTRY_URL ? CACHE : join(CACHE_DIR, `manifest-${sha256(url, "hex").slice(0, 12)}.json`));
 
-function readCache(file){try {return {manifest: JSON.parse(readFileSync(file, "utf8")), stale: Date.now() - statSync(file).mtimeMs > CACHE_TTL_MS};} catch {return null;}}
+/** Lança se o JSON não for um manifest: o que o registry ou o cache entregam só vale depois disto. */
+function manifestDe(texto){const m = JSON.parse(texto); m.engines.map(({name}) => name); return m;}
+
+function readCache(file){try {return {manifest: manifestDe(readFileSync(file, "utf8")), stale: Date.now() - statSync(file).mtimeMs > CACHE_TTL_MS};} catch {return null;}}
 
 /**
  * Devolve o descritor do motor `name`, já com caminhos expandidos e URLs montadas.
@@ -46,7 +49,7 @@ let degraded = false, offline = false;
 const useCache = cached && !cached.stale && !refresh;
 
   // Com manifest entregue na mão ou cache fresco não se falou com o registry (offline).
-if (given){manifest = given; offline = true;} else if (useCache){manifest = cached.manifest; offline = true;} else {if (allowNetwork){try {manifest = JSON.parse(await fetchBuf(registryUrl, timeoutMs)); manifest.engines.map(Object);
+if (given || useCache){manifest = given || cached.manifest; offline = true;} else {if (allowNetwork){try {manifest = manifestDe(await fetchBuf(registryUrl, timeoutMs));
         // o cache é best-effort
 try {mkdirSync(CACHE_DIR, {recursive: true}); writeFileSync(cacheAt, JSON.stringify(manifest, null, 2));} catch {}} catch (e){if (!cached) return ko(`registry inacessível (${e.message}) e sem cache`);}} else if (!cached) return ko("sem cache do registry e rede desabilitada");
     // AQUI é a degradação real: sem rede (ou rede falhou) e o cache está vencido

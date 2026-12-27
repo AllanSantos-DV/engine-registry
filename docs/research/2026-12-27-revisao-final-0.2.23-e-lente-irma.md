@@ -17,6 +17,18 @@ Três leituras independentes (haiku, sem o pedido) sobre `main..develop`. Fontes
 - `fetcherDeArquivo` roteia por sufixo `.sha256`/`.sig`: nenhum motor do manifest usa outro template; falha fechada.
 - Fetch de app em memória: ver `2026-12-27-app-release-em-memoria-e-cli-nao-religavel.md`.
 
+## Revisão do diff final (`b397fbd..714225a`)
+
+Corrigidos:
+
+- `kit/resolve.mjs`: `{"engines":[null]}` passava pela conferência, ia para o cache e fazia o `resolve` lançar; `{}` com cache bom descartava o cache e dizia que o motor não existe; um cache já inválido no disco era lido como manifest. Cache e rede passam agora pela mesma conferência. Teste: `tests/test-resolve-manifest-invalido.mjs`.
+- `kit/sigstore.mjs`: o comentário de `conferirUsos` dizia que `keyUsage`/`extKeyUsage` ausente passa; o código recusa.
+
+Sem mudança, com a razão:
+
+- O lock da conferência do `--de-arquivo` é retomado por idade mesmo com o dono vivo: é a mesma política do `provision.lock` e é o que protege contra pid reaproveitado. A conferência é dry-run e não instala nem grava `trust.json`.
+- `engine-kit/cache/<versão>` fica vazia depois do dry-run: nenhum arquivo sobra, e a versão seguinte do kit a apaga.
+
 ## Pré-condições para ligar o atestado Sigstore em produção (código inativo hoje)
 
 1. A política de identidade (`kit/sigstore.mjs`, `identidadeDe`) precisa exigir a extensão Build Trigger (`.20`) numa lista de gatilhos aceitos e o runner (`.11`); sem isso um workflow `pull_request_target` que faz checkout do PR produz certificado aceito.
