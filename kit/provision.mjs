@@ -54,12 +54,13 @@ export function tarBinary({platform = process.platform, systemRoot = process.env
  * Extrai o .tgz sem bloquear o event loop (o heartbeat do lock do `provision` segue durante uma extração longa). Usa o `tar`
  * do sistema (presente por padrão no Windows 10 1803+, macOS e Linux). Se faltar, falha com razão EXPLÍCITA e acionável em vez
  * de um erro cru de spawn — nunca instala pela metade. Falha da extração leva o stderr do tar na razão. Artefato com qualquer link (simbólico ou físico) é recusado pela listagem, antes de extrair.
+ * Artefato com `package/package.json` (o layout do `npm pack`) é extraído sem o prefixo `package/`: o `fetch` e a instalação leem o artefato do mesmo jeito.
  * @param {string} tgz arquivo a extrair.
  * @param {string} dest pasta de destino.
  * @param {string[]} [tar] comando e argumentos fixos antes dos do tar (default `[tarBinary()]`; testes injetam um tar falso).
  * @returns {Promise<{ok:true} | {ok:false, reason:string}>} nunca lança.
  */
-export async function extractTgz(tgz, dest, tar = [tarBinary()]){const run = (args) => promisify(execFile)(tar[0], [...tar.slice(1), ...args], {windowsHide: true, maxBuffer: 1e9}); try {await run(["--version"]);} catch {return ko("`tar` não encontrado no PATH: instale-o para extrair o artefato.");} try {if (/^[lh]/m.test((await run(["-tvzf", tgz])).stdout)) return ko("link no artefato"); await run(["-xzf", tgz, "-C", dest]); return {ok: true};} catch (e){return ko(`extração (tar) falhou: ${e?.message || e}`);}
+export async function extractTgz(tgz, dest, tar = [tarBinary()]){const run = (args) => promisify(execFile)(tar[0], [...tar.slice(1), ...args], {windowsHide: true, maxBuffer: 1e9}); try {await run(["--version"]);} catch {return ko("`tar` não encontrado no PATH: instale-o para extrair o artefato.");} try {const l = (await run(["-tvzf", tgz])).stdout; if (/^[lh]/m.test(l)) return ko("link no artefato"); await run(["-xzf", tgz, "-C", dest, ...(/ package\/package\.json\s*$/m.test(l) ? ["--strip-components=1"] : [])]); return {ok: true};} catch (e){return ko(`extração (tar) falhou: ${e?.message || e}`);}
 }
 
 /**
@@ -170,14 +171,14 @@ export const target = () => `${process.platform}-${process.arch}`;
 export const expandHome = (p) => (p.startsWith("~") ? join(homedir(), p.slice(1).replace(/^[/\\]/, "")) : p);
 
 /**
- * O que o descritor declara de `home`, de `extractTo` (salvo com `semBin`), de `runtime.runtimeFile` e de `runtime.updatePath` e difere do motor `emb` do manifest embarcado: o registry não move a pasta que o kit instala, troca e apaga, nem o anúncio que o religar apaga, nem o endereço do motor que recebe o token do updater.
- * O `updatePath` é comparado letra a letra (rota de servidor, não caminho de arquivo). `shutdownPath` e `healthPath` não entram: já mudaram em motor publicado (vxk, mcp-gateway, vox-engine) e um kit com o embarcado antigo recusaria o motor novo.
+ * O que o descritor declara de `home`, de `extractTo` (salvo com `semBin`), de `runtime.runtimeFile` e, quando o embarcado tem valor, de `runtime.updatePath` e `runtime.shutdownPath`, e difere do motor `emb` do manifest embarcado: o registry não move a pasta que o kit instala, troca e apaga, nem o anúncio que o religar apaga, nem os endereços do motor que recebem o token (updater e desligamento).
+ * `updatePath` e `shutdownPath` são rotas de servidor, comparadas letra a letra (não caminho de arquivo); com o embarcado sem valor o campo fica livre, ainda sob a regra de caminho do servidor local do {@link descritorRecusado}: o motor que ganha o endereço depois não é recusado por um kit antigo. `healthPath` não entra: já mudou em motor publicado (o vox-engine o perdeu).
  * @param {object} engine descritor resolvido, com `homeDir` texto.
  * @param {object=} emb o motor no manifest embarcado; sem ele nada é conferido.
  * @param {boolean=} semBin não confere o `extractTo`.
  * @returns {string|null} o que difere, com o valor declarado e o embarcado; null se nada difere.
  */
-export function desvioDoEmbarcado(engine, emb, semBin){if (!emb) return null; const d = [["home", expandHome(String(emb.home)), engine.homeDir], ["extractTo", {...emb.install, ...emb.install?.byPlatform?.[target()]}.extractTo ?? "bin", engine.install?.extractTo ?? "bin"], ...["runtimeFile", "updatePath"].map((k) => [`runtime.${k}`, emb.runtime?.[k] ?? "", `${engine.runtime?.[k] ?? ""}`])].find(([, c, x], n) => (n != 1 || !semBin) && (n > 2 ? c !== x : relative(c, x))); return d ? `${d[0]} "${d[2]}" difere do embarcado "${d[1]}"` : null;
+export function desvioDoEmbarcado(engine, emb, semBin){if (!emb) return null; const d = [["home", expandHome(String(emb.home)), engine.homeDir], ["extractTo", {...emb.install, ...emb.install?.byPlatform?.[target()]}.extractTo ?? "bin", engine.install?.extractTo ?? "bin"], ...["runtimeFile", "updatePath", "shutdownPath"].map((k) => [`runtime.${k}`, emb.runtime?.[k] ?? "", `${engine.runtime?.[k] ?? ""}`])].find(([, c, x], n) => (n != 1 || !semBin) && (n > 2 ? c && c !== x : relative(c, x))); return d ? `${d[0]} "${d[2]}" difere do embarcado "${d[1]}"` : null;
 }
 
 /** `p` (relativo a `home` ou absoluto) fica fora de `home`; o próprio `home` está dentro. */
@@ -192,7 +193,7 @@ const RUIM = /(^|[\\/])(?!\.\.?([\\/]|$))[^\\/]*[ .]([\\/]|$)|[\\/]$|:|(^|[\\/])
  * ou se casam com {@link RUIM}. O `runtimeFile` também não pode ser o `entry` nem ficar dentro da pasta do artefato (`extractTo`, que o swap troca; no self-managed com `extractTo` igual ao home só vale o `entry`).
  * Com `exigeEntry`, o `name` segue o schema (`^[a-z0-9][a-z0-9-]*$`) e vale o {@link fetchRefusal} (asset e versão semver): viram nome de arquivo e de pasta. `extractTo` não começa com `stage-` (o staging do `provision`).
  * O `entry` também fica dentro de `extractTo` (o `provision` o confere no staging), salvo no motor self-managed, que o kit não instala.
- * Motor do manifest embarcado: o `home`, o `runtime.runtimeFile` e o `runtime.updatePath` (ausente vale ausente) e, fora de `soCaminhos`, o `extractTo` (default `bin`) têm de ser os embarcados ({@link desvioDoEmbarcado}); o registry não move onde o kit troca, apaga e lê o anúncio, nem o endereço que recebe o token do updater.
+ * Motor do manifest embarcado: o `home`, o `runtime.runtimeFile` e, fora de `soCaminhos`, o `extractTo` (default `bin`) têm de ser os embarcados, e o `runtime.updatePath` e o `runtime.shutdownPath` também quando o embarcado os tem ({@link desvioDoEmbarcado}); o registry não move onde o kit troca, apaga e lê o anúncio, nem os endereços que recebem o token.
  * `shutdownPath`, `updatePath` e `healthPath` (nulo vale como ausente) precisam ser caminho do servidor local: começam com um único `/` e não têm `@`, espaço nem `\` (senão o token mudaria de host ou de porta).
  * @param {object} engine descritor resolvido.
  * @param {boolean} [soCaminhos] confere só o `home`, o `runtimeFile` e os caminhos do servidor.

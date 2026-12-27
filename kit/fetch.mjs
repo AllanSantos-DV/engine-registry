@@ -58,7 +58,7 @@ const versaoDoPe = (fd) => {const h = ler(fd, 0, 4096), pe = h.readUInt32LE(60),
  * A assinatura prova quem publicou o artefato, não qual versão ele é: uma release antiga legitimamente assinada passaria. A versão sai dos bytes do próprio artefato,
  * que a assinatura cobre, sem executá-lo: `.tgz` pelo `package.json` extraído (o `provision` faz a mesma conferência ao instalar; o hash do marcador de extração é calculado em fluxo),
  * `.zip` pelo nome do wheel no diretório central, `.whl` pelo `<dist>-<versão>.dist-info/` do próprio wheel, `.exe` pelo `ProductVersion` do PE. Zip, wheel ou exe sem versão legível é recusado; instalador de outro formato fica como veio.
- * O `package.json` do `.tgz` vale na raiz ou em `package/` (o prefixo do `npm pack`).
+ * O `package.json` do `.tgz` vale na raiz ou em `package/` (o prefixo do `npm pack`): o `extractTgz` leva esse layout para a raiz, o mesmo que o `provision` instala.
  * @param {string} arquivo artefato já gravado.
  * @param {{name:string, version:string}} engine motor ou app, com a versão que o descritor pede.
  * @returns {Promise<string|null>} o motivo da recusa, ou null se confere. Lança se não consegue ler o artefato.
@@ -72,9 +72,9 @@ export async function versaoDivergente(arquivo, engine) {
   else {
     const dir = join(verifyRoot(), `${engine.name}-${engine.version}`), marker = join(dir, ".sha256"), hash = (await digestDe(arquivo)).toString("hex");
     let feito = false;
-    try {feito = readFileSync(marker, "utf8") === hash;} catch { /* sem marcador: extrai */}
+    try {feito = readFileSync(marker, "utf8") === hash && !!installedVersion(dir);} catch { /* sem marcador: extrai */}
     if (!feito) {rmTree(dir); mkdirSync(dir, {recursive: true}); const ex = await extractTgz(arquivo, dir); if (!ex.ok) {rmTree(dir); return `${engine.name}: ${ex.reason}`;} writeFileSync(marker, hash);}
-    got = installedVersion(dir) ?? installedVersion(join(dir, "package"));
+    got = installedVersion(dir);
   }
   return got === engine.version ? null : `${engine.name}: o artefato diz v${got ?? "? (versão ausente/ilegível)"} e o registry pede v${engine.version} → ABORT (arquivo removido)`;
 }
