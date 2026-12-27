@@ -23,7 +23,7 @@ const HOME = join(ROOT, "motor");
 const owner = generateKeyPairHex();
 const TRUST_FILE = join(ROOT, "trust-home", "trust.json");
 const SOME_A_ANTERIOR = 'for (const f of readdirSync(process.env.FAKE_HOME)) if (/^bin\\.old-/.test(f)) rmSync(join(process.env.FAKE_HOME, f), { recursive: true, force: true });\nprocess.exit(1);\n';
-const BOOM = { "1.1.0": "process.exit(1);\n", "1.3.0": 'writeFileSync(process.env.TRUST_FILE, "{ ilegível");\nprocess.exit(1);\n', "1.4.0": SOME_A_ANTERIOR };
+const BOOM = { "1.1.0": "process.exit(1);\n", "1.3.0": 'writeFileSync(process.env.TRUST_FILE, "{ ilegível");\nprocess.exit(1);\n', "1.4.0": SOME_A_ANTERIOR, "1.5.0": "process.exit(1);\n" };
 const motorDe = (version) => `
 import { readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -32,7 +32,7 @@ setTimeout(() => process.exit(0), 8000);
 `;
 
 const artefatos = {};
-for (const version of ["1.0.0", "1.1.0", "1.2.0", "1.3.0", "1.4.0"]) {
+for (const version of ["1.0.0", "1.1.0", "1.2.0", "1.3.0", "1.4.0", "1.5.0"]) {
   const src = join(ROOT, `src-${version}`);
   mkdirSync(src, { recursive: true });
   writeFileSync(join(src, "package.json"), JSON.stringify({ name: "motor", version }));
@@ -99,6 +99,12 @@ check("sem pasta anterior o ensure devolve available:false", orfa.available === 
 check("o bin novo continua no disco, em vez de o motor ficar sem versão", existsSync(join(HOME, "bin", "package.json")) && instalada() === "1.4.0", existsSync(join(HOME, "bin")) ? "bin existe" : "bin sumiu");
 check("a razão diz que não há versão anterior e traz o caminho dela", /não há versão anterior/.test(orfa.reason ?? "") && /bin\.old-/.test(orfa.reason ?? "") && /saiu ao subir/.test(orfa.reason ?? ""), orfa.reason);
 check("o log não anuncia uma volta que não houve", !logsSem.some((m) => /voltei para/.test(m)), logsSem.join(" | "));
+
+console.log("\n== a volta também não sobe: o retorno ainda diz que a versão nova falhou ==");
+oferecida = "1.5.0";
+const dupla = await ensure();
+check("a v1.5.0 não sobe e a v1.4.0 de volta também não: available:false", dupla.available === false, JSON.stringify(dupla).slice(0, 300));
+check("o retorno diz qual versão falhou mesmo assim", dupla.rolledBack?.version === "1.5.0", JSON.stringify(dupla.rolledBack));
 
 registry.close();
 await new Promise((r) => setTimeout(r, 300));
