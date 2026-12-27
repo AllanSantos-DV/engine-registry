@@ -14,7 +14,7 @@
 //   node tests/test-ensure-de-arquivo-dry-run.mjs
 import "./_tmp.mjs";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
@@ -115,10 +115,10 @@ console.log("\n== a pasta temporária nunca sobrevive à rodada ==");
   const antes = lista();
   for (const [rotulo, arq] of rodadas) {
     const r = await plano("dry-sobra", reg, arq);
-    check(`${rotulo}: ${r.ok ? "plano conferido" : "recusa"} e o tmpdir segue com as mesmas ${antes.length} entradas`, r.ok === (rotulo === "sucesso") && lista().join() === antes.join(), `${lista().length} entradas; ${r.reason ?? ""}`);
+    check(`${rotulo}: ${r.ok ? "plano conferido" : "recusa"} e o tmpdir segue com as mesmas ${antes.length} entradas`, r.ok === (rotulo === "sucesso") && lista().join() === antes.join() && arquivos(LOCAL).length === 0, `${lista().length} entradas; ${r.reason ?? ""}`);
   }
   const lancou = await planoDeArquivo("dry-sobra", quebra, reg.opts);
-  check("fetcher que lança no meio: recusa sem lançar, e sem sobra", lancou.ok === false && lista().join() === antes.join(), JSON.stringify(lancou));
+  check("fetcher que lança no meio: recusa sem lançar, e sem sobra", lancou.ok === false && lista().join() === antes.join() && arquivos(LOCAL).length === 0, JSON.stringify(lancou));
   console.log(`  tmpdir: ${antes.length} entradas antes, ${lista().length} depois das 5 rodadas (${lista().length - antes.length} novas)`);
 }
 
@@ -157,6 +157,34 @@ console.log("\n== a mesma pasta em toda rodada ==");
   const r4 = await emCurso;
   check("liberado o lock, a conferência segue e confere", r4.conferido === true && !existsSync(lock), JSON.stringify(r4));
   rmSync(join(cache, "99.0.0"), { recursive: true, force: true });
+
+  const emUsoVelha = join(cache, "0.0.2");
+  mkdirSync(join(emUsoVelha, "conferir-outro"), { recursive: true });
+  writeFileSync(join(emUsoVelha, "conferir-outro.lock"), String(process.pid));
+  const r5 = await conferir();
+  check("pasta de versão anterior com conferência em curso fica", r5.conferido === true && existsSync(join(emUsoVelha, "conferir-outro")), JSON.stringify(r5));
+  rmSync(emUsoVelha, { recursive: true, force: true });
+
+  if (process.platform === "win32") {
+    // o cwd de outro processo dentro da pasta é o que o Windows recusa apagar
+    let preso;
+    const base = fetcherDeArquivo(arq);
+    const prende = Object.assign(async (...a) => {
+      if (!preso) {
+        mkdirSync(join(pasta, "preso"), { recursive: true });
+        preso = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], { cwd: join(pasta, "preso"), windowsHide: true, stdio: "ignore" });
+        await new Promise((ok) => preso.once("spawn", ok));
+      }
+      return base(...a);
+    }, base);
+    const r6 = await planoDeArquivo("dry-fixa", prende, reg.opts).catch((e) => ({ lancou: e.message }));
+    check("pasta que não dá para apagar: recusa com o caminho, sem lançar, e sem lock preso", r6.ok === false && r6.reason.includes(pasta) && !existsSync(lock), JSON.stringify(r6));
+    const saiu = new Promise((ok) => preso.once("exit", ok));
+    preso.kill();
+    await saiu;
+    const r7 = await conferir();
+    check("liberada a pasta, a rodada seguinte apaga a sobra e confere", r7.conferido === true && !existsSync(pasta), JSON.stringify(r7));
+  }
 }
 
 console.log("\n== recusas: o artefato que o ensure recusaria ==");

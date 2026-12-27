@@ -12,7 +12,7 @@ Agora a pasta é `engine-kit/cache/<versão do kit>/conferir-<motor>` sob o `LOC
 
 Medido em `tests/test-ensure-de-arquivo-dry-run.mjs`: 0 arquivos no cache depois da primeira rodada e 0 depois da segunda; o `tmpdir` fica com as mesmas entradas em sucesso, recusa e fetcher que lança. O teste falhou em 6 casos antes da mudança.
 
-Reusados: `ownVersion` (`kit/update.mjs`), `alive` e `verifyRoot` (`kit/diagnose.mjs`), `dropFile` e `dropStaleLock` (`kit/trust.mjs`), `LOCK_STALE_MS` (`kit/provision.mjs`). O `claimLock` do `provision` não foi exportado porque o fecho do runtime não tem folga. Teto do ferramental: 180450 → 181760, medido.
+Reusados: `ownVersion` (`kit/update.mjs`), `alive` e `verifyRoot` (`kit/diagnose.mjs`), `dropFile` e `dropStaleLock` (`kit/trust.mjs`), `LOCK_STALE_MS` (`kit/provision.mjs`). O `claimLock` do `provision` não foi exportado porque o fecho do runtime não tem folga. Teto do ferramental: 180450 → 182159, medido. A revisão do diff pediu três ajustes, cada um com caso no mesmo teste: a falha ao apagar a pasta vira recusa com o caminho (`planoDeArquivo` não lança), a pasta de versão anterior em uso fica, e `EPERM` persistente no lock falha em segundos.
 
 ## Entrada da casa-de-embeddings 0.3.18, a aplicar quando o artefato assinado chegar
 
