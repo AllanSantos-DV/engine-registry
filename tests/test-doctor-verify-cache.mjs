@@ -33,7 +33,7 @@ mkdirSync(velho, { recursive: true }); writeFileSync(join(velho, ".sha256"), "x"
 writeFileSync(arquivoVelho, "x");
 mkdirSync(fresco, { recursive: true }); writeFileSync(join(fresco, ".sha256"), "x");
 const passado = new Date(Date.now() - 10 * 60 * 1000);
-utimesSync(velho, passado, passado); utimesSync(arquivoVelho, passado, passado);
+utimesSync(join(velho, ".sha256"), passado, passado); utimesSync(velho, passado, passado); utimesSync(arquivoVelho, passado, passado);
 
 const run = (extra) => new Promise((resolve) => {
   const p = spawn(process.execPath, ["kit/doctor.mjs", "--registry-url", registryUrl, "--engine", "vxk", ...extra], {

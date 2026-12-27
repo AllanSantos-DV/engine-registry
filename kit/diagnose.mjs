@@ -4,7 +4,7 @@
 import {existsSync, readFileSync, readdirSync, rmSync, statSync} from "node:fs"; import {homedir} from "node:os";
 import {basename, dirname, isAbsolute, join, relative} from "node:path"; import {readRuntime} from "./lifecycle.mjs";
 import {resolve, platformReason} from "./resolve.mjs";
-import {satisfiesPin, installedVersion, hashTree, FILES_MANIFEST, LOCK_STALE_MS, SEMVER, autoUpdateEnabled, desvioDoEmbarcado} from "./provision.mjs";
+import {satisfiesPin, installedVersion, binDirOf, hashTree, FILES_MANIFEST, LOCK_STALE_MS, SEMVER, autoUpdateEnabled, desvioDoEmbarcado} from "./provision.mjs";
 import {pinOf, readTrust, firstContactKeys, failedVersions, lc} from "./trust.mjs";
 
 export const alive = (pid) => {
@@ -72,7 +72,7 @@ export function pointerOf(engine) {
   const paths = Object.entries(data).filter(([, v]) => typeof v === "string" && isAbsolute(v));
   const missing = paths.filter(([, v]) => !existsSync(v)).map(([k]) => k);
   if (missing.length) {return {state: "QUEBRADO", detail: `aponta para caminho inexistente: ${missing.join(", ")}`};}
-  const binDir = join(engine.homeDir, engine.install.extractTo ?? "bin");
+  const binDir = binDirOf(engine);
   const outside = paths.filter(([k, v]) => {
     const rel = relative(binDir, v);
     return k !== "node" && (rel.startsWith("..") || isAbsolute(rel));
@@ -88,6 +88,7 @@ const bundled = () => JSON.parse(readFileSync(new URL("../manifest.json", import
  * Sobras que o `provision` deixa quando extração, swap ou remoção falham, só pelos nomes exatos que ele grava: `stage-<semver>` e `<asset>.<uuid>.part` no home,
  * `<bin>.old-<pid>` ao lado do bin. Com `provision.lock` fresco há instalação em curso: nada é sobra.
  * O `.old-<pid>` só é sobra se o pid do nome morreu: o `ensureEngine` guarda a versão anterior ali, sem lock, até o motor novo responder, e a volta precisa dela. Pid morto é sobra mesmo que um consumidor de `provision` com `keepPrevious` ainda quisesse a pasta.
+ * Quando a volta falha, o `ensureEngine` renomeia essa pasta para `<bin>.old-<pid>.guardada`: o nome não é só dígitos depois de `.old-`, então nunca entra aqui, e a única cópia boa fica até o dono a mover ou apagar.
  * O descritor do registry não é confiável para caminhos: motor do manifest embarcado cujo home ou `extractTo`, no registry, difere do embarcado não é varrido (`recusa` diz por quê).
  * A pasta de instalação e a da entrada viva nunca são sobra, mesmo com nome de sobra.
  * @param {object} engine descritor resolvido.
@@ -95,7 +96,7 @@ const bundled = () => JSON.parse(readFileSync(new URL("../manifest.json", import
  * @returns {{left:string[], recusa?:string}}
  */
 export function leftovers(engine, manifest = bundled()) {
-  const {name, homeDir} = engine, bin = join(homeDir, engine.install.extractTo ?? "bin"), lock = join(homeDir, "provision.lock"), asset = `${engine.assetName}.`, old = `${basename(bin)}.old-`;
+  const {name, homeDir} = engine, bin = binDirOf(engine), lock = join(homeDir, "provision.lock"), asset = `${engine.assetName}.`, old = `${basename(bin)}.old-`;
   const desvio = desvioDoEmbarcado(engine, manifest.engines?.find((x) => x.name === name));
   if (desvio) return {left: [], recusa: `${name}: ${desvio}: as sobras não foram varridas`};
   const vivos = [bin, join(homeDir, `${engine.install.entry ?? ""}`)].map((p) => relative(homeDir, p).split(/[\\/]/)[0]);
@@ -147,15 +148,19 @@ export const SEM_ACAO = ["OK", "SELF-MANAGED", "FIXADO", "SEM-BUILD", "SEM-RELEA
 /** Raiz estável das conferências de artefato; o `verify-release` põe aqui o asset baixado. */
 export const verifyRoot = () => join(process.env.LOCALAPPDATA || join(homedir(), ".cache"), "engine-kit", "verify");
 
+/** Maior mtime de `p` e de tudo sob ele: o tar escreve fundo na árvore sem tocar a pasta de cima, então só o mtime dela não diz se há extração em curso. */
+const maisNovo = (p) => {const s = statSync(p); return s.isDirectory() ? Math.max(s.mtimeMs, ...readdirSync(p).map((n) => maisNovo(join(p, n)))) : s.mtimeMs;};
+
 /**
- * Entradas do cache de conferência (`verifyRoot`) mais velhas que o lock de instalação: um `fetch` em curso escreve agora, e o cache se refaz sob demanda.
+ * Entradas do cache de conferência (`verifyRoot`) cuja árvore inteira é mais velha que o lock de instalação: um `fetch` em curso escreve agora, e o cache se refaz sob demanda.
+ * Entrada que some ou não abre durante a leitura fica (não é dada como velha).
  * @returns {string[]} caminhos a remover.
  */
 export function staleVerify(now = Date.now()) {
   const root = verifyRoot();
   let names;
   try {names = readdirSync(root);} catch {return [];}
-  return names.map((n) => join(root, n)).filter((p) => {try {return now - statSync(p).mtimeMs > LOCK_STALE_MS;} catch {return false;}});
+  return names.map((n) => join(root, n)).filter((p) => {try {return now - maisNovo(p) > LOCK_STALE_MS;} catch {return false;}});
 }
 
 /**
@@ -165,7 +170,7 @@ export function staleVerify(now = Date.now()) {
  * @returns {{state:"OK"|"ADULTERADO"|"SEM-REGISTRO"|"ILEGÍVEL", detail:string, changed?:string[], missing?:string[]}}
  */
 export function verifyInstall(engine) {
-  const bin = join(engine.homeDir, engine.install.extractTo ?? "bin");
+  const bin = binDirOf(engine);
   let expected;
   try {expected = JSON.parse(readFileSync(join(bin, FILES_MANIFEST), "utf8"));}
   catch (e) {return e.code === "ENOENT" ? {state: "SEM-REGISTRO", detail: "instalação anterior ao registro de hashes: reprovisionar para poder conferir"} : {state: "ILEGÍVEL", detail: `registro de hashes corrompido: ${e.message}`};}
@@ -202,7 +207,7 @@ export async function diagnoseEngines({only = null, local = false, verify = fals
     if (!r.ok) {rows.push({name, state: "ERRO", detail: r.reason}); continue;}
 
     const engine = r.engine; const present = existsSync(join(engine.homeDir, engine.install.entry));
-    const inst = present ? installedVersion(join(engine.homeDir, engine.install.extractTo ?? "bin")) : null;
+    const inst = present ? installedVersion(binDirOf(engine)) : null;
 
     let state, detail, semBuild;
     // O doctor não opina sobre a versão: olhar o disco pelo caminho do manifest daria "ausente" para um motor instalado em outro lugar.
