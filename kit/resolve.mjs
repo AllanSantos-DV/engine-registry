@@ -46,7 +46,7 @@ let degraded = false, offline = false;
 const useCache = cached && !cached.stale && !refresh;
 
   // Com manifest entregue na mão ou cache fresco não se falou com o registry (offline).
-if (given){manifest = given; offline = true;} else if (useCache){manifest = cached.manifest; offline = true;} else {if (allowNetwork){try {manifest = JSON.parse(await fetchBuf(registryUrl, timeoutMs));
+if (given){manifest = given; offline = true;} else if (useCache){manifest = cached.manifest; offline = true;} else {if (allowNetwork){try {manifest = JSON.parse(await fetchBuf(registryUrl, timeoutMs)); manifest.engines.map(Object);
         // o cache é best-effort
 try {mkdirSync(CACHE_DIR, {recursive: true}); writeFileSync(cacheAt, JSON.stringify(manifest, null, 2));} catch {}} catch (e){if (!cached) return ko(`registry inacessível (${e.message}) e sem cache`);}} else if (!cached) return ko("sem cache do registry e rede desabilitada");
     // AQUI é a degradação real: sem rede (ou rede falhou) e o cache está vencido
