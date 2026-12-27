@@ -41,7 +41,7 @@ const semMeta = (v) => String(v).replace(/^v/, "").replace(/\+.*$/, "");
  * O prazo vale para a espera do pid anterior; o filho lançado espera ao menos `pisoMs`, de modo que o total fica em até prazo + piso.
  * `sondaMs` é o intervalo entre as sondagens do anúncio: o `/health` de um daemon de outro processo não tem evento a esperar.
  */
-async function subir(engine, versao, prazoMs, pisoMs, sondaMs) {
+export async function subir(engine, versao, prazoMs, pisoMs, sondaMs) {
   const {homeDir, install, runtime} = engine;
   const entry = join(homeDir, install.entry);
   const bootLog = join(homeDir, "run", "boot.log");
@@ -71,7 +71,7 @@ async function subir(engine, versao, prazoMs, pisoMs, sondaMs) {
   }
   if (!existsSync(entry)) {return {...falha(`${install.entry} não existe mais em ${homeDir}: não lancei nada`), ausente: true};}
   const anuncio = readRuntime(engine);
-  if (!(anuncio?.pid && alive(anuncio.pid))) {rmSync(join(homeDir, runtime.runtimeFile), {force: true});}
+  if (!(anuncio?.pid && alive(anuncio.pid))) {try {rmSync(join(homeDir, runtime.runtimeFile), {force: true});} catch (e) {return falha(`não consegui apagar o anúncio velho ${runtime.runtimeFile} (${e.code || e.message}): não lancei nada`);}}
   const opts = {cwd: dirname(entry), env: {...process.env, NODE_OPTIONS: "", COPILOT_SDK_PATH: ""}};
   let boot;
   try {boot = /\.[cm]?js$/.test(entry) ? launchDetached(process.execPath, bootLog, [entry], opts) : launchDetached(entry, bootLog, [], opts);}
