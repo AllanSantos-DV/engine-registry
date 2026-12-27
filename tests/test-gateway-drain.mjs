@@ -33,7 +33,7 @@ const home = process.env.FAKE_HOME, mode = process.env.FAKE_MODE;
 const emCurso = new Promise((r) => setTimeout(r, Number(process.env.FAKE_CALL_MS || 800))).then(() => writeFileSync(join(home, 'em-curso-terminou'), 'ok'));
 http.createServer((req, res) => {
   if (mode === 'alheio') { if (req.url !== '/health') { writeFileSync(join(home, 'pedido-alheio'), req.method + ' ' + req.url + ' ' + (req.headers.authorization || '')); } res.writeHead(404).end(); return; }
-  if (req.url === '/health') { res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ name: 'mcp-gateway', status: 'ok' })); return; }
+  if (req.url === '/health') { res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ name: 'mcp-gateway', status: mode === 'iniciando' ? 'starting' : 'ok' })); return; }
   if (req.url !== '/admin/drain' || req.method !== 'POST' || mode === 'sem-rota') { res.writeHead(404).end(); return; }
   if (req.headers.authorization !== 'Bearer ${TOKEN}') { res.writeHead(401).end(); return; }
   if (mode === 'contrato') {
@@ -133,6 +133,28 @@ console.log("== onBeforeReplace do mcp-gateway: drenar antes de sinalizar ==\n")
   check("porta que não responde como o gateway: o pid não é sinalizado e o log diz por quê", g.proc.exitCode === null && g.proc.signalCode === null && logs.some((m) => m.includes("não responde como o gateway")), logs.join(" | "));
   g.proc.kill();
   await g.exitCode;
+}
+
+{
+  const g = await subir("iniciando");
+  const logs = [];
+  await onBeforeReplace({ home: g.home, drainMs: 10000, log: (m) => logs.push(m) });
+  const saiu = await Promise.race([g.exitCode, sleep(3000).then(() => "vivo")]);
+  if (saiu === "vivo") { g.proc.kill(); await g.exitCode; }
+  check("gateway vivo ainda em 'starting': é drenado como os outros", saiu === 0 && existsSync(g.marca) && logs.length === 0, `saída ${saiu} | ${logs.join(" | ")}`);
+}
+
+{
+  const g = await subir("drena", { pasta: "sem-porta" });
+  const anuncio = join(g.home, "runtime.json");
+  const { pid, port } = JSON.parse(readFileSync(anuncio, "utf8"));
+  writeFileSync(join(g.home, "config.json"), JSON.stringify({ port }));
+  writeFileSync(anuncio, JSON.stringify({ pid }));
+  process.env.MCP_GATEWAY_DATA_DIR = g.home;
+  try { await onBeforeReplace({ home: g.home, drainMs: 1500 }); } finally { delete process.env.MCP_GATEWAY_DATA_DIR; }
+  const saiu = await Promise.race([g.exitCode, sleep(500).then(() => "vivo")]);
+  if (saiu === "vivo") { g.proc.kill(); await g.exitCode; }
+  check("runtime.json sem porta: a porta configurada não vale por ele e o pid não é sinalizado", saiu === "vivo", `saída ${saiu}`);
 }
 
 {

@@ -130,14 +130,14 @@ const runPowershell = (cmd, args, opts) => new Promise((ok, no) => {
  * Handshake do gateway: confirma que quem atende na porta é MESMO este motor e já está
  * servindo. `degraded` é ACEITO — significa que o gateway está de pé e atendendo, com um
  * ou mais backends em reconexão; `starting` não serve (ainda conectando pela primeira vez).
+ * Com `qualquerEstado` só a identidade é conferida: antes da troca, um gateway que não serve também é drenado.
  */
-async function healthCheck(_runtime, port = configuredPort()) {
+async function healthCheck(_runtime, port = configuredPort(), qualquerEstado) {
   try {
     const res = await fetch(`http://127.0.0.1:${port}/health`, { signal: AbortSignal.timeout(2000) });
     if (!res.ok) { return null; }
     const h = await res.json();
-    const serving = h?.status === "ok" || h?.status === "degraded";
-    return h?.name === "mcp-gateway" && serving ? { ...h, port } : null;
+    return h?.name === "mcp-gateway" && (qualquerEstado || ["ok", "degraded"].includes(h.status)) ? { ...h, port } : null;
   } catch {
     return null;
   }
@@ -154,9 +154,9 @@ export async function onBeforeReplace({ home = resolveHome(), drainMs = 60000, r
   let rt;
   try { rt = JSON.parse(readFileSync(join(home, "runtime.json"), "utf8")); } catch { return; }
   if (!rt?.pid) { return; }
-  const outro = async () => !(await healthCheck(null, rt.port)) && (log("mcp-gateway: a porta do runtime.json não responde como o gateway: nada é enviado e o pid não será sinalizado"), true);
-  if (await outro()) { return; }
+  const outro = async (qualquerEstado) => !(await healthCheck(null, rt.port ?? 0, qualquerEstado)) && (log("mcp-gateway: a porta do runtime.json não responde como o gateway: o pid não será sinalizado"), true);
   const token = await readTokenAsync({ home, log });
+  if (await outro(true)) { return; }
   try {
     const res = await fetch(`http://127.0.0.1:${rt.port}/admin/drain`, {
       method: "POST",
@@ -169,7 +169,7 @@ export async function onBeforeReplace({ home = resolveHome(), drainMs = 60000, r
   } catch (e) { log(`mcp-gateway: drain falhou (${e.message}); sinalizando`); }
   if (await outro()) { return; }
   try { process.kill(rt.pid, "SIGTERM"); } catch { return; }
-  await new Promise((r) => setTimeout(r, 1500));
+  await waitExit(rt.pid, 1500);
 }
 
 /**

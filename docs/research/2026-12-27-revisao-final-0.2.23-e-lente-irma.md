@@ -60,3 +60,16 @@ Nenhum achado crítico. Disposição dos nove:
 7. `verify-release` não confere o atestado Sigstore: recusado para esta versão. É a fase F4 do ADR de confiança, não construída, e nenhum motor do manifest declara atestado.
 8. Verbos "sem rede" consultam o npm pela autoatualização: o README passa a dizer o que "sem rede" cobre.
 9. Pré-voo chamado por um atalho de pasta saía 0 sem conferir: corrigido em `kit/pre-voo.mjs`, `tests/test-pre-voo.mjs`.
+
+## Revisão independente de 1869340..cd11f80 (haiku, sem o pedido)
+
+| # | Achado | Disposição |
+|---|---|---|
+| 1 | Gateway vivo em `starting` deixava de ser drenado | Corrigido: antes da troca vale a identidade, em qualquer estado. `test-gateway-drain` falhava antes. |
+| 2 | Token lido depois da conferência da porta, com janela entre as duas | Corrigido: o token é lido antes; entre a conferência e o POST não há espera. Sem teste determinístico da janela. |
+| 3 | `runtime.json` sem `port` conferia a porta configurada e sinalizava o pid | Corrigido: sem porta nada é enviado nem sinalizado. `test-gateway-drain` falhava antes. |
+| 4 | `shutdown` envia o token a quem responde 200/503 no `/health`, ou não responde em 2 s | Aceito: exige pid do anúncio reaproveitado e outro processo na porta; o contrato do motor não tem identidade no `/health`, e o daemon travado precisa poder ser derrubado. |
+| 5 | Pré-voo sai mudo se `import.meta.url` e `argv[1]` divergirem por outro motivo | Recusado: nenhum caso alcançável; drive em minúscula responde igual, atalho de pasta tem teste. |
+| 6 | Manifest do chamador sem teste com o nome certo e campos tortos | Não lança (conferido); caso acrescentado a `test-resolve-manifest-invalido`. |
+| 7 | Volta com versão anterior ilegível restaura a identidade de atestado anterior | Recusado: o `bin` restaurado é o anterior, então a identidade anterior é a que vale. |
+| 8 | `engine-kit update` com o daemon parado | Recusado: a resposta já diz para rodar `engine-kit ensure`. |
