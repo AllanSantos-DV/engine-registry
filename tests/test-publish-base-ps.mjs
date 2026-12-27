@@ -43,18 +43,30 @@ const assetDir = tmp();
 const asset = path.join(assetDir, 'fake-engine.tgz');
 fs.writeFileSync(asset, 'conteudo');
 const emptyRegistry = tmp();
+const casa = tmp();
 
-function publish(shell, releaseState, extra = []) {
+/** Registry só com o README, cuja tabela lista o `fake-engine` em `version`: sem manifest.json a prova final não chega à rede. */
+function registryWithReadme(version) {
+  const dir = tmp();
+  fs.writeFileSync(path.join(dir, 'README.md'), `| App | Versão |\n|---|---|\n| \`fake-engine\` | ${version} | \`win32-x64\` | x |\n`);
+  return dir;
+}
+
+function publish(shell, releaseState, extra = [], registry = emptyRegistry) {
   const log = path.join(tmp(), 'gh-create.log');
   const r = spawnSync(shell, [
     '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', SCRIPT,
     '-Engine', 'fake-engine', '-Version', '1.2.3', '-Asset', asset,
-    '-Registry', 'test-owner/registry', '-RegistryPath', emptyRegistry, '-SkipManifest', ...extra,
+    '-Registry', 'test-owner/registry', '-RegistryPath', registry, '-SkipManifest', ...extra,
   ], {
     encoding: 'utf8',
     windowsHide: true,
     env: {
       ...process.env,
+      HOME: casa,
+      USERPROFILE: casa,
+      APPDATA: casa,
+      ENGINE_KIT_HOME: path.join(casa, 'kit'),
       LOCALAPPDATA: fakeDir,
       PATH: `${fakeDir}${path.delimiter}${process.env.PATH}`,
       ENGINE_SIGNING_KEY_FAKE_ENGINE: keyFile,
@@ -88,6 +100,16 @@ for (const shell of shells) {
     const { out, created } = publish(shell, 'exists');
     assert.match(out, /a release 'fake-engine-v1\.2\.3' ja existe/);
     assert.equal(created, '');
+  });
+  check(`${shell}: -SkipManifest com a linha do README atrás da versão aborta antes de criar a release e diz como alinhar`, () => {
+    const { out, created } = publish(shell, 'absent', [], registryWithReadme('1.2.2'));
+    assert.match(out, /README\.md lista fake-engine em 1\.2\.2, nao em 1\.2\.3/);
+    assert.equal(created, '');
+  });
+  check(`${shell}: -SkipManifest com a linha do README na versão segue para a criação`, () => {
+    const { out, created } = publish(shell, 'absent', [], registryWithReadme('1.2.3'));
+    assert.doesNotMatch(out, /README\.md lista/);
+    assert.match(created, /release create fake-engine-v1\.2\.3/);
   });
 }
 

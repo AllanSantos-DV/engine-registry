@@ -6,20 +6,20 @@
 //   node kit/verify-release.mjs --all [--json] [--manifest <path>] # todos os motores e apps do catálogo, um por vez; --json: uma linha {ok,total,entradas}
 //
 // Baixa do release público exatamente o que um consumidor baixaria (asset + .sha256 + .sig),
-// usando as URLs montadas a partir do manifest, e confere as duas garantias:
-//   integridade (sha256 bate)  e  autenticidade (assinatura confere com a publicKey do registry).
+// usando as URLs montadas a partir do manifest, e confere as garantias:
+//   integridade (sha256 bate), autenticidade (assinatura confere com a publicKey do registry)
+//   e versão (os bytes do artefato dizem a versão que o manifest anuncia, motor e app).
 //
 // Por que existe: "publiquei" não é prova. Asset faltando, .sig esquecido, tag errada e artefato
 // do build anterior só aparecem quando um consumidor tenta instalar — em produção. Este passo
 // puxa isso para dentro do publish. Também prova a metade negativa: adulterado é RECUSADO.
 import {writeFileSync, mkdirSync} from "node:fs";
-import {createHash} from "node:crypto";
 import {join} from "node:path";
 import {spawnSync} from "node:child_process";
 import {fileURLToPath} from "node:url";
 import {versaoDivergente, verifyRoot} from "./fetch.mjs";
 import {resolve} from "./resolve.mjs";
-import {verifyBlob, DEFAULT_ALGORITHM} from "./signature.mjs";
+import {verifyBlob, sha256, DEFAULT_ALGORITHM} from "./signature.mjs";
 import {findApp, appAssetUrls, verifyAppRelease, anonymousGet} from "./app-release.mjs";
 import {publishArgs, die} from "./publish-args.mjs";
 import {verificarTodos} from "./verify-all.mjs";
@@ -28,6 +28,10 @@ const USAGE = "uso: node kit/verify-release.mjs <motor> [--manifest <path>]\n" +
               "     node kit/verify-release.mjs --app <nome> [--manifest <path>]\n" +
               "     node kit/verify-release.mjs --all [--manifest <path>]";
 const {appName, engineName, todos, manifest, manifestPath} = publishArgs(USAGE, {all: true});
+
+/** Falha alto se a versão que os bytes do artefato dizem não é a que o manifest anuncia: sha256 e assinatura provam quem publicou, não qual versão é. */
+const conferirVersao = async (arquivo, entrada) => {const d = await versaoDivergente(arquivo, entrada); if (d) die(`${d.replace(/ → ABORT \(arquivo removido\)$/, "")} — o artefato publicado não é a versão anunciada`);};
+const grab = (url) => anonymousGet(url, {log: (m) => console.log(`  ${m}`)});
 
 if (todos) {
   const self = fileURLToPath(import.meta.url);
@@ -46,9 +50,10 @@ if (appName) {
   console.log(`app            : ${f.app.name} v${f.app.version}`);
   console.log(`release        : ${f.app.release.repo} @ ${tag}`);
   if (!f.app.release.publicKey) console.warn("AVISO: app sem publicKey — integridade será verificada, AUTENTICIDADE não.");
-  const r = await verifyAppRelease(f.app, {log: (m) => console.log(`  OK  ${m}`), get: (url) => anonymousGet(url, {log: (m) => console.log(`  ${m}`)})});
+  const r = await verifyAppRelease(f.app, {destDir: join(verifyRoot(), `app-${f.app.name}-${f.app.version}`), log: (m) => console.log(`  OK  ${m}`), get: grab});
   if (!r.ok) die(r.reason);
-  console.log(`\nOK: os ${r.assets.length} assets de ${f.app.name} v${f.app.version} baixam sem login e conferem.`);
+  for (const a of r.assets) {await conferirVersao(a.path, f.app);}
+  console.log(`\nOK: os ${r.assets.length} assets de ${f.app.name} v${f.app.version} baixam sem login, conferem e trazem a versão anunciada.`);
   process.exit(0);
 }
 
@@ -60,21 +65,19 @@ console.log(`motor          : ${engine.name} v${engine.version}`);
 console.log(`origem         : ${engine.install.repo}`);
 console.log(`asset          : ${engine.assetUrl}`);
 
-const grab = (url) => anonymousGet(url, {log: (m) => console.log(`  ${m}`)});
 let asset, sha, sig;
 try {asset = await grab(engine.assetUrl);} catch (e) {die(`asset não baixou — ${e.message}`);}
 try {sha = String(await grab(engine.checksumUrl)).trim().split(/\s+/)[0].toLowerCase();}
 catch (e) {die(`sidecar .sha256 não baixou — ${e.message}`);}
 
-const actual = createHash("sha256").update(asset).digest("hex");
+const actual = sha256(asset, "hex");
 if (actual !== sha) {die(`SHA256 divergente (release=${sha.slice(0, 12)}… baixado=${actual.slice(0, 12)}…)`);}
 console.log(`sha256         : ${actual} OK`);
 
 mkdirSync(verifyRoot(), {recursive: true});
 const staged = join(verifyRoot(), `${engine.name}-${engine.version}-${engine.assetName}`);
 writeFileSync(staged, asset);
-const divergente = await versaoDivergente(staged, engine);
-if (divergente) {die(`${divergente.replace(/ → ABORT \(arquivo removido\)$/, "")} — o artefato publicado não é a versão anunciada`);}
+await conferirVersao(staged, engine);
 console.log(`versão no .tgz : v${engine.version} OK`);
 
 const publicKey = engine.install.publicKey;

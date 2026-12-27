@@ -69,6 +69,16 @@ function Invoke-GhQuiet {
 if ($Version -notmatch '^\d+\.\d+\.\d+$') { Fail "versao '$Version' invalida (esperado x.y.z)" }
 if ($Engine -notmatch '^[a-z0-9][a-z0-9-]*$') { Fail "motor '$Engine' invalido (minusculas, hifens)" }
 
+# -SkipManifest deixa manifest e README com quem chama, e uma release que sobe so o manifest deixa a linha do README atras
+# (a vitrine mostra a versao velha). Sem criar nada ainda, recusa a linha que existe e nao esta na versao publicada.
+$readme = Join-Path $RegistryPath "README.md"
+if ($SkipManifest -and (Test-Path $readme)) {
+    $linha = Select-String -Path $readme -Pattern ('^\| `' + $Engine + '` \| ([^ |]+) \|') | Select-Object -First 1
+    if ($linha -and $linha.Matches[0].Groups[1].Value -ne $Version) {
+        Fail "README.md lista $Engine em $($linha.Matches[0].Groups[1].Value), nao em $Version - alinhe a linha da tabela com o manifest antes de publicar (sem -SkipManifest o tools/publish-manifest.mjs faz isso)"
+    }
+}
+
 # --- 1. A armadilha da conta de TRABALHO --------------------------------------------------
 # O token injetado pelo app vence o keyring pessoal. Sem zerar, o gh autentica como a conta
 # errada e a release vai parar em outro lugar (ou falha com 404 num repo que existe).

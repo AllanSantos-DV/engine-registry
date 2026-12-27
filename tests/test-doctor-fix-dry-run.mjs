@@ -66,6 +66,7 @@ const cacheVelho = join(verifyRoot, "f-velho-0.0.1"), cacheFresco = join(verifyR
 mkdirSync(cacheVelho, { recursive: true }); writeFileSync(join(cacheVelho, ".sha256"), "x");
 mkdirSync(cacheFresco, { recursive: true }); writeFileSync(join(cacheFresco, ".sha256"), "x");
 const passado = new Date(Date.now() - 10 * 60 * 1000);
+utimesSync(join(cacheVelho, ".sha256"), passado, passado);
 utimesSync(cacheVelho, passado, passado);
 const apagaveis = [...sobras, cacheVelho];
 
@@ -208,12 +209,14 @@ console.log("\n== MCP: engine_doctor com `plano` ==");
   const sem = await chama({});
   const semPlano = json(corpo(sem));
   check("sem `plano`: { ok, engines } e nenhuma chave `plano`", sem.result?.isError === false && Object.keys(semPlano ?? {}).join() === "ok,engines" && semPlano.engines.length === 6, corpo(sem).slice(0, 200));
+  // A vida do daemon traz "runtime atualizado há Ns" (segundos desde o heartbeat, contados na hora de cada chamada): duas leituras que cruzam a virada do segundo diferem só aí.
+  const estavel = (v) => JSON.stringify(v).replace(/atualizado há \d+s/g, "atualizado há Ns");
   const falso = json(corpo(await chama({ plano: false })));
-  check("`plano:false` é o mesmo que omitir", JSON.stringify(falso) === JSON.stringify(semPlano));
+  check("`plano:false` é o mesmo que omitir", estavel(falso) === estavel(semPlano));
 
   const com = await chama({ plano: true });
   const p = json(corpo(com));
-  check("com `plano:true`: { ok, engines, plano } e `engines` é o de sempre", com.result?.isError === false && Object.keys(p ?? {}).join() === "ok,engines,plano" && JSON.stringify(p.engines) === JSON.stringify(semPlano.engines), (p?.engines ?? []).map((e, i) => JSON.stringify(e) === JSON.stringify(semPlano.engines[i]) ? null : `${e.name}: ${JSON.stringify(e)} ≠ ${JSON.stringify(semPlano.engines[i])}`).filter(Boolean).join(" | ") || corpo(com).slice(0, 200));
+  check("com `plano:true`: { ok, engines, plano } e `engines` é o de sempre", com.result?.isError === false && Object.keys(p ?? {}).join() === "ok,engines,plano" && estavel(p.engines) === estavel(semPlano.engines), (p?.engines ?? []).map((e, i) => estavel(e) === estavel(semPlano.engines[i]) ? null : `${e.name}: ${estavel(e)} ≠ ${estavel(semPlano.engines[i])}`).filter(Boolean).join(" | ") || corpo(com).slice(0, 200));
   const por = Object.fromEntries((p?.plano.motores ?? []).map((m) => [m.name, m.acao]));
   check("o plano do MCP: instalar, atualizar e pular (sem --verify o ADULTERADO não aparece)", JSON.stringify(por) === JSON.stringify({ "f-novo": "instalar", "f-velho": "atualizar", "f-quar": "pular" }), JSON.stringify(por));
   check("as sobras do MCP são as mesmas do CLI", JSON.stringify([...(p?.plano.sobras ?? [])].sort()) === JSON.stringify([...apagaveis].sort()), JSON.stringify(p?.plano.sobras));
