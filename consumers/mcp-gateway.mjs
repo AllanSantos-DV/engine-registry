@@ -154,6 +154,8 @@ export async function onBeforeReplace({ home = resolveHome(), drainMs = 60000, r
   let rt;
   try { rt = JSON.parse(readFileSync(join(home, "runtime.json"), "utf8")); } catch { return; }
   if (!rt?.pid) { return; }
+  const outro = async () => !(await healthCheck(null, rt.port)) && (log("mcp-gateway: a porta do runtime.json não responde como o gateway: nada é enviado e o pid não será sinalizado"), true);
+  if (await outro()) { return; }
   const token = await readTokenAsync({ home, log });
   try {
     const res = await fetch(`http://127.0.0.1:${rt.port}/admin/drain`, {
@@ -165,7 +167,7 @@ export async function onBeforeReplace({ home = resolveHome(), drainMs = 60000, r
     if (res.ok && await waitExit(rt.pid, drainMs)) { return; }
     log(`mcp-gateway: drain HTTP ${res.status}, ainda vivo; sinalizando`);
   } catch (e) { log(`mcp-gateway: drain falhou (${e.message}); sinalizando`); }
-  if (!(await healthCheck(null, rt.port))) { log("mcp-gateway: a porta do runtime.json não responde como o gateway; o pid pode ser de outro processo e não será sinalizado"); return; }
+  if (await outro()) { return; }
   try { process.kill(rt.pid, "SIGTERM"); } catch { return; }
   await new Promise((r) => setTimeout(r, 1500));
 }

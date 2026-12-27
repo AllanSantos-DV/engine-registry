@@ -126,9 +126,14 @@ export async function listRegistryCommand({bundled, registryUrl = DEFAULT_REGIST
   return {ok: true, registry: registryUrl, platform, engines, ...(apps ? {apps: remoto.apps.map((a) => ({name: a.name, version: a.version, summary: a.summary, ...marcada(a, local.apps)}))} : {})};
 }
 
+const ficou = ({version, runtime, name}) => ({available: version, ...(runtime?.updatePath && {updater: name})});
+
+/** A versão `available` de um resultado e por que a instalada ficou: o motor se atualiza sozinho, ou o dono desligou a atualização. */
+export const avisoDeVersao = ({available, updater}) => `v${available} disponível; ${updater ? `o motor se atualiza: engine-kit update ${updater}` : "ENGINE_KIT_NO_AUTO_UPDATE ligado"}`;
+
 /** O que o kit faria, em texto, a partir do retorno de `ensure`, `pin`, `rollback`, `stop` ou `unpin` com `dryRun:true`. */
 export const planoEm = (r) => {const plano = ({
-  instalar: `instalaria v${r.version}`, atualizar: `atualizaria v${r.installed} → v${r.version}`, reusar: `reusaria v${r.version}, já em dia`, manter: r.quarantined ? `manteria v${r.version} (v${r.quarantined.version} em quarentena)` : `manteria v${r.version} (v${r.available} disponível; ENGINE_KIT_NO_AUTO_UPDATE ligado)`,
+  instalar: `instalaria v${r.version}`, atualizar: `atualizaria v${r.installed} → v${r.version}`, reusar: `reusaria v${r.version}, já em dia`, manter: r.quarantined ? `manteria v${r.version} (v${r.quarantined.version} em quarentena)` : `manteria v${r.version} (${avisoDeVersao(r)})`,
   fixar: `fixaria v${r.version} (já instalada)`, "instalar-e-fixar": `instalaria v${r.version} e fixaria`, "trocar-e-fixar": `trocaria v${r.installed} → v${r.version} e fixaria`, reverter: `reverteria v${r.installed} → v${r.version} e fixaria`,
   baixar: `baixaria v${r.version}: ${(r.files ?? []).map((f) => `${f.name} (${f.size === null ? "tamanho não informado" : `${f.size} bytes`}) em ${f.path}`).join("; ")}; nada é baixado nem gravado`,
   desligar: `desligaria o daemon vivo${r.pid ? ` (pid ${r.pid})` : ""}`, "nada-vivo": "nada vivo para desligar", soltar: `soltaria o pin v${r.was}`, "sem-pin": "nada a soltar: não está fixado",
@@ -255,7 +260,7 @@ export async function ensureCommand(name, {version, registryUrl, bundled, manife
     return {
       ok: true, dryRun: true, plan: manter ? "manter" : serve ? "reusar" : previous ? "atualizar" : "instalar", kind: engine.kind,
       version: manter || serve ? previous : engine.version,
-      ...(previous ? {installed: previous} : {}), ...(manter && !quarantined ? {available: engine.version} : {}), ...(pin ? {pinned: pin} : {}), ...(engine.staleCache ? {staleCache: true} : {}),
+      ...(previous ? {installed: previous} : {}), ...(manter && !quarantined ? ficou(engine) : {}), ...(pin ? {pinned: pin} : {}), ...(engine.staleCache ? {staleCache: true} : {}),
       ...(religaria ? {religaria: true} : {}),
       ...(quarantined ? {quarantined, warns: [quarantineWarn(quarantined.version)]} : {}),
     };
@@ -264,7 +269,7 @@ export async function ensureCommand(name, {version, registryUrl, bundled, manife
     if (quarantined) log(`aviso: ${name}: ${quarantineWarn(quarantined.version)}`);
     return {
       ok: true, entryPath: join(engine.homeDir, engine.install.entry), version: previous, kind: engine.kind, reused: true,
-      ...(quarantined ? {quarantined, warns: [quarantineWarn(quarantined.version)]} : {available: engine.version}),
+      ...(quarantined ? {quarantined, warns: [quarantineWarn(quarantined.version)]} : ficou(engine)),
       ...(engine.staleCache ? {staleCache: true} : {}),
       ...(engine.kind === "cli" ? {pointer: pointerOf(engine)} : {}),
     };
@@ -315,7 +320,7 @@ export async function ensureDeCommand(file, opts = {}) {
     if (!["AUSENTE", "FORA-DA-FAIXA"].includes(e.state)) {extra[e.name] = {acao: {OK: "reusado", "NAO-VERIFICAVEL": "pulado"}[e.state] ?? "recusado"}; continue;}
     const r = await ensureCommand(e.name, opts);
     extra[e.name] = r.ok
-      ? {acao: opts.dryRun ? {instalar: "instalaria", atualizar: "atualizaria"}[r.plan] ?? "mantido" : r.previous ? "atualizado" : r.reused ? "mantido" : "instalado", version: r.version, previous: r.previous ?? r.installed, available: r.available, ...(r.quarantined ? {quarantined: r.quarantined, warns: r.warns} : {})}
+      ? {acao: opts.dryRun ? {instalar: "instalaria", atualizar: "atualizaria"}[r.plan] ?? "mantido" : r.previous ? "atualizado" : r.reused ? "mantido" : "instalado", version: r.version, previous: r.previous ?? r.installed, available: r.available, updater: r.updater, ...(r.quarantined ? {quarantined: r.quarantined, warns: r.warns} : {})}
       : {acao: "falhou", detail: r.reason};
   }
   if (opts.dryRun) {

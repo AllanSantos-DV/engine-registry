@@ -55,6 +55,14 @@ for (const [rotulo, texto] of INVALIDOS) {
   check(`${rotulo}: o cache é ignorado e o registry é consultado`, erro === undefined && r?.ok === true && r.offline === undefined && r.engine?.offline === false, erro ?? JSON.stringify(r).slice(0, 200));
 }
 
+console.log("\n== manifest entregue pelo chamador ==");
+for (const [rotulo, texto] of [...INVALIDOS, ["texto no lugar do manifest", '"x"']]) {
+  const manifest = JSON.parse(texto);
+  if (manifest === null) continue;
+  const { r, lancou: erro } = await tenta({ manifest });
+  check(`${rotulo}: o resolve devolve ok:false e não lança`, erro === undefined && r?.ok === false, erro ?? JSON.stringify(r).slice(0, 200));
+}
+
 server.close();
 console.log(`\n== ${failures === 0 ? "TUDO VERDE" : `${failures} FALHA(S)`} ==`);
 process.exit(failures === 0 ? 0 : 1);

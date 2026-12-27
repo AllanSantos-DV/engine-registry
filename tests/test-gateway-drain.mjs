@@ -32,6 +32,7 @@ import { join } from 'node:path';
 const home = process.env.FAKE_HOME, mode = process.env.FAKE_MODE;
 const emCurso = new Promise((r) => setTimeout(r, Number(process.env.FAKE_CALL_MS || 800))).then(() => writeFileSync(join(home, 'em-curso-terminou'), 'ok'));
 http.createServer((req, res) => {
+  if (mode === 'alheio') { if (req.url !== '/health') { writeFileSync(join(home, 'pedido-alheio'), req.method + ' ' + req.url + ' ' + (req.headers.authorization || '')); } res.writeHead(404).end(); return; }
   if (req.url === '/health') { res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ name: 'mcp-gateway', status: 'ok' })); return; }
   if (req.url !== '/admin/drain' || req.method !== 'POST' || mode === 'sem-rota') { res.writeHead(404).end(); return; }
   if (req.headers.authorization !== 'Bearer ${TOKEN}') { res.writeHead(401).end(); return; }
@@ -121,6 +122,17 @@ console.log("== onBeforeReplace do mcp-gateway: drenar antes de sinalizar ==\n")
   await onBeforeReplace({ home: g.home, drainMs: 1500, log: (m) => logs.push(m) });
   await g.exitCode;
   check("drain aceito mas daemon preso: após o prazo cai no sinal e o daemon sai", Date.now() - t0 >= 1500 && logs.some((m) => m.includes("ainda vivo")), logs.join(" | "));
+}
+
+{
+  const g = await subir("alheio");
+  const logs = [];
+  await onBeforeReplace({ home: g.home, drainMs: 1500, log: (m) => logs.push(m) });
+  const pedido = existsSync(join(g.home, "pedido-alheio")) ? readFileSync(join(g.home, "pedido-alheio"), "utf8") : "";
+  check("porta que não responde como o gateway: nenhum pedido além do /health e o token não sai", pedido === "", pedido);
+  check("porta que não responde como o gateway: o pid não é sinalizado e o log diz por quê", g.proc.exitCode === null && g.proc.signalCode === null && logs.some((m) => m.includes("não responde como o gateway")), logs.join(" | "));
+  g.proc.kill();
+  await g.exitCode;
 }
 
 {

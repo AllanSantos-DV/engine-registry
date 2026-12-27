@@ -105,7 +105,8 @@ conhece é recusado (`npx engine-kit@latest ensure <motor>` traz o kit novo). Mo
 Atualização automática, ligada por padrão: o kit consulta a última versão no npm e, se houver uma nova, roda o
 mesmo comando nela (o `npx` sem versão reusaria a da cache); o motor instalado é atualizado para a versão do
 registry, com o aviso `motor atualizado: <motor> vA → vB`. `ENGINE_KIT_NO_AUTO_UPDATE=1` desliga as duas trocas e
-deixa só o aviso de versão nova disponível; `ensureEngine` respeita a mesma variável e devolve a versão nova em `engine.updateAvailable`. `--version` explícito sempre vale.
+deixa só o aviso de versão nova disponível; `ensureEngine` respeita a mesma variável e devolve a versão nova em `engine.updateAvailable`. `--version` explícito sempre vale. O "sem rede" dos verbos abaixo é do que o verbo faz: a consulta
+da versão do kit no npm vem antes de todo verbo, menos `completion` e `mcp`.
 
 Quarentena: a versão que o motor não conseguiu subir nesta máquina (a volta automática grava `rollback` em `history.jsonl`) fica de lado. Enquanto o registry
 oferecer só ela, o `ensure` (o comando e o `ensureEngine`) não baixa, não derruba o motor e não troca: mantém a instalada, avisa `v<x> em quarentena` e devolve `engine.quarantined = { version }`

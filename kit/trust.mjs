@@ -81,7 +81,7 @@ export const historyPath = () => join(trustDir(), "history.jsonl");
  * @param {string} to versão agora instalada.
  * @param {string} via ensure, auto-update, version, rollback ou falha. Na volta, a maior vista passa a ser a versão que voltou, a que está instalada. `falha` é a volta que não aconteceu: `to` é a versão que não subiu e segue instalada.
  */
-export function recordSwap(engine, from, to, via){if (from === to) return; try {appendFileSync(historyPath(), `${JSON.stringify({ts: new Date().toISOString(), engine, from, to, via})}\n`);} catch (e){console.warn(`[engine-kit] ${engine}: histórico não gravado em ${historyPath()} (${e.message})`);} if (via === "rollback") noteVersion(engine, to, true), noteAttestation(engine, 0, 1);}
+export function recordSwap(engine, from, to, via){if (from === to) return; try {appendFileSync(historyPath(), `${JSON.stringify({ts: new Date().toISOString(), engine, from, to, via})}\n`);} catch (e){console.warn(`[engine-kit] ${engine}: histórico não gravado em ${historyPath()} (${e.message})`);} if (via === "rollback") to && noteVersion(engine, to, true), noteAttestation(engine, 0, 1);}
 
 /** Versões do motor que não subiram aqui: o `from` de cada volta (via rollback) e o `to` de cada volta que falhou (via falha), salvo se a versão subiu de novo depois. Linha ilegível não conta. */
 export const failedVersions = (name) => {const s = new Set(); try {for (const l of readFileSync(historyPath(), "utf8").split("\n")) try {const e = JSON.parse(l); if (e.engine === name){s.delete(e.to); const f = {rollback: e.from, falha: e.to}[e.via]; f && s.add(f);}} catch {}} catch {} return [...s];};

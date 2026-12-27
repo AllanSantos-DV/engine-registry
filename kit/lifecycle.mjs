@@ -60,6 +60,8 @@ const local = (port, path, ms, init) => fetch(`http://127.0.0.1:${port}${path}`,
 /** Sem pid no runtime, a saída do motor se vê pela porta: true = recusou conexão (até `ms`). */
 const portClosed = (port, ms) => until(() => local(port, "/", 1000).then(() => false, (e) => e?.cause?.code === "ECONNREFUSED"), ms);
 
+const NADA = {ok: true, stopped: false};
+
 /**
  * Pede ao motor que se encerre, usando SÓ o que o registry declara.
  *
@@ -69,12 +71,11 @@ const portClosed = (port, ms) => until(() => local(port, "/", 1000).then(() => f
  * runtime.json, no cabeçalho declarado. Sem declaração, sem token (e não se inventa um: seria um
  * endpoint de desligar aberto no loopback).
  *
- * O token só vai a quem responde como o motor: antes do POST o `healthPath` da porta do anúncio precisa dar 200 ou 503 (o contrato de `probeHealth`); outro HTTP recusa com a razão e nada é enviado.
- * Sem resposta no prazo de 2 s (motor TRAVADO) ou com a conexão recusada o pedido segue, e o POST falha visível se ninguém atende.
+ * Antes do POST o `healthPath` da porta do anúncio é sondado: HTTP diferente de 200 e 503 (o contrato de `probeHealth`) recusa com a razão e o token não é enviado.
+ * Sem resposta no prazo de 2 s (motor TRAVADO) ou com a conexão recusada o pedido segue com o token, e o POST falha visível se ninguém atende.
  *
  * @returns {Promise<{ok:true, stopped:boolean} | {ok:false, reason:string}>} nunca lança.
  */
-const NADA = {ok: true, stopped: false};
 export async function shutdown(engine, {log = () => {}, timeoutMs = 90000, waitBusyMs = 120000, semRelaunch = false} = {}){const declared = engine.runtime?.shutdownPath; if (!declared) return NADA; const bad = descritorRecusado(engine, true); if (bad) return bad; const path = semRelaunch ? declared.replace(/([?&])relaunch=1&?/, "$1").replace(/[?&]$/, "") : declared;
 
   // Runtime SEM gate de frescor: um motor que só escreve o arquivo no boot (caso do mcp-gateway)
@@ -83,8 +84,6 @@ export async function shutdown(engine, {log = () => {}, timeoutMs = 90000, waitB
 const rt = readRuntime(engine);
   // Sem porta, ou com pid morto, não há o que derrubar: o token não deve ir a uma porta que pode ser de outro processo.
 if (!rt?.port || (rt.pid ? await waitExit(rt.pid, 0) : !readFreshRuntime(engine))) return NADA; const {shutdownTokenField: field, shutdownTokenHeader: header} = engine.runtime, headers = field && header && rt[field] ? {[header]: rt[field]} : {};
-  // O pid vivo não prova que a porta do anúncio ainda é do motor (daemon morto sem limpar o runtime.json, pid e porta reaproveitados): o token só vai a quem responde o `healthPath` como motor.
-  // Sem resposta no prazo da sonda é o motor TRAVADO, que é justamente o que se derruba; porta que recusa a conexão cai no POST, que falha visível.
 const health = engine.runtime.healthPath ?? "/health", visto = await local(rt.port, health, 2000).then((r) => r.status, () => 0); if (![0, 200, 503].includes(visto)) return refuse(engine, `a porta ${rt.port} do anúncio respondeu HTTP ${visto} em ${health}: não confirmei que é o motor e não enviei o token`);
 
 try {const res = await local(rt.port, path, timeoutMs, {method: "POST", headers});

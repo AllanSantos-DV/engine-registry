@@ -10,7 +10,7 @@
 //
 //   node tests/test-pre-voo.mjs
 import "./_tmp.mjs";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
@@ -93,6 +93,15 @@ console.log("== pré-voo da publicação ==\n");
   check("CLI: reprova → exit 1 com FALHOU e o motivo", no.status === 1 && /FALHOU cli-ruim\.tgz/.test(no.stderr), no.stdout + no.stderr);
   const uso = chama();
   check("CLI: sem argumentos → exit 2 com o uso", uso.status === 2 && /uso:/.test(uso.stderr), uso.stderr);
+}
+
+{
+  const copia = join(RUN, "copia"), atalho = join(RUN, "atalho");
+  for (const p of ["kit", "manifest.json", "package.json"]) cpSync(new URL(`../${p}`, import.meta.url), join(copia, p), { recursive: true });
+  symlinkSync(join(copia, "kit"), atalho, "junction");
+  const r = spawnSync(process.execPath, [join(atalho, "pre-voo.mjs")], { encoding: "utf8", windowsHide: true, env: process.env });
+  check("CLI chamado por um atalho de pasta roda a conferência (não sai 0 calado)", r.status === 2 && /uso:/.test(r.stderr), `exit ${r.status} ${r.stdout}${r.stderr}`);
+  unlinkSync(atalho);
 }
 
 console.log(failures ? `\n== ${failures} FALHA(S) ==` : "\n== TUDO VERDE ==");

@@ -9,10 +9,10 @@
 //   node tests/test-updater-proprio.mjs
 import "./_tmp.mjs";
 import { mkdirSync, writeFileSync, readFileSync, mkdtempSync, rmSync } from "node:fs";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 
 const RUN = mkdtempSync(join(tmpdir(), "engine-updater-"));
@@ -143,6 +143,42 @@ const dl = serve(["com-updater", "sem-updater"], ["1.0.0", "1.1.0", "1.2.0"]);
   check("o doctor mostra SEM-RELEASE e não pede ação", d.ok && d.rows[0].state === "SEM-RELEASE" && d.rows[0].needsWork === false, JSON.stringify(d.rows?.[0] && { state: d.rows[0].state, needsWork: d.rows[0].needsWork }));
   const r = await ensureCommand("ainda-sem-release", { bundled: m, manifest: m, fetcher: dl });
   check("o ensure diz que a release ainda não saiu, sem baixar nada", !r.ok && /pending-release/.test(r.reason), r.reason);
+}
+
+{
+  console.log("\n-- o aviso da CLI diz por que a instalada ficou --");
+  const embarcado = JSON.parse(readFileSync(new URL("../manifest.json", import.meta.url), "utf8"));
+  const servidor = createServer((_q, res) => res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(embarcado)));
+  await new Promise((r) => servidor.listen(0, "127.0.0.1", r));
+  const registryUrl = `http://127.0.0.1:${servidor.address().port}/manifest.json`;
+  const casa = join(RUN, "casa-cli"), plataforma = `${process.platform}-${process.arch}`;
+  const instalar = (e) => {
+    const home = e.home.replace("~", casa), install = { ...e.install, ...e.install.byPlatform?.[plataforma] }, bin = join(home, install.extractTo ?? "bin");
+    mkdirSync(bin, { recursive: true });
+    mkdirSync(dirname(join(home, install.entry)), { recursive: true });
+    writeFileSync(join(bin, "package.json"), JSON.stringify({ name: e.name, version: "0.0.1" }));
+    writeFileSync(join(home, install.entry), "");
+  };
+  const cli = (args, desligado) => new Promise((ok) => {
+    const p = spawn(process.execPath, [new URL("../kit/cli.mjs", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1"), ...args, "--registry-url", registryUrl], {
+      windowsHide: true, env: { ...process.env, HOME: casa, USERPROFILE: casa, APPDATA: casa, LOCALAPPDATA: casa, ENGINE_KIT_HOME: join(casa, "kit-home"), ENGINE_KIT_UPDATED_FROM: "0.0.0", ENGINE_KIT_NO_AUTO_UPDATE: desligado },
+    });
+    let saida = "";
+    p.stdout.on("data", (c) => { saida += c; });
+    p.stderr.on("data", (c) => { saida += c; });
+    p.on("close", () => ok(saida));
+  });
+  const proprio = embarcado.engines.find((e) => e.name === "motor-de-grafo");
+  const comum = embarcado.engines.find((e) => !e.runtime?.updatePath && !e.status && (!e.platforms?.length || e.platforms.includes("any") || e.platforms.includes(plataforma)));
+  instalar(proprio);
+  instalar(comum);
+  for (const [rotulo, args] of [["ensure", ["ensure", proprio.name]], ["ensure --dry-run", ["ensure", proprio.name, "--dry-run"]]]) {
+    const s = await cli(args, "");
+    check(`${rotulo}: com o auto-update ligado, o aviso manda atualizar pelo updater do motor e não culpa a variável`, s.includes(`engine-kit update ${proprio.name}`) && !s.includes("NO_AUTO_UPDATE"), s);
+    const t = await cli(["ensure", comum.name, ...args.slice(2)], "1");
+    check(`${rotulo}: motor sem updater próprio com a variável ligada continua citando a variável`, t.includes("ENGINE_KIT_NO_AUTO_UPDATE ligado") && !t.includes("engine-kit update"), t);
+  }
+  servidor.close();
 }
 
 rmSync(RUN, { recursive: true, force: true });

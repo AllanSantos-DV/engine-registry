@@ -46,3 +46,17 @@ Todas aditivas; nenhuma foi construída nesta entrega.
 4. Inventário CycloneDX dos motores instalados (ferramental). Score 3.
 5. Faixa de versão no `ensure`. Score 2; contraria decisão escrita no README.
 6. Lock por projeto com sha256. Score 2; TOFU e Ed25519 já fecham a troca de artefato.
+
+## Revisão independente de `origin/main..1869340` (haiku, esforço alto, sem o pedido)
+
+Nenhum achado crítico. Disposição dos nove:
+
+1. Token do gateway enviado antes de conferir a porta (`consumers/mcp-gateway.mjs`, `onBeforeReplace`): corrigido, `tests/test-gateway-drain.mjs`.
+2. `shutdown` envia o token quando a sonda não responde: recusado. O motor travado tem de poder ser derrubado; o docstring passa a dizer a exceção junto da regra.
+3. Volta para uma anterior de versão ilegível apagava o teto anti-rollback: corrigido em `kit/trust.mjs`, `tests/test-maxversion-volta.mjs`.
+4. Resposta inválida do registry com cache fresco sem sinal: recusado, é o contrato do TTL (`offline:true`; `staleCache` só marca cache vencido).
+5. `resolve` com `manifest` do chamador podia lançar: corrigido, `tests/test-resolve-manifest-invalido.mjs`.
+6. Motor com `updatePath` avisava "ENGINE_KIT_NO_AUTO_UPDATE ligado" com a variável desligada: corrigido, `tests/test-updater-proprio.mjs`.
+7. `verify-release` não confere o atestado Sigstore: recusado para esta versão. É a fase F4 do ADR de confiança, não construída, e nenhum motor do manifest declara atestado.
+8. Verbos "sem rede" consultam o npm pela autoatualização: o README passa a dizer o que "sem rede" cobre.
+9. Pré-voo chamado por um atalho de pasta saía 0 sem conferir: corrigido em `kit/pre-voo.mjs`, `tests/test-pre-voo.mjs`.

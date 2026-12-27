@@ -35,7 +35,7 @@ function readCache(file){try {return {manifest: manifestDe(readFileSync(file, "u
  *        conferir a release contra o manifest LOCAL que ele acabou de escrever, e por testes.
  * @returns {Promise<{ok:true, engine:object} | {ok:false, reason:string}>}
  */
-export async function resolve(name, {registryUrl = DEFAULT_REGISTRY_URL, allowNetwork = true, timeoutMs = 10000, version, manifest: given, refresh} = {}){let manifest = null, cacheAt = cacheFile(registryUrl), cached = given ? null : readCache(cacheAt);
+export async function resolve(name, {registryUrl = DEFAULT_REGISTRY_URL, allowNetwork = true, timeoutMs = 10000, version, manifest: given, refresh} = {}){let manifest, cacheAt = cacheFile(registryUrl), cached = !given && readCache(cacheAt);
   // Sinalizações marcadas ONDE acontecem (não deduzidas depois):
   //  • degraded  → tentou a rede, falhou, e caiu num cache VENCIDO (descritor pode estar velho);
   //  • offline   → não se falou com o registry nesta resolução (rede desabilitada ou falha).
@@ -53,7 +53,7 @@ if (given || useCache){manifest = given || cached.manifest; offline = true;} els
         // o cache é best-effort
 try {mkdirSync(CACHE_DIR, {recursive: true}); writeFileSync(cacheAt, JSON.stringify(manifest, null, 2));} catch {}} catch (e){if (!cached) return ko(`registry inacessível (${e.message}) e sem cache`);}} else if (!cached) return ko("sem cache do registry e rede desabilitada");
     // AQUI é a degradação real: sem rede (ou rede falhou) e o cache está vencido
-if (!manifest){manifest = cached.manifest; offline = true; degraded = cached.stale;}} const found = (manifest.engines ?? []).find((e) => e.name === name); if (!found) return ko(`motor "${name}" não existe no registry`);
+if (!manifest){manifest = cached.manifest; offline = true; degraded = cached.stale;}} const found = [].concat(manifest.engines).find((e) => e?.name === name); if (!found) return ko(`motor "${name}" não existe no registry`);
 
 const v = version ?? found.version, vars = {version: v, platform: process.platform, arch: process.arch}, install = {...found.install, ...found.install?.byPlatform?.[target()]}, asset = fill(install.asset, vars), base = `https://github.com/${install.repo}/releases/download/${fill(install.tag, vars)}`;
   // Sidecar de assinatura: template opcional, default `<asset>.sig`. A URL é sempre montada —

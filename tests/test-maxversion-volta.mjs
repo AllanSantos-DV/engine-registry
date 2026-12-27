@@ -48,5 +48,10 @@ check("depois de um downgrade explícito e de uma volta, a maior vista é a vers
 check("abaixo da versão instalada continua recusada", Boolean(rollbackReason("mv-janela", "1.1.0")));
 check("acima da instalada é aceita (é subida, não rollback)", !rollbackReason("mv-janela", "1.4.0"));
 
+noteVersion("mv-ilegivel", "2.0.0");
+recordSwap("mv-ilegivel", "2.0.0", null, "rollback");
+check("volta para uma anterior de versão ilegível não apaga a maior vista", maxDe("mv-ilegivel") === "2.0.0", String(maxDe("mv-ilegivel")));
+check("e a versão menor continua recusada", Boolean(rollbackReason("mv-ilegivel", "1.0.0")));
+
 console.log(failures ? `\n== ${failures} FALHA(S) ==` : "\n== TUDO VERDE ==");
 process.exit(failures ? 1 : 0);

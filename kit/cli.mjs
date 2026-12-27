@@ -34,7 +34,7 @@
 // Por padrão o kit se atualiza (roda de novo como a última versão do npm) e atualiza o motor instalado.
 // ENGINE_KIT_NO_AUTO_UPDATE=1 desliga os dois e deixa só o aviso de versão nova (ver update.mjs).
 // Exit code: 0 = motor instalado (ou reusado). 1 = recusou/falhou, com o motivo na saída de erro.
-import {ensureCommand, ensureDeCommand, pinCommand, unpinCommand, stopCommand, listCommand, listRegistryCommand, rollbackCommand, instaladosAtualizaveis, ensureDeArquivo, fetcherDeArquivo, planoEm} from "./ensure.mjs";
+import {ensureCommand, ensureDeCommand, pinCommand, unpinCommand, stopCommand, listCommand, listRegistryCommand, rollbackCommand, instaladosAtualizaveis, ensureDeArquivo, fetcherDeArquivo, planoEm, avisoDeVersao} from "./ensure.mjs";
 import {planoDeArquivo} from "./de-arquivo.mjs";
 import {registerNeuralLink, unregisterNeuralLink} from "./register.mjs";
 import {fetchCommand} from "./fetch.mjs";
@@ -172,7 +172,7 @@ const jsonOf = (verb, name, r) => {
   const warns = [
     ...(r.staleCache ? ["registry inacessível: descritor do cache vencido"] : []),
     ...(r.warns ?? []),
-    ...(r.available ? [`v${r.available} disponível; ENGINE_KIT_NO_AUTO_UPDATE ligado`] : []),
+    ...(r.available ? [avisoDeVersao(r)] : []),
     ...(r.pointer && !["OK", "AUSENTE"].includes(r.pointer.state) ? [`ponteiro cli.json ${r.pointer.state}: ${r.pointer.detail}`] : []),
   ];
   const base = {name, ok: true, warns, pin: r.pinned ?? null};
@@ -313,7 +313,7 @@ if (cmd === "--help" || cmd === "-h") console.log(USAGE); else if (VERBS.include
         if (files.length > 1) console.log(`${i ? "\n" : ""}-- ${files[i]} --`);
         if (!r.engines) {console.error(`FALHOU ${cmd}: ${r.reason}`); continue;}
         const w = Math.max(0, ...r.engines.map((e) => e.name.length));
-        for (const e of r.engines) {console.log(`${e.satisfied ? "  OK  " : "  !!  "} ${e.name.padEnd(w)}  ${String(e.range).padEnd(10)} ${e.acao ? `[${e.acao}] ` : ""}${e.state === "OK" ? e.detail : `${e.state}: ${e.detail}`}${e.available ? ` (v${e.available} disponível; ENGINE_KIT_NO_AUTO_UPDATE ligado)` : ""}`); for (const w of r.dryRun ? e.warns ?? [] : []) console.log(`aviso: ${e.name}: ${w}`);}
+        for (const e of r.engines) {console.log(`${e.satisfied ? "  OK  " : "  !!  "} ${e.name.padEnd(w)}  ${String(e.range).padEnd(10)} ${e.acao ? `[${e.acao}] ` : ""}${e.state === "OK" ? e.detail : `${e.state}: ${e.detail}`}${e.available ? ` (${avisoDeVersao(e)})` : ""}`); for (const w of r.dryRun ? e.warns ?? [] : []) console.log(`aviso: ${e.name}: ${w}`);}
         if (r.reason) console.error(r.reason);
         console.log(r.dryRun ? "\n== plano: nada foi instalado ==" : r.engines.length ? (r.ok ? `\n== os ${r.engines.length} motor(es) satisfazem o manifesto ==` : `\n== ${r.engines.filter((e) => !e.satisfied).length} motor(es) não satisfazem o manifesto ==`) : "nenhum motor declarado no bloco engines");
       }
@@ -466,7 +466,7 @@ if (cmd === "--help" || cmd === "-h") console.log(USAGE); else if (VERBS.include
       avisoCache(r);
       if (r.pointer && !["OK", "AUSENTE"].includes(r.pointer.state)) console.log(`aviso: ponteiro cli.json ${r.pointer.state}: ${r.pointer.detail}`);
       if (r.pinned) console.log(`fixado: ${name} fica em v${r.pinned} (engine-kit unpin ${name} volta a atualizar)`);
-      if (r.available) console.log(`aviso: ${name} v${r.available} disponível; ENGINE_KIT_NO_AUTO_UPDATE ligado — rode sem ele para atualizar`);
+      if (r.available) console.log(`aviso: ${name} ${avisoDeVersao(r)}${r.updater ? "" : " — rode sem ele para atualizar"}`);
       if (args.includes("--register")) {
         try {
           const reg = await registerNeuralLink(r.entryPath);

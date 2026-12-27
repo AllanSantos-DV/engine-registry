@@ -7,7 +7,7 @@
 // pública e, num `.tgz`, a versão do `package.json` de dentro é a que vai para a tag. Usa as mesmas funções do `provision` e do `verify-release`
 // (`verifyDigest`, `versaoDivergente`), não uma cópia. Ferramental de autor: nunca importado por consumidor.
 import {createHash} from "node:crypto";
-import {createReadStream, readFileSync} from "node:fs";
+import {createReadStream, readFileSync, realpathSync} from "node:fs";
 import {basename} from "node:path";
 import {fileURLToPath} from "node:url";
 import {verifyDigest} from "./signature.mjs";
@@ -37,7 +37,7 @@ export async function preVoo(assets, {engine, version, publicKey}) {
   return {ok: falhas.length === 0, falhas};
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+if (process.argv[1] && fileURLToPath(import.meta.url) === realpathSync(process.argv[1])) {
   const args = process.argv.slice(2);
   const opt = (f) => {const i = args.indexOf(f); return i === -1 ? null : args[i + 1];};
   const assets = args.filter((x, i) => !x.startsWith("--") && !["--engine", "--version", "--public-key"].includes(args[i - 1]));
