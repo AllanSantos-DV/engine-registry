@@ -21,7 +21,7 @@ Três leituras independentes (haiku, sem o pedido) sobre `main..develop`. Fontes
 
 Corrigidos:
 
-- `kit/resolve.mjs`: `{"engines":[null]}` passava pela conferência, ia para o cache e fazia o `resolve` lançar; `{}` com cache bom descartava o cache e dizia que o motor não existe; um cache já inválido no disco era lido como manifest. Cache e rede passam agora pela mesma conferência. Teste: `tests/test-resolve-manifest-invalido.mjs`.
+- `kit/resolve.mjs`: `{"engines":[null]}` passava pela conferência, ia para o cache e fazia o `resolve` lançar; um texto no lugar do motor também passava (achado da releitura do diff da correção); `{}` com cache bom descartava o cache e dizia que o motor não existe; um cache já inválido no disco era lido como manifest. Cache e rede passam agora pela mesma conferência. Teste: `tests/test-resolve-manifest-invalido.mjs`.
 - `kit/sigstore.mjs`: o comentário de `conferirUsos` dizia que `keyUsage`/`extKeyUsage` ausente passa; o código recusa.
 
 Sem mudança, com a razão:

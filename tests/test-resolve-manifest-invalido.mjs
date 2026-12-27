@@ -6,7 +6,7 @@
 //   node tests/test-resolve-manifest-invalido.mjs
 import "./_casa-isolada.mjs";
 import { createServer } from "node:http";
-import { readdirSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -22,7 +22,7 @@ const registryUrl = `http://127.0.0.1:${server.address().port}/manifest.json`;
 const tenta = (opts = {}) => resolve("motor-x", { registryUrl, timeoutMs: 3000, ...opts }).then((r) => ({ r }), (e) => ({ lancou: e.message }));
 
 console.log("== manifest que não é manifest ==");
-const INVALIDOS = [["null", "null"], ["objeto sem engines", "{}"], ["engines que não é lista", '{"engines":"x"}'], ["item null em engines", '{"engines":[null]}']];
+const INVALIDOS = [["null", "null"], ["objeto sem engines", "{}"], ["engines que não é lista", '{"engines":"x"}'], ["item null em engines", '{"engines":[null]}'], ["texto no lugar do motor", '{"engines":["motor-x"]}']];
 for (const [rotulo, texto] of INVALIDOS) {
   corpo = texto;
   const { r, lancou } = await tenta();
@@ -31,6 +31,9 @@ for (const [rotulo, texto] of INVALIDOS) {
 }
 
 console.log("\n== o cache não é envenenado ==");
+const casa = join(homedir(), ".engine-kit");
+const caches = () => (existsSync(casa) ? readdirSync(casa).filter((n) => n.startsWith("manifest-")) : []);
+check("nenhuma resposta inválida foi gravada no cache", caches().length === 0, caches().join(", "));
 corpo = JSON.stringify({ engines: [{ name: "motor-x", version: "1.0.0", kind: "daemon", summary: "x", home: "~/.motor-x", install: { type: "github-release", repo: "x/y", tag: "v{version}", asset: "m.tgz", checksum: "{asset}.sha256", extractTo: "bin", entry: "bin/m.mjs" }, runtime: { transport: "http", runtimeFile: "runtime.json" } }] });
 const { r: boa, lancou } = await tenta({ allowNetwork: true });
 check("depois de um manifest válido o motor resolve (nada inválido ficou em cache)", lancou === undefined && boa?.ok === true && boa.engine?.version === "1.0.0", lancou ?? JSON.stringify(boa).slice(0, 300));
@@ -45,8 +48,7 @@ for (const [rotulo, texto] of INVALIDOS) {
 
 console.log("\n== cache que já está inválido no disco ==");
 corpo = valido;
-const casa = join(homedir(), ".engine-kit");
-const arquivoDoCache = join(casa, readdirSync(casa).find((n) => n.startsWith("manifest-")));
+const arquivoDoCache = join(casa, caches()[0]);
 for (const [rotulo, texto] of INVALIDOS) {
   writeFileSync(arquivoDoCache, texto);
   const { r, lancou: erro } = await tenta();

@@ -24,8 +24,8 @@ export const fill = (tpl, vars) => String(tpl).replace(/\{(\w+)\}/g, (m, k) => (
 /** Cada registry tem o seu cache: o descritor de um registry próprio nunca serve ao público. */
 const cacheFile = (url) => (url === DEFAULT_REGISTRY_URL ? CACHE : join(CACHE_DIR, `manifest-${sha256(url, "hex").slice(0, 12)}.json`));
 
-/** Lança se o JSON não for um manifest: o que o registry ou o cache entregam só vale depois disto. */
-function manifestDe(texto){const m = JSON.parse(texto); m.engines.map(({name}) => name); return m;}
+/** Lança se o JSON não for um manifest (lista `engines` de motores com nome): o que o registry ou o cache entregam só vale depois disto. */
+function manifestDe(texto){const m = JSON.parse(texto); m.engines.map((e) => e.name.trim()); return m;}
 
 function readCache(file){try {return {manifest: manifestDe(readFileSync(file, "utf8")), stale: Date.now() - statSync(file).mtimeMs > CACHE_TTL_MS};} catch {return null;}}
 
