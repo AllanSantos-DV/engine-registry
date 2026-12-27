@@ -31,7 +31,7 @@ const owner = generateKeyPairHex();
 const RUIM = "9.9.10";
 const versaoNoDisco = () => { try { return JSON.parse(readFileSync(join(GW_HOME, "bin", "package.json"), "utf8")).version; } catch { return null; } };
 
-const gateway = createServer((_q, res) => res.writeHead(versaoNoDisco() === RUIM ? 503 : 200, { "content-type": "application/json" }).end(JSON.stringify({ name: "mcp-gateway", status: "ok", backends: [] })));
+const gateway = createServer((q, res) => res.writeHead(q.method === "POST" ? (setTimeout(() => { gateway.closeAllConnections(); gateway.close(() => setTimeout(() => gateway.listen(port, "127.0.0.1"), 1500)); }, 50), 200) : versaoNoDisco() === RUIM ? 503 : 200, { "content-type": "application/json" }).end(JSON.stringify({ name: "mcp-gateway", status: "ok", backends: [] })));
 await new Promise((r) => gateway.listen(0, "127.0.0.1", r));
 const port = gateway.address().port;
 
@@ -67,7 +67,7 @@ const fetcher = async (url) => {
 let oferecida = "9.9.9";
 const install = (asset, entry, extra = {}) => ({ type: "github-release", repo: "x/y", tag: "v{version}", asset, checksum: "{asset}.sha256", extractTo: "bin", entry, publicKey: owner.publicKeyHex, signatureRequired: true, ...extra });
 const registry = createServer((_q, res) => res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ engines: [
-  { name: "mcp-gateway", version: oferecida, kind: "daemon", summary: "fixture", home: GW_HOME, install: install("mcp-gateway.tgz", "bin/mcp-gateway.mjs"), runtime: { transport: "http", runtimeFile: "runtime.json", healthPath: "/health", defaultPort: port, heartbeatMs: 30000 } },
+  { name: "mcp-gateway", version: oferecida, kind: "daemon", summary: "fixture", home: GW_HOME, install: install("mcp-gateway.tgz", "bin/mcp-gateway.mjs"), runtime: { transport: "http", runtimeFile: "runtime.json", healthPath: "/health", shutdownPath: "/admin/shutdown", defaultPort: port, heartbeatMs: 30000 } },
   { name: "neural-link", version: "9.9.9", kind: "cli", summary: "fixture", home: NL_HOME, install: install("nl.tgz", "runtimes/neural-link/nl.mjs", { extractTo: "runtimes/neural-link" }) },
 ] })));
 await new Promise((r) => registry.listen(0, "127.0.0.1", r));

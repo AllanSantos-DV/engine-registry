@@ -39,7 +39,7 @@ const port = gateway.address().port;
 const manifest = { engines: [{
   name: "mcp-gateway", version: "9.9.9", kind: "daemon", summary: "fixture", home: GW_HOME,
   install: { type: "github-release", repo: "x/y", tag: "v{version}", asset: "mcp-gateway.tgz", checksum: "{asset}.sha256", extractTo: "bin", entry: "bin/mcp-gateway.mjs", publicKey: "bb".repeat(32), signatureRequired: true },
-  runtime: { transport: "http", runtimeFile: "runtime.json", healthPath: "/health", defaultPort: port, heartbeatMs: 30000 },
+  runtime: { transport: "http", runtimeFile: "runtime.json", healthPath: "/health", shutdownPath: "/admin/shutdown", defaultPort: port, heartbeatMs: 30000 },
 }] };
 mkdirSync(join(GW_HOME, "bin"), { recursive: true });
 writeFileSync(join(GW_HOME, "bin", "mcp-gateway.mjs"), "process.exit(0);\n");
