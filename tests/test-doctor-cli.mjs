@@ -38,7 +38,7 @@ const cli = (args) => new Promise((resolve) => {
   });
   let out = "";
   p.stdout.on("data", (d) => (out += d)); p.stderr.on("data", (d) => (out += d));
-  p.on("close", (code) => resolve({ code, out }));
+  p.on("close", (code) => resolve({ code, out: out.replace(/^aviso: não consegui consultar a versão mais nova do engine-kit.*\r?\n/m, "") }));
 });
 
 const ok = await cli(["doctor", "--registry-url", registryUrl, "--engine", "vxk"]);
