@@ -40,8 +40,14 @@ check("sem mudança: o fechamento passa e apaga o estado (a pasta tmp do produto
 guarda("inicio");
 writeFileSync(cache, '{"mudou":true}');
 adiantar(cache);
+const reescrito = guarda("fim");
+check("cache do registry reescrito: o fechamento só informa e passa", reescrito.code === 0 && /informativo/.test(reescrito.out) && reescrito.out.includes(cache), `${reescrito.code} ${reescrito.out}`);
+
+guarda("inicio");
+writeFileSync(trust, '{"mudou":true}');
+adiantar(trust);
 const alterado = guarda("fim");
-check("arquivo alterado: o fechamento falha e lista o arquivo", alterado.code === 1 && alterado.out.includes(`alterado ${cache}`), `${alterado.code} ${alterado.out}`);
+check("arquivo alterado: o fechamento falha e lista o arquivo", alterado.code === 1 && alterado.out.includes(`alterado ${trust}`), `${alterado.code} ${alterado.out}`);
 check("a falha diz as duas causas e como atribuir", /sess[ãa]o do kit/.test(alterado.out) && /teste/.test(alterado.out) && /manifest\.json/.test(alterado.out) && /atribuir/.test(alterado.out), alterado.out);
 check("o estado é apagado também na falha", !existsSync(estado));
 
