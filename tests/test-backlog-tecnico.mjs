@@ -70,6 +70,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 const home = process.env.FAKE_HOME;
 const srv = http.createServer((req, res) => {
+  if (req.url === '/health') { res.writeHead(200).end('ok'); return; }
   if (req.method === 'POST' && req.url === '/admin/shutdown') {
     writeFileSync(join(home, 'shutdown-hit'), String(req.headers['x-shutdown-token']));
     res.writeHead(200).end('ok'); setTimeout(() => process.exit(0), 50); return;

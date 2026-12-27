@@ -32,6 +32,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 const home = process.env.FAKE_HOME, shutdownToken = 'tok-' + process.pid;
 const srv = http.createServer((req, res) => {
+  if (req.url === '/health') { res.writeHead(200).end('ok'); return; }
   if (req.url === '/shutdown' && req.method === 'POST') {
     if (req.headers['x-shutdown-token'] !== shutdownToken) { res.writeHead(401).end('token'); return; }
     const busy = process.env.FAKE_BUSY === '1';

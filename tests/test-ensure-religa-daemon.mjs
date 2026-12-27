@@ -22,8 +22,12 @@
 //   • o pid anterior que morre perto do fim do prazo não deixa o filho sem tempo: o filho recebe sempre um piso de espera, e o total não passa de prazo + piso;
 //   • o filho lançado que perde a corrida para outro daemon da MESMA versão certa, anunciado durante a espera, é encerrado (pid do anúncio diferente do filho) e o outro é o religado;
 //   • o daemon da versão certa que fica saudável só depois da última espera é o religado (ok com o pid dele), sem falha: o filho lançado que não anunciou é encerrado e o daemon segue vivo; o filho que é o próprio anunciante não é morto.
-// Hermético: registry e downloads de memória (o .tgz é real), HOME e ENGINE_KIT_HOME isolados, porta efêmera própria, sem janela, sem áudio, sem rede.
+// Hermético: registry e downloads de memória (o .tgz é real), HOME, APPDATA, LOCALAPPDATA e ENGINE_KIT_HOME isolados, porta efêmera própria, sem janela, sem áudio, sem rede.
 // Todo processo lançado aqui é encerrado no fim, por PID.
+//
+// Veredito por evento, não por relógio: o daemon falso sinaliza por arquivo (`filho.pid`, `sondado`, `salto`, `anunciar`) e o teste espera o evento com `fs.watch` (tests/_anuncio.mjs); os prazos injetados são folgados.
+// Os cenários que dependem de o prazo do produto passar (piso do filho, daemon saudável só depois da última espera) usam um relógio que o TESTE avança por evento (`comRelogio`), nunca a pressa da máquina.
+// Só dois cenários ficam em tempo real, porque o que provam é o prazo do próprio produto e o resultado não depende da carga: o `mudo` (o filho que nunca anuncia é encerrado ao fim do prazo) e o CLI.
 //
 //   node tests/test-ensure-religa-daemon.mjs
 import "./_tmp.mjs";
@@ -34,7 +38,8 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 
 const RUN = mkdtempSync(join(tmpdir(), "ee-religa-"));
-Object.assign(process.env, { HOME: RUN, USERPROFILE: RUN, ENGINE_KIT_HOME: join(RUN, "kit-home") });
+Object.assign(process.env, { HOME: RUN, USERPROFILE: RUN, APPDATA: RUN, LOCALAPPDATA: RUN, ENGINE_KIT_HOME: join(RUN, "kit-home") });
+const { esperarArquivo, esperarAnuncio, lerTexto, lerAnuncio } = await import("./_anuncio.mjs");
 const { criarRegistroFalso } = await import("./_registro-falso.mjs");
 const { RUNTIME, SOBE } = await import("./_daemon-falso.mjs");
 const { criarCliOffline } = await import("./_kit-copiado.mjs");
@@ -51,6 +56,8 @@ let failures = 0;
 const check = (name, cond, detail = "") => { if (!cond) failures++; console.log(`${cond ? "  OK  " : " FALHA"} ${name}${!cond && detail ? ` — ${detail}` : ""}`); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const vivo = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+/** Prazo do religar folgado: o veredito vem do evento (o anúncio, o arquivo do daemon falso), não do fim do prazo. */
+const PRAZO_FOLGADO = 600000;
 const lancados = new Set();
 const matar = (pid) => { if (pid) { try { process.kill(pid); } catch { /* já saiu */ } } };
 process.on("exit", () => { for (const p of lancados) { matar(p); } });
@@ -96,20 +103,30 @@ srv.listen(0, '127.0.0.1', () => {
 const FILHO = `import { writeFileSync } from 'node:fs'; import { join, dirname } from 'node:path'; import { fileURLToPath } from 'node:url';
 writeFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'filho.pid'), String(process.pid)); setInterval(() => {}, 1000);
 `;
+const ESPERA_ARQUIVO = `
+import { existsSync as _existe, watch as _observa } from 'node:fs';
+import { dirname as _pasta } from 'node:path';
+const esperarArquivo = (arq) => new Promise((ok) => { const confere = () => { if (_existe(arq)) { w.close(); ok(); } }; const w = _observa(_pasta(arq), confere); confere(); });
+`;
+const FILHO_QUE_ESPERA = `${ESPERA_ARQUIVO}
+const _raiz = join(dirname(fileURLToPath(import.meta.url)), '..');
+writeFileSync(join(_raiz, 'filho.pid'), String(process.pid));
+await esperarArquivo(join(_raiz, 'anunciar'));
+${SOBE}`;
 const SO_NO_FIM = `
 import http from 'node:http';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-let ultimo = 0, seguidos = 0;
+const raiz = process.argv[2];
+let depois = 0;
 const srv = http.createServer((req, res) => {
-  const agora = Date.now();
-  seguidos = agora - ultimo < 500 ? seguidos + 1 : 0;
-  ultimo = agora;
-  res.writeHead(req.url === '/health' && seguidos >= 2 ? 200 : 404).end();
+  if (!existsSync(join(raiz, 'sondado'))) { writeFileSync(join(raiz, 'sondado'), '1'); }
+  if (existsSync(join(raiz, 'salto'))) { depois++; }
+  res.writeHead(req.url === '/health' && depois >= 2 ? 200 : 404).end();
 });
 srv.listen(0, '127.0.0.1', () => {
-  mkdirSync(join(process.argv[2], 'run'), { recursive: true });
-  writeFileSync(join(process.argv[2], 'run', 'daemon.json'), JSON.stringify({ port: srv.address().port, pid: process.pid, version: '1.1.0', shutdownToken: 'x' }));
+  mkdirSync(join(raiz, 'run'), { recursive: true });
+  writeFileSync(join(raiz, 'run', 'daemon.json'), JSON.stringify({ port: srv.address().port, pid: process.pid, version: '1.1.0', shutdownToken: 'x' }));
 });
 `;
 const SO_NO_FIM_DO_FILHO = SO_NO_FIM.replaceAll("process.argv[2]", "dirname(dirname(fileURLToPath(import.meta.url)))")
@@ -144,10 +161,10 @@ console.error('subindo com shutdownToken=segredo-do-shutdown');`),
 const anunciando = (expr) => SOBE.replace(/const version = (.*);/, `const version = ${expr};`);
 const fonteDe = (v2, v1 = SOBE) => (_nome, versao) => (versao === "1.0.0" ? v1 : FONTES[v2] ?? v2);
 
-const ler = (f) => { try { return readFileSync(f, "utf8"); } catch { return ""; } };
-const daemonJson = (home) => { try { return JSON.parse(readFileSync(join(home, "run", "daemon.json"), "utf8")); } catch { return null; } };
-/** Espera o anúncio do daemon `pid`; o teto de 30 s só evita pendurar, e uma máquina ocupada não pode derrubar o preparo. */
-const esperarAnuncio = async (home, pid) => { for (let i = 0; i < 300 && daemonJson(home)?.pid !== pid; i++) { await sleep(100); } return daemonJson(home)?.pid === pid; };
+const ler = lerTexto;
+const daemonJson = lerAnuncio;
+/** Espera por evento o anúncio do daemon `pid`; o teto só evita pendurar, e uma máquina ocupada não pode derrubar o preparo. */
+const noAr = (home, pid) => esperarAnuncio(home, (a) => a.pid === pid);
 const saude = async (home) => { const d = daemonJson(home); try { return (await fetch(`http://127.0.0.1:${d.port}/health`, { signal: AbortSignal.timeout(2000) })).status; } catch { return null; } };
 
 /** Instala a v1 e, com `vivoAntes`, sobe o daemon dela (cwd = bin, como o real) e espera o anúncio. */
@@ -164,14 +181,15 @@ async function preparar(nome, { v2 = "sobe", v1 = SOBE, vivoAntes = true, extraE
   if (vivoAntes) {
     const proc = spawn(process.execPath, [join(home, "bin", `${name}.mjs`)], { cwd: join(home, "bin"), windowsHide: true, stdio: "ignore" });
     pid1 = proc.pid; lancados.add(pid1);
-    if (!(await esperarAnuncio(home, pid1))) { throw new Error("o daemon v1 não anunciou"); }
+    await noAr(home, pid1);
   }
   const r2 = registry({ [name]: "1.1.0" }, { extra, fonte: fonteDe(v2, v1) });
   return { name, home, pid1, r2, bootLog: join(home, "run", "boot.log") };
 }
 const guardar = (r) => { if (r?.restarted?.pid) { lancados.add(r.restarted.pid); } };
 const AVISO_NAO_RELIGADO = /daemon derrubado e NÃO religado por este comando \(quem o sobe é o consumidor\)/;
-const sumiu = async (pid, ms = 5000) => { for (let i = 0; i < ms / 100 && vivo(pid); i++) { await sleep(100); } return !vivo(pid); };
+/** O pid de outro dono não emite evento de saída em Node: a conferência é uma sondagem de `kill(pid, 0)`, com teto folgado. */
+const sumiu = async (pid, ms = 30000) => { for (let i = 0; i < ms / 100 && vivo(pid); i++) { await sleep(100); } return !vivo(pid); };
 
 console.log("== o ensure religa o daemon que ele derrubou ==");
 {
@@ -196,7 +214,7 @@ console.log("\n== daemon com o /health lento (TRAVADO) é derrubado e religado =
   check("(controle) o daemon antigo está TRAVADO: o pid vive, mas o /health passa de 2 s", (await lifeOf(motor.engine)).state === "TRAVADO");
   const plano = await ensureCommand(c.name, { ...c.r2.opts, dryRun: true });
   check("o --dry-run avisa que derrubaria e religaria o daemon travado", plano.ok && plano.religaria === true, JSON.stringify(plano));
-  const r = await ensureCommand(c.name, { ...c.r2.opts, religarPrazoMs: 20000 });
+  const r = await ensureCommand(c.name, { ...c.r2.opts, religarPrazoMs: PRAZO_FOLGADO });
   guardar(r);
   check("troca 1.0.0 → 1.1.0: o daemon lento caiu e o religado responde o /health na versão nova", r.ok && r.version === "1.1.0" && r.restarted?.ok === true && r.restarted.version === "1.1.0" && !vivo(c.pid1) && vivo(r.restarted.pid) && (await saude(c.home)) === 200, JSON.stringify(r));
 }
@@ -214,7 +232,7 @@ console.log("\n== daemon que não estava no ar não é lançado ==");
 console.log("\n== a v2 não consegue subir: falha visível ==");
 {
   const c = await preparar("quebra", { v2: "quebra" });
-  const r = await ensureCommand(c.name, { ...c.r2.opts, religarPrazoMs: 20000 });
+  const r = await ensureCommand(c.name, { ...c.r2.opts, religarPrazoMs: PRAZO_FOLGADO });
   guardar(r);
   check("o ensure falha e a v2 ficou instalada", r.ok === false && instalado(c.name) === "1.1.0", JSON.stringify(r));
   check("restarted.ok:false com a razão (código de saída e a linha do erro) e o boot.log", r.restarted?.ok === false && /código 3/.test(r.restarted.reason) && /boom: motor novo quebrado/.test(r.restarted.reason) && r.restarted.bootLog === c.bootLog, JSON.stringify(r.restarted));
@@ -227,7 +245,7 @@ console.log("\n== a v2 que morre calada sobre um boot.log antigo não mostra o f
   FONTES.morreCalada = "process.exit(3);";
   const c = await preparar("log-antigo", { v2: "morreCalada" });
   writeFileSync(c.bootLog, "ERRO-DA-SUBIDA-ANTERIOR porta ocupada\n");
-  const r = await ensureCommand(c.name, { ...c.r2.opts, religarPrazoMs: 20000 });
+  const r = await ensureCommand(c.name, { ...c.r2.opts, religarPrazoMs: PRAZO_FOLGADO });
   guardar(r);
   check("restarted.ok:false, código 3 e (vazio): a linha da subida anterior não aparece na razão", r.restarted?.ok === false && /código 3/.test(r.restarted.reason) && /\(vazio\)/.test(r.restarted.reason) && !/ANTERIOR/.test(r.restarted.reason), JSON.stringify(r.restarted));
   check("a linha antiga segue no boot.log", /ERRO-DA-SUBIDA-ANTERIOR/.test(ler(c.bootLog)));
@@ -237,7 +255,7 @@ console.log("\n== o fim do log do daemon que não sobe não vaza segredo ==");
 {
   const caso = async (nome, v2) => {
     const c = await preparar(nome, { v2 });
-    const r = await ensureCommand(c.name, { ...c.r2.opts, religarPrazoMs: 20000 });
+    const r = await ensureCommand(c.name, { ...c.r2.opts, religarPrazoMs: PRAZO_FOLGADO });
     guardar(r);
     return { r, razoes: [r.restarted?.reason ?? "", r.reason ?? ""] };
   };
@@ -265,7 +283,7 @@ console.log("\n== a v2 sobe e nunca anuncia: o prazo corta ==");
   const r = await ensureCommand(c.name, { ...c.r2.opts, religarPrazoMs: 1500 });
   const gasto = Date.now() - t0;
   guardar(r);
-  check("falha dentro do prazo, sem pendurar", r.ok === false && r.restarted?.ok === false && gasto < 20000, `${gasto}ms ${JSON.stringify(r.restarted)}`);
+  check("falha ao fim do prazo, sem pendurar", r.ok === false && r.restarted?.ok === false && gasto < 120000, `${gasto}ms ${JSON.stringify(r.restarted)}`);
   check("a razão cita o prazo e o texto diz que o daemon NÃO está no ar", /não anunciou em 1500ms/.test(r.restarted?.reason ?? "") && /NÃO está no ar/.test(r.reason ?? "") && (r.reason ?? "").includes(c.bootLog), r.reason);
   check("o processo que subiu e não anunciou é encerrado", r.restarted?.pid > 0 && (await sumiu(r.restarted.pid)), String(r.restarted?.pid));
 }
@@ -310,16 +328,30 @@ const lerJson = (f) => { try { return JSON.parse(readFileSync(f, "utf8")); } cat
 const subirComo = async (c, args, opts = {}) => {
   const p = spawn(process.execPath, args, { windowsHide: true, stdio: "ignore", ...opts });
   lancados.add(p.pid);
-  await esperarAnuncio(c.home, p.pid);
+  await noAr(c.home, p.pid);
   return p.pid;
 };
 /** Derruba o daemon v1 pelo gancho do religador, instala a v2 sem daemon no ar e devolve o religador já com "derrubou". */
-async function derrubadoEInstalado(c, prazoMs = 20000, pisoFilhoMs, sondaMs) {
+async function derrubadoEInstalado(c, prazoMs = PRAZO_FOLGADO, pisoFilhoMs, sondaMs) {
   const rel = religar.religador(await motorDe(c), { prazoMs, pisoFilhoMs, sondaMs });
   await rel.antes();
   const i = await ensureCommand(c.name, c.r2.opts);
   if (!i.ok || vivo(c.pid1)) { throw new Error("preparo da corrida falhou: " + JSON.stringify(i)); }
   return rel;
+}
+/** O pid do filho que o religar lançou, pelo `filho.pid` que ele grava ao subir. */
+const pidDoFilho = async (c) => { const pid = Number(await esperarArquivo(join(c.home, "filho.pid"), (t) => /^\d+$/.test(t))); lancados.add(pid); return pid; };
+/** Dá ao religar em voo um teto contra pendurar; o teto nunca decide o veredito. */
+const ate = (promessa, ms = 120000) => Promise.race([promessa, new Promise((_, no) => setTimeout(() => no(new Error(`o religar não terminou em ${ms}ms`)), ms).unref())]);
+/**
+ * Roda `fn` com o `Date.now` do processo sob o controle do teste: o prazo do produto só passa quando `fn` chama `avancar(ms)`, por um evento, e nunca porque a máquina ficou lenta.
+ * @param {(avancar:(ms:number)=>void)=>Promise<any>} fn
+ */
+async function comRelogio(fn) {
+  const real = Date.now;
+  let desvio = 0;
+  Date.now = () => real.call(Date) + desvio;
+  try { return await fn((ms) => { desvio += ms; }); } finally { Date.now = real; }
 }
 const segurarPasta = (pasta) => { const p = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { cwd: pasta, windowsHide: true, stdio: "ignore" }); lancados.add(p.pid); return p.pid; };
 const WINDOWS = process.platform === "win32";
@@ -373,6 +405,21 @@ console.log("\n== a versão diferente é veredito do primeiro anúncio saudável
   check("o veredito veio quando o daemon anunciou, sem esperar o prazo inteiro", gasto < prazo / 2, `${gasto}ms para um prazo de ${prazo}ms`);
 }
 
+console.log("\n== o anúncio sem versão não confirma a versão pedida ==");
+{
+  const SEM_VERSAO = SOBE.replace("pid: process.pid, version, shutdownToken", "pid: process.pid, shutdownToken");
+  const c = await preparar("sem-versao", { v2: SEM_VERSAO });
+  const rel = await derrubadoEInstalado(c, 120000);
+  const r = await rel.religar("1.1.0");
+  if (r?.pid) { lancados.add(r.pid); }
+  check("ok:false com a razão 'anúncio sem versão' e a versão esperada; o daemon (o filho que anunciou) segue vivo e respondendo", r?.ok === false && /anúncio sem versão, esperado v1\.1\.0/.test(r.reason ?? "") && vivo(r.pid) && (await saude(c.home)) === 200, JSON.stringify(r));
+  const g = await preparar("sem-versao-livre", { v2: SEM_VERSAO });
+  const relG = await derrubadoEInstalado(g, 120000);
+  const rg = await relG.religar(undefined);
+  if (rg?.pid) { lancados.add(rg.pid); }
+  check("sem versão pedida o anúncio sem versão vale: ok com o pid do daemon", rg?.ok === true && rg.pid > 0 && vivo(rg.pid), JSON.stringify(rg));
+}
+
 console.log("\n== pid vivo anunciado que ainda não responde o /health: espera, sem lançar um segundo daemon ==");
 {
   const marcador = join(RUN, "marcador-segundo");
@@ -394,7 +441,7 @@ else {
   const holder = segurarPasta(join(c.home, "bin"));
   await sleep(300);
   const linhas = [];
-  const r = await ensureCommand(c.name, { ...c.r2.opts, religarPrazoMs: 20000, log: (m) => linhas.push(m) });
+  const r = await ensureCommand(c.name, { ...c.r2.opts, religarPrazoMs: PRAZO_FOLGADO, log: (m) => linhas.push(m) });
   guardar(r);
   const dj = daemonJson(c.home);
   check("o ensure falha e a instalação antiga ficou intacta", r.ok === false && /não consegui trocar/.test(r.reason ?? "") && instalado(c.name) === "1.0.0", JSON.stringify(r));
@@ -406,7 +453,7 @@ if (WINDOWS) {
   const c = await preparar("troca-falha-sem-religar", { v1: SOBE_UMA_VEZ });
   const holder = segurarPasta(join(c.home, "bin"));
   await sleep(300);
-  const r = await ensureCommand(c.name, { ...c.r2.opts, religarPrazoMs: 20000 });
+  const r = await ensureCommand(c.name, { ...c.r2.opts, religarPrazoMs: PRAZO_FOLGADO });
   guardar(r);
   check("o ensure falha e a razão diz que o daemon NÃO está no ar, com o boot.log", r.ok === false && /não consegui trocar/.test(r.reason ?? "") && /NÃO está no ar/.test(r.reason ?? "") && (r.reason ?? "").includes(c.bootLog), r.reason);
   check("restarted.ok:false com a causa da subida que falhou", r.restarted?.ok === false && /boom: religar do anterior quebrado/.test(r.restarted.reason) && r.restarted.bootLog === c.bootLog, JSON.stringify(r.restarted));
@@ -417,7 +464,7 @@ if (WINDOWS) {
   const c = await preparar("pin-troca-falha");
   const holder = segurarPasta(join(c.home, "bin"));
   await sleep(300);
-  const r = await pinCommand(c.name, { ...c.r2.opts, version: "1.1.0", religarPrazoMs: 20000 });
+  const r = await pinCommand(c.name, { ...c.r2.opts, version: "1.1.0", religarPrazoMs: PRAZO_FOLGADO });
   lancados.add(daemonJson(c.home)?.pid);
   check("pin --version cuja troca falha não deixa o pin gravado, mesmo com o daemon antigo religado", r.ok === false && /pin não aplicado/.test(r.reason ?? "") && /o daemon anterior foi religado/.test(r.reason) && !pinOf(c.name), `${JSON.stringify(r)} pin=${pinOf(c.name)}`);
   matar(holder);
@@ -426,13 +473,13 @@ if (WINDOWS) {
 console.log("\n== a razão só diz 'o daemon anterior foi religado' se a instalação anterior existe e subiu ==");
 {
   const c = await preparar("anterior-presente");
-  const rel = religar.religador(await motorDe(c), { prazoMs: 20000 });
+  const rel = religar.religador(await motorDe(c), { prazoMs: PRAZO_FOLGADO });
   await rel.antes();
   const r = await rel.religar("1.0.0");
   if (r?.pid) { lancados.add(r.pid); }
   check("com a instalação anterior no disco o religar sobe a v1.0.0 e a razão diz que o daemon anterior foi religado", r?.ok === true && r.version === "1.0.0" && /; a troca falhou; o daemon anterior foi religado \(pid \d+, v1\.0\.0\)/.test(religar.aposReligar(r, false)), JSON.stringify(r));
   const g = await preparar("anterior-ausente");
-  const relG = religar.religador(await motorDe(g), { prazoMs: 20000 });
+  const relG = religar.religador(await motorDe(g), { prazoMs: PRAZO_FOLGADO });
   await relG.antes();
   rmSync(join(g.home, "bin"), { recursive: true, force: true });
   const rg = await relG.religar("1.0.0");
@@ -446,7 +493,7 @@ console.log("\n== a razão só diz 'o daemon anterior foi religado' se a instala
   execFileSync(tarBinary(), ["-czf", `${incompleto}.tgz`, "-C", incompleto, "."], { stdio: "ignore", windowsHide: true });
   const tgz = readFileSync(`${incompleto}.tgz`), sig = signBlob(tgz, owner.privateKeyHex);
   const sem = async (url) => (url.endsWith(".sha256") ? Buffer.from(`${createHash("sha256").update(tgz).digest("hex")}  ${e.name}.tgz\n`) : url.endsWith(".sig") ? sig : tgz);
-  const r2 = await ensureCommand(e.name, { ...e.r2.opts, fetcher: sem, religarPrazoMs: 5000 });
+  const r2 = await ensureCommand(e.name, { ...e.r2.opts, fetcher: sem, religarPrazoMs: PRAZO_FOLGADO });
   guardar(r2);
   check("artefato novo sem o executável: o ensure falha antes do swap", r2.ok === false && /extraído incompleto/.test(r2.reason ?? ""), r2.reason);
   check("a instalação anterior fica no lugar (o artefato incompleto não a troca) e a razão não diz que ela sumiu", instalado(e.name) === "1.0.0" && existsSync(join(e.home, "bin", `${e.name}.mjs`)) && !/não existe mais/.test(r2.reason ?? ""), r2.reason);
@@ -455,18 +502,14 @@ console.log("\n== a razão só diz 'o daemon anterior foi religado' se a instala
 console.log("\n== anúncio sem pid: ninguém é encerrado e a razão diz que o anúncio não traz pid ==");
 {
   const c = await preparar("sem-pid", { v2: FILHO });
-  const rel = await derrubadoEInstalado(c, 4000);
+  const rel = await derrubadoEInstalado(c, PRAZO_FOLGADO, undefined, 100);
   const emVoo = rel.religar("1.1.0");
-  const arq = join(c.home, "filho.pid");
-  for (let i = 0; i < 100 && !existsSync(arq); i++) { await sleep(100); }
-  const pidFilho = Number(ler(arq));
-  lancados.add(pidFilho);
+  const pidFilho = await pidDoFilho(c);
   const outro = join(c.home, "bin", "outro-sem-pid.mjs");
   writeFileSync(outro, SEM_PID.replace(/const version = (.*);/, "const version = '9.9.9';"));
   const p = spawn(process.execPath, [outro], { cwd: join(c.home, "bin"), windowsHide: true, stdio: "ignore" });
   lancados.add(p.pid);
-  for (let i = 0; i < 100 && daemonJson(c.home)?.version !== "9.9.9"; i++) { await sleep(100); }
-  const r = await emVoo;
+  const r = await ate(emVoo);
   check("ok:false, a razão diz que o anúncio não traz pid e não atribui um pid ao anunciante", r?.ok === false && /o anúncio não traz pid/.test(r.reason) && r.pid === undefined, JSON.stringify(r));
   check("ninguém foi encerrado: o filho lançado e o outro daemon seguem vivos, e o /health do outro responde", vivo(pidFilho) && vivo(p.pid) && (await saude(c.home)) === 200, `${vivo(pidFilho)} ${vivo(p.pid)}`);
 }
@@ -477,7 +520,7 @@ console.log("\n== caminhos do descritor fora do home: recusados sem apagar nem l
   const marcador = join(RUN, "marcador-entry");
   writeFileSync(join(RUN, "homes", "fora-do-home.mjs"), FORA(marcador));
   const base = await motorDe(c);
-  const rel = religar.religador({ ...base, install: { ...base.install, entry: "../fora-do-home.mjs" } }, { prazoMs: 5000 });
+  const rel = religar.religador({ ...base, install: { ...base.install, entry: "../fora-do-home.mjs" } }, { prazoMs: PRAZO_FOLGADO });
   await rel.antes();
   const antes = ler(join(c.home, "run", "daemon.json"));
   const r = await rel.religar("1.1.0");
@@ -488,7 +531,7 @@ console.log("\n== caminhos do descritor fora do home: recusados sem apagar nem l
   const abs = join(RUN, "fora-abs.mjs");
   writeFileSync(abs, FORA(join(RUN, "marcador-abs")));
   const b2 = await motorDe(c2);
-  const rel2 = religar.religador({ ...b2, install: { ...b2.install, entry: abs } }, { prazoMs: 5000 });
+  const rel2 = religar.religador({ ...b2, install: { ...b2.install, entry: abs } }, { prazoMs: PRAZO_FOLGADO });
   await rel2.antes();
   const antes2 = ler(join(c2.home, "run", "daemon.json"));
   const r2 = await rel2.religar("1.1.0");
@@ -498,7 +541,7 @@ console.log("\n== caminhos do descritor fora do home: recusados sem apagar nem l
   const anuncioFora = join(RUN, "anuncio-fora.json");
   writeFileSync(anuncioFora, ler(join(c3.home, "run", "daemon.json")));
   const b3 = await motorDe(c3);
-  const rel3 = religar.religador({ ...b3, runtime: { ...b3.runtime, runtimeFile: "../../anuncio-fora.json" } }, { prazoMs: 5000 });
+  const rel3 = religar.religador({ ...b3, runtime: { ...b3.runtime, runtimeFile: "../../anuncio-fora.json" } }, { prazoMs: PRAZO_FOLGADO });
   await rel3.antes();
   const r3 = await rel3.religar("1.1.0");
   check("runtimeFile fora do home: o shutdown recusa antes de ler o anúncio, nada é religado, o arquivo de fora segue lá e nada é lançado", r3 === undefined && vivo(c3.pid1) && existsSync(anuncioFora) && !existsSync(c3.bootLog), JSON.stringify(r3));
@@ -509,7 +552,7 @@ console.log("\n== o daemon religado roda na pasta do executável, sem NODE_OPTIO
   const c = await preparar("ambiente", { v2: AMBIENTE });
   Object.assign(process.env, { NODE_OPTIONS: "--no-warnings", COPILOT_SDK_PATH: join(RUN, "sdk-falso") });
   let r;
-  try { r = await ensureCommand(c.name, { ...c.r2.opts, religarPrazoMs: 20000 }); } finally { delete process.env.NODE_OPTIONS; delete process.env.COPILOT_SDK_PATH; }
+  try { r = await ensureCommand(c.name, { ...c.r2.opts, religarPrazoMs: PRAZO_FOLGADO }); } finally { delete process.env.NODE_OPTIONS; delete process.env.COPILOT_SDK_PATH; }
   guardar(r);
   const amb = lerJson(join(c.home, "ambiente.json"));
   const mesmo = (a, b) => realpathSync(a).toLowerCase() === realpathSync(b).toLowerCase();
@@ -526,7 +569,7 @@ console.log("\n== só entry .js, .mjs e .cjs é lançado por node; o resto é ex
     const marcador = join(RUN, `marcador-${nome}`);
     escrever(join(c.home, entry), marcador);
     const base = await motorDe(c);
-    const rel = religar.religador({ ...base, install: { ...base.install, entry } }, { prazoMs: 5000 });
+    const rel = religar.religador({ ...base, install: { ...base.install, entry } }, { prazoMs: PRAZO_FOLGADO });
     await rel.antes();
     return { r: await rel.religar("1.1.0"), marcador };
   };
@@ -547,16 +590,13 @@ console.log("\n== só entry .js, .mjs e .cjs é lançado por node; o resto é ex
 console.log("\n== o filho lançado que perde a corrida para outro daemon de outra versão é encerrado ==");
 {
   const c = await preparar("filho-perde", { v2: FILHO });
-  const rel = await derrubadoEInstalado(c, 6000);
+  const rel = await derrubadoEInstalado(c, PRAZO_FOLGADO, undefined, 100);
   const emVoo = rel.religar("1.1.0");
-  const arq = join(c.home, "filho.pid");
-  for (let i = 0; i < 100 && !existsSync(arq); i++) { await sleep(100); }
-  const pidFilho = Number(ler(arq));
-  lancados.add(pidFilho);
+  const pidFilho = await pidDoFilho(c);
   const outro = join(c.home, "bin", "outro.mjs");
   writeFileSync(outro, SOBE.replace(/const version = (.*);/, "const version = '9.9.9';"));
   const pidOutro = await subirComo(c, [outro], { cwd: join(c.home, "bin") });
-  const r = await emVoo;
+  const r = await ate(emVoo);
   check("o religar devolve ok:false dizendo a versão anunciada e o pid do outro daemon", r?.ok === false && /o daemon está no ar mas anuncia v9\.9\.9, esperado v1\.1\.0/.test(r.reason) && r.pid === pidOutro, JSON.stringify(r));
   check("o filho lançado é encerrado", pidFilho > 0 && (await sumiu(pidFilho)), String(pidFilho));
   check("o outro daemon segue vivo, anunciado e respondendo", vivo(pidOutro) && daemonJson(c.home)?.pid === pidOutro && (await saude(c.home)) === 200);
@@ -565,16 +605,13 @@ console.log("\n== o filho lançado que perde a corrida para outro daemon de outr
 console.log("\n== o filho lançado que perde a corrida para outro daemon da mesma versão certa é encerrado e o outro é o religado ==");
 {
   const c = await preparar("filho-perde-igual", { v2: FILHO });
-  const rel = await derrubadoEInstalado(c, 6000);
+  const rel = await derrubadoEInstalado(c, PRAZO_FOLGADO, undefined, 100);
   const emVoo = rel.religar("1.1.0");
-  const arq = join(c.home, "filho.pid");
-  for (let i = 0; i < 100 && !existsSync(arq); i++) { await sleep(100); }
-  const pidFilho = Number(ler(arq));
-  lancados.add(pidFilho);
+  const pidFilho = await pidDoFilho(c);
   const outro = join(c.home, "bin", "outro.mjs");
   writeFileSync(outro, SOBE);
   const pidOutro = await subirComo(c, [outro], { cwd: join(c.home, "bin") });
-  const r = await emVoo;
+  const r = await ate(emVoo);
   check("o religar devolve ok com o pid e a versão do outro daemon", r?.ok === true && r.pid === pidOutro && r.version === "1.1.0", JSON.stringify(r));
   check("o filho lançado é encerrado", pidFilho > 0 && (await sumiu(pidFilho)), String(pidFilho));
   check("o outro daemon segue vivo, anunciado e respondendo", vivo(pidOutro) && daemonJson(c.home)?.pid === pidOutro && (await saude(c.home)) === 200);
@@ -582,6 +619,10 @@ console.log("\n== o filho lançado que perde a corrida para outro daemon da mesm
 
 console.log("\n== o filho que já saiu não recebe kill quando outro daemon da versão certa anuncia ==");
 {
+  const ESPERA_DO_PAI = `
+const paiPid = Number(readFileSync(join(aqui, '..', 'filho.pid'), 'utf8'));
+const pai = (async () => { for (;;) { try { process.kill(paiPid, 0); } catch { break; } await new Promise((r) => setTimeout(r, 20)); } await new Promise((r) => setTimeout(r, 700)); })();
+`;
   const PAI = `import { spawn } from 'node:child_process'; import { writeFileSync, existsSync } from 'node:fs'; import { join, dirname } from 'node:path'; import { fileURLToPath } from 'node:url';
 const bin = dirname(fileURLToPath(import.meta.url)), home = dirname(bin);
 writeFileSync(join(home, 'filho.pid'), String(process.pid));
@@ -591,8 +632,8 @@ while (!existsSync(join(home, 'run', 'daemon.json'))) { await new Promise((r) =>
 await new Promise((r) => setTimeout(r, 60));
 `;
   const c = await preparar("filho-saiu", { v2: PAI });
-  const rel = await derrubadoEInstalado(c, 6000);
-  writeFileSync(join(c.home, "bin", "outro.mjs"), SOBE.replace("res.writeHead(200).end('ok')", "setTimeout(() => res.writeHead(200).end('ok'), 1500)"));
+  const rel = await derrubadoEInstalado(c, PRAZO_FOLGADO, undefined, 100);
+  writeFileSync(join(c.home, "bin", "outro.mjs"), SOBE.replace("const shutdownToken", ESPERA_DO_PAI + "const shutdownToken").replace("res.writeHead(200).end('ok')", "pai.then(() => res.writeHead(200).end('ok'))"));
   const alvos = [];
   const killOriginal = process.kill;
   process.kill = (pid, sinal) => { if (sinal !== 0) { alvos.push(pid); } return killOriginal.call(process, pid, sinal); };
@@ -605,62 +646,104 @@ await new Promise((r) => setTimeout(r, 60));
   check("nenhum kill foi para o pid do filho que já saiu", pidFilho > 0 && !alvos.includes(pidFilho), JSON.stringify(alvos));
 }
 
-const surdoDe = (nome) => { const f = join(RUN, `w-surdo-${nome}.mjs`); writeFileSync(f, LENTO.replace("1500", "600000")); return f; };
+const surdoDe = (nome) => {
+  const f = join(RUN, `w-surdo-${nome}.mjs`);
+  writeFileSync(f, LENTO.replace("1500", "600000").replace("const srv = http.createServer((req, res) => {", "const srv = http.createServer((req, res) => { writeFileSync(join(process.argv[2], 'sondado'), '1');"));
+  return f;
+};
+/** O estado de uma promessa em voo, sem esperar por ela. */
+const pendente = (promessa) => { const estado = { fim: false }; promessa.then(() => { estado.fim = true; }, () => { estado.fim = true; }); return estado; };
 
 console.log("\n== o pid anterior que morre perto do fim: o filho tem ao menos o piso, e o total não passa de prazo + piso ==");
 {
-  const prazo = 3000, piso = 1500;
-  const c = await preparar("prazo-unico", { v2: "mudo" });
-  const rel = await derrubadoEInstalado(c, prazo, piso);
+  const prazo = 30000, piso = 20000;
+  const c = await preparar("prazo-unico", { v2: FILHO });
+  const rel = await derrubadoEInstalado(c, prazo, piso, 100);
   const pidSurdo = await subirComo(c, [surdoDe("prazo-unico"), c.home]);
-  const t0 = Date.now();
-  setTimeout(() => matar(pidSurdo), prazo - 500);
-  const r = await rel.religar("1.1.0");
-  const gasto = Date.now() - t0;
-  check("o religar falha por não anunciar, a razão diz o tempo que o filho teve (o piso) e o processo é encerrado", r?.ok === false && /não anunciou em 1500ms/.test(r.reason ?? "") && (await sumiu(r.pid)), JSON.stringify(r));
-  check("o filho esperou o piso inteiro depois da morte do anterior", gasto >= prazo - 500 + piso - 200, `${gasto}ms`);
-  check("o total não passa de prazo + piso + tolerância", gasto < prazo + piso + 4000, `${gasto}ms para um prazo de ${prazo}ms e piso de ${piso}ms`);
+  let emVoo, ainda, aposPrazo;
+  const r = await comRelogio(async (avancar) => {
+    emVoo = rel.religar("1.1.0");
+    ainda = pendente(emVoo);
+    await esperarArquivo(join(c.home, "sondado"));
+    avancar(prazo - 3000);
+    matar(pidSurdo);
+    await pidDoFilho(c);
+    avancar(3500);
+    await sleep(600);
+    aposPrazo = !ainda.fim;
+    avancar(prazo + piso - (prazo - 3000) - 3500);
+    return ate(emVoo);
+  });
+  check("o religar falha por não anunciar, a razão diz o tempo que o filho teve (o piso) e o processo é encerrado", r?.ok === false && /não anunciou em 20000ms/.test(r.reason ?? "") && (await sumiu(r.pid)), JSON.stringify(r));
+  check("o filho esperou o piso inteiro depois da morte do anterior: passado o prazo, o religar seguia esperando", aposPrazo === true);
+  check("o total não passa de prazo + piso: com o relógio em prazo + piso o religar já terminou", ainda.fim === true);
 }
 
-console.log("\n== o pid anterior que morre a 100 ms do fim: o filho ainda sobe e anuncia dentro do piso ==");
+console.log("\n== o pid anterior que morre perto do fim do prazo: o filho ainda sobe e anuncia dentro do piso ==");
 {
-  const prazo = 3000;
-  const c = await preparar("piso-filho", { v2: `await new Promise((r) => setTimeout(r, 1200));\n${SOBE}` });
-  const rel = await derrubadoEInstalado(c, prazo, 6000);
+  const prazo = 30000, piso = 60000;
+  const c = await preparar("piso-filho", { v2: FILHO_QUE_ESPERA });
+  const rel = await derrubadoEInstalado(c, prazo, piso, 100);
   const pidSurdo = await subirComo(c, [surdoDe("piso-filho"), c.home]);
-  setTimeout(() => matar(pidSurdo), prazo - 100);
-  const r = await rel.religar("1.1.0");
+  let aposPrazo, pidFilho;
+  const r = await comRelogio(async (avancar) => {
+    const emVoo = rel.religar("1.1.0");
+    const ainda = pendente(emVoo);
+    await esperarArquivo(join(c.home, "sondado"));
+    avancar(prazo - 3000);
+    matar(pidSurdo);
+    pidFilho = await pidDoFilho(c);
+    avancar(4000);
+    await sleep(600);
+    aposPrazo = !ainda.fim && vivo(pidFilho);
+    writeFileSync(join(c.home, "anunciar"), "1");
+    return ate(emVoo);
+  });
   if (r?.pid) { lancados.add(r.pid); }
-  check("restarted ok com o pid e a versão do filho, anunciado e respondendo", r?.ok === true && r.version === "1.1.0" && daemonJson(c.home)?.pid === r.pid && vivo(r.pid) && (await saude(c.home)) === 200, JSON.stringify(r));
+  check("passado o prazo, o piso mantém a espera e o filho segue vivo até anunciar", aposPrazo === true);
+  check("restarted ok com o pid e a versão do filho, anunciado e respondendo", r?.ok === true && r.version === "1.1.0" && r.pid === pidFilho && daemonJson(c.home)?.pid === r.pid && vivo(r.pid) && (await saude(c.home)) === 200, JSON.stringify(r));
 }
 
 console.log("\n== o daemon da versão certa que fica saudável depois da última espera é o religado, sem falha; só o filho que não anunciou é encerrado ==");
 {
   const soNoFim = join(RUN, "w-so-no-fim.mjs");
   writeFileSync(soNoFim, SO_NO_FIM);
+  /** O prazo do religar passa por evento, não por pressa: o daemon só fica saudável a partir da segunda sondagem depois do `salto`, isto é, depois da última espera. */
+  const passarOPrazo = (c, avancar) => { writeFileSync(join(c.home, "salto"), "1"); avancar(PRAZO_FOLGADO + 1); };
   const marcador = join(RUN, "marcador-so-no-fim");
   const a = await preparar("so-no-fim-anterior", { v2: FORA(marcador) });
-  const relA = await derrubadoEInstalado(a, 6000, undefined, 1000);
+  const relA = await derrubadoEInstalado(a, PRAZO_FOLGADO, undefined, 100);
   const pidA = await subirComo(a, [soNoFim, a.home]);
-  const rA = await relA.religar("1.1.0");
+  const rA = await comRelogio(async (avancar) => {
+    const emVoo = relA.religar("1.1.0");
+    await esperarArquivo(join(a.home, "sondado"));
+    passarOPrazo(a, avancar);
+    return ate(emVoo);
+  });
   await sleep(300);
   check("com o pid anterior vivo: ok com o pid e a versão dele, não 'anuncia vX, esperado vX'", rA?.ok === true && rA.pid === pidA && rA.version === "1.1.0", JSON.stringify(rA));
   check("com o pid anterior vivo: nada foi lançado e o daemon segue vivo e anunciado", !existsSync(marcador) && !existsSync(a.bootLog) && vivo(pidA) && daemonJson(a.home)?.pid === pidA);
   const c = await preparar("so-no-fim-filho", { v2: FILHO });
-  const rel = await derrubadoEInstalado(c, 6000, undefined, 1000);
-  const emVoo = rel.religar("1.1.0");
-  const arq = join(c.home, "filho.pid");
-  for (let i = 0; i < 100 && !existsSync(arq); i++) { await sleep(100); }
-  const pidFilho = Number(ler(arq));
-  lancados.add(pidFilho);
-  const pidOutro = await subirComo(c, [soNoFim, c.home]);
-  const r = await emVoo;
+  const rel = await derrubadoEInstalado(c, PRAZO_FOLGADO, undefined, 100);
+  let pidFilho, pidOutro;
+  const r = await comRelogio(async (avancar) => {
+    const emVoo = rel.religar("1.1.0");
+    pidFilho = await pidDoFilho(c);
+    pidOutro = await subirComo(c, [soNoFim, c.home]);
+    passarOPrazo(c, avancar);
+    return ate(emVoo);
+  });
   await sleep(300);
   check("com o filho lançado: ok com o pid e a versão do outro daemon, sem falha", r?.ok === true && r.pid === pidOutro && r.version === "1.1.0", JSON.stringify(r));
   check("o filho lançado que não anunciou é encerrado e o outro daemon segue vivo e anunciado", pidFilho > 0 && (await sumiu(pidFilho)) && vivo(pidOutro) && daemonJson(c.home)?.pid === pidOutro, `${pidFilho} ${pidOutro}`);
   const f = await preparar("so-no-fim-e-o-filho", { v2: SO_NO_FIM_DO_FILHO });
-  const relF = await derrubadoEInstalado(f, 6000, undefined, 1000);
-  const rF = await relF.religar("1.1.0");
+  const relF = await derrubadoEInstalado(f, PRAZO_FOLGADO, undefined, 100);
+  const rF = await comRelogio(async (avancar) => {
+    const emVoo = relF.religar("1.1.0");
+    await esperarAnuncio(f.home);
+    passarOPrazo(f, avancar);
+    return ate(emVoo);
+  });
   if (rF?.pid) { lancados.add(rF.pid); }
   await sleep(300);
   check("o filho que é o próprio anunciante da versão certa é o religado e segue vivo", rF?.ok === true && rF.version === "1.1.0" && vivo(rF.pid) && daemonJson(f.home)?.pid === rF.pid, JSON.stringify(rF));

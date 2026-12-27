@@ -50,6 +50,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 const home = process.env.FAKE_HOME;
 const srv = http.createServer((req, res) => {
+  if (req.url === '/health') { res.writeHead(200).end('ok'); return; }
   if (req.method === 'POST' && req.url.startsWith('/shutdown')) {
     writeFileSync(join(home, 'last-url'), req.url);
     if (req.url.includes('relaunch=1')) { writeFileSync(join(home, 'relaunched'), '1'); }

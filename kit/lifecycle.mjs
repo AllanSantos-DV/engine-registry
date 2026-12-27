@@ -54,8 +54,11 @@ async function until(done, ms){for (const fim = Date.now() + ms; ; await sleep(5
 /** Espera o processo sair (até `ms`). true = saiu. */
 export const waitExit = (pid, ms) => until(() => {try {process.kill(pid, 0); return false;} catch {return true;}}, ms);
 
+/** Pede `path` à porta local do motor com as opções `init` do `fetch` e o prazo `ms`. */
+const local = (port, path, ms, init) => fetch(`http://127.0.0.1:${port}${path}`, {...init, signal: AbortSignal.timeout(ms)});
+
 /** Sem pid no runtime, a saída do motor se vê pela porta: true = recusou conexão (até `ms`). */
-const portClosed = (port, ms) => until(() => fetch(`http://127.0.0.1:${port}/`, {signal: AbortSignal.timeout(1000)}).then(() => false, (e) => e?.cause?.code === "ECONNREFUSED"), ms);
+const portClosed = (port, ms) => until(() => local(port, "/", 1000).then(() => false, (e) => e?.cause?.code === "ECONNREFUSED"), ms);
 
 /**
  * Pede ao motor que se encerre, usando SÓ o que o registry declara.
@@ -65,6 +68,9 @@ const portClosed = (port, ms) => until(() => fetch(`http://127.0.0.1:${port}/`, 
  * declara `shutdownPath`, ele não tenta; se declara um token, o token vem do campo declarado do
  * runtime.json, no cabeçalho declarado. Sem declaração, sem token (e não se inventa um: seria um
  * endpoint de desligar aberto no loopback).
+ *
+ * O token só vai a quem responde como o motor: antes do POST o `healthPath` da porta do anúncio precisa dar 200 ou 503 (o contrato de `probeHealth`); outro HTTP recusa com a razão e nada é enviado.
+ * Sem resposta no prazo de 2 s (motor TRAVADO) ou com a conexão recusada o pedido segue, e o POST falha visível se ninguém atende.
  *
  * @returns {Promise<{ok:true, stopped:boolean} | {ok:false, reason:string}>} nunca lança.
  */
@@ -77,13 +83,16 @@ export async function shutdown(engine, {log = () => {}, timeoutMs = 90000, waitB
 const rt = readRuntime(engine);
   // Sem porta, ou com pid morto, não há o que derrubar: o token não deve ir a uma porta que pode ser de outro processo.
 if (!rt?.port || (rt.pid ? await waitExit(rt.pid, 0) : !readFreshRuntime(engine))) return NADA; const {shutdownTokenField: field, shutdownTokenHeader: header} = engine.runtime, headers = field && header && rt[field] ? {[header]: rt[field]} : {};
+  // O pid vivo não prova que a porta do anúncio ainda é do motor (daemon morto sem limpar o runtime.json, pid e porta reaproveitados): o token só vai a quem responde o `healthPath` como motor.
+  // Sem resposta no prazo da sonda é o motor TRAVADO, que é justamente o que se derruba; porta que recusa a conexão cai no POST, que falha visível.
+const health = engine.runtime.healthPath ?? "/health", visto = await local(rt.port, health, 2000).then((r) => r.status, () => 0); if (![0, 200, 503].includes(visto)) return refuse(engine, `a porta ${rt.port} do anúncio respondeu HTTP ${visto} em ${health}: não confirmei que é o motor e não enviei o token`);
 
-try {const res = await fetch(`http://127.0.0.1:${rt.port}${path}`, {method: "POST", headers, signal: AbortSignal.timeout(timeoutMs)});
+try {const res = await local(rt.port, path, timeoutMs, {method: "POST", headers});
     // 202 = aceito, mas o motor está ocupado e só fecha quando o trabalho em curso acabar (vxk com build rodando);
     // 503 = já está fechando. Nos dois o swap só é seguro depois que o processo sair.
 const adiado = res.status === 202 || res.status === 503; if (!res.ok && !adiado) return refuse(engine, `shutdown respondeu HTTP ${res.status}`); say(log, engine, `shutdown pedido (pid ${rt.pid ?? "?"}, HTTP ${res.status})`); if (adiado) say(log, engine, `ocupado, aguardando até ${waitBusyMs / 1000}s o trabalho em curso acabar`);
     // O motor responde ANTES de sair. Sem esta espera, o swap ainda encontra o arquivo em uso.
-if (!(await (rt.pid ? waitExit(rt.pid, adiado ? waitBusyMs : 15000) : portClosed(rt.port, adiado ? waitBusyMs : 15000)))) return refuse(engine, "ainda ocupado após o pedido; rode de novo depois"); return {ok: true, stopped: true};} catch (e){return refuse(engine, `shutdown falhou (${e?.message || e})`);}
+const ate = adiado ? waitBusyMs : 15000; if (!(await (rt.pid ? waitExit(rt.pid, ate) : portClosed(rt.port, ate)))) return refuse(engine, "ainda ocupado após o pedido; rode de novo depois"); return {...NADA, stopped: true};} catch (e){return refuse(engine, `shutdown falhou (${e?.message || e})`);}
 }
 
 /**
