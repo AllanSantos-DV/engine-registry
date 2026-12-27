@@ -14,6 +14,8 @@ Nenhum item aguarda o dono.
 
 ## Decidido
 
+- **Decidido (Jarvis, 27/12):** as seis candidatas da lente de funcionalidades irmãs ficam fora da 0.2.23: carência da autoatualização pela data do release (custa bytes de runtime e nasce desligada), atestado Sigstore offline no `--de-arquivo` (nenhum motor tem atestado), proveniência npm no `doctor`, inventário CycloneDX, faixa de versão no `ensure` (contraria o README) e lock por projeto (ganho baixo). Detalhe em `docs/research/2026-12-27-revisao-final-0.2.23-e-lente-irma.md`.
+
 - **Decidido (owner, 16/12): D.** Esquema de confiança do registry: motores assinados sem chave (atestado Sigstore) e kit publicado só com a aprovação 2FA do dono no npm; atraso de 6 h na autoatualização dos motores. Pendência f33bf1. Plano em fases em `docs/ADR-confianca-keyless-esquema-d.md`; fontes em `docs/research/2026-11-09-confianca-do-registry-sem-custodia-de-chave.md`. Fora deste repositório: trocar a dependência `github:` dos consumidores pelo pacote do npm; ajustes de conta do dono (publicador só-estágio no npmjs.com, releases imutáveis).
 
 Seis funções irmãs: **decididas e construídas** (decisão do dono, 2026-11-18: construir as irmãs), na develop, cada uma com teste escrito antes que falha sem o código. Detalhe, decisões e fontes em `docs/research/2026-11-18-seis-funcoes-irmas.md`. Teto do runtime 36800 → 37500 e do ferramental 62100 → 69800, com entrada datada em `kit/budget.mjs`.
