@@ -2,6 +2,7 @@
 // tamanho do cliente, e esse tamanho é o do kill-switch do kit. Quem ouve o vídeo não pode ler outro número na página.
 import { readFileSync, readdirSync, existsSync } from "node:fs";
 import { join, dirname } from "node:path";
+import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -55,6 +56,16 @@ if (pastaDoVideo) {
 const vtt = read("site/media/apresentacao.vtt").replace(/\r?\n/g, " ");
 const naLegenda = vtt.match(/menos de ([a-zçê ]+?) quilobytes/)?.[1];
 check(`a legenda do vídeo publicado diz 'menos de ${falado} quilobytes'`, naLegenda === falado, `legenda: ${naLegenda}`);
+
+const mp4 = readFileSync(join(REPO, "site", "media", "apresentacao.mp4"));
+const sha = read("site/media/apresentacao.mp4.sha256").match(/^([0-9a-f]{64})  apresentacao\.mp4\s*$/)?.[1];
+check("apresentacao.mp4.sha256 bate com o sha256 do mp4", sha === createHash("sha256").update(mp4).digest("hex"), `sha256 do arquivo: ${sha}`);
+
+const vozPath = join(REPO, "site", "media", "apresentacao.voz.json");
+const voz = existsSync(vozPath) ? JSON.parse(readFileSync(vozPath, "utf8")) : {};
+check("apresentacao.voz.json existe e diz a origem", voz.origem === "vox-engine", `origem: ${voz.origem}`);
+check("apresentacao.voz.json diz a voz", typeof voz.voz === "string" && voz.voz.length > 0, `voz: ${voz.voz}`);
+check("apresentacao.voz.json diz o motor", typeof voz.motor === "string" && voz.motor.length > 0, `motor: ${voz.motor}`);
 
 console.log(falhas ? `\n== ${falhas} FALHA(S) ==` : "\n== TUDO VERDE ==");
 process.exit(falhas ? 1 : 0);

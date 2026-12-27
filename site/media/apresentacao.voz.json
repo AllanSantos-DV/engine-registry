@@ -1,7 +1,7 @@
 {
   "origem": "vox-engine",
   "voz": "vits-piper-pt_BR-faber-medium",
-  "motor": "0.33.8",
+  "motor": "0.34.0",
   "padraoDoMotor": "vits-piper-pt_BR-faber-medium",
   "pedidaPeloDono": false,
   "formato": "opus",
@@ -13,12 +13,12 @@
       {
         "id": 4,
         "derivasMs": [
-          -38,
+          -18,
           -20,
-          -20,
-          1
+          -19,
+          6
         ],
-        "maxMs": 38,
+        "maxMs": 20,
         "ok": true
       },
       {
@@ -27,7 +27,7 @@
           -50,
           -20,
           -20,
-          -19
+          -20
         ],
         "maxMs": 50,
         "ok": true
@@ -44,7 +44,7 @@
     ]
   },
   "falas": 8,
-  "audioSeg": 90.31,
-  "videoSeg": 102,
-  "geradoEm": "2026-12-17T20:41:15.540Z"
+  "audioSeg": 91.39,
+  "videoSeg": 103.2,
+  "geradoEm": "2026-12-27T12:33:15.261Z"
 }
