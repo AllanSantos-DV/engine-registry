@@ -4,7 +4,7 @@
 import {readFileSync, existsSync, writeFileSync, renameSync, openSync, readSync, fstatSync, closeSync} from "node:fs";
 import {basename, join} from "node:path";
 import {historyPath, cmpVer, readTrust, trustPath, embeddedManifest, pinOf} from "./trust.mjs";
-import {diagnoseEngines, detailLines, pointerOf} from "./diagnose.mjs";
+import {diagnoseEngines, detailLines, pointerOf, foraDoManifest} from "./diagnose.mjs";
 import {resolve, fill, platformReason} from "./resolve.mjs";
 import {ownVersion} from "./update.mjs";
 import {discover} from "./client.mjs";
@@ -151,7 +151,7 @@ function copiaRestauravel() {
 export async function pathCommand(name, {bundled} = {}) {
   let local;
   try {local = bundled ?? embeddedManifest();} catch (e) {return {ok: false, reason: `manifest embarcado ilegível: ${e.message}`};}
-  if (!(local.engines ?? []).some((e) => e.name === name)) {return {ok: false, reason: `motor "${name}" não está no manifest deste engine-kit → atualize o kit (npx engine-kit@latest path ${name})`};}
+  if (!(local.engines ?? []).some((e) => e.name === name)) {return {ok: false, reason: foraDoManifest(name, "path")};}
   const r = await resolve(name, {allowNetwork: false, manifest: local});
   if (!r.ok) {return {ok: false, reason: r.reason};}
   const e = r.engine, path = join(e.homeDir, e.install.entry);
@@ -186,7 +186,7 @@ export async function infoCommand(name, {bundled} = {}) {
   try {local = bundled ?? embeddedManifest();} catch (e) {return {ok: false, reason: `manifest embarcado ilegível: ${e.message}`};}
   if (!(local.engines ?? []).some((e) => e.name === name)) {
     const app = (local.apps ?? []).find((a) => a.name === name);
-    return app ? infoDeApp(app) : {ok: false, reason: `motor "${name}" não está no manifest deste engine-kit → atualize o kit (npx engine-kit@latest info ${name})`};
+    return app ? infoDeApp(app) : {ok: false, reason: foraDoManifest(name, "info")};
   }
   const d = await diagnoseEngines({only: name, local: true, manifest: local});
   if (!d.ok) return d;
@@ -238,7 +238,7 @@ export async function urlCommand(name, {manifest} = {}) {
 export async function logCommand(name, {bundled, linhas = 40} = {}) {
   let local;
   try {local = bundled ?? embeddedManifest();} catch (e) {return {ok: false, reason: `manifest embarcado ilegível: ${e.message}`};}
-  if (!(local.engines ?? []).some((e) => e.name === name)) {return {ok: false, reason: `motor "${name}" não está no manifest deste engine-kit → atualize o kit (npx engine-kit@latest log ${name})`};}
+  if (!(local.engines ?? []).some((e) => e.name === name)) {return {ok: false, reason: foraDoManifest(name, "log")};}
   const r = await resolve(name, {allowNetwork: false, manifest: local});
   if (!r.ok) {return {ok: false, reason: r.reason};}
   const file = join(r.engine.homeDir, "run", "boot.log");

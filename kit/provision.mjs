@@ -30,6 +30,9 @@ export const SEMVER = /^\d+\.\d+\.\d+([-+][\w.+-]*)?$/;
 /** Apaga `p` e tudo sob ele; não falha se não existe. */
 export const rmTree = (p) => rmSync(p, {recursive: true, force: true});
 
+/** As pastas `<bin>.old-<pid>.guardada` que o `ensureEngine` deixa quando a volta de versão falha, pelo nome exato; é a única cópia local da versão anterior. */
+export const guardadas = (bin, d = dirname(bin)) => {try {return readdirSync(d).map((n) => join(d, n)).filter((p) => p.startsWith(bin) && /^\.old-\d+\.guardada$/.test(p.slice(bin.length)));} catch {return [];}};
+
 /** Linha de log do kit: `[engine-kit] <motor>: <msg>`. */
 export const say = (log, engine, msg) => log(`[engine-kit] ${engine.name}: ${msg}`);
 
@@ -276,7 +279,7 @@ const beat = setInterval(() => {const s = Date.now() / 1000; try {utimesSync(loc
 const auth = await fetchArtifact(engine, {log, destDir: home, intoHome: true, idleTimeoutMs, downloadTimeoutMs, fetcher, trustedKeys, sigstoreRaiz}); if (!auth.ok) return auth; tgz = auth.path;
 
     // 4) Extrai em staging e faz o swap (com shutdown-first se já existe).
-const staging = join(home, `stage-${engine.version}`); rmTree(staging); mkdirSync(staging, {recursive: true}); const abort = (reason) => {rmTree(staging); dropFile(tgz); return refuse(engine, reason);}, ex = await extractTgz(tgz, staging, tar); if (!ex.ok) return abort(ex.reason);
+const staging = join(home, `stage-${engine.version}`); rmTree(staging); mkdirSync(staging, {recursive: true}); const abort = (reason) => {rmTree(staging); return refuse(engine, reason);}, ex = await extractTgz(tgz, staging, tar); if (!ex.ok) return abort(ex.reason);
 
     // 4.5) VERSÃO — a assinatura prova QUEM publicou o artefato, não QUAL versão ele é. Uma release
     //      antiga, legitimamente assinada, servida no lugar da nova (replay/downgrade) passaria pelo
@@ -294,5 +297,5 @@ if (onBeforeReplace) try {await onBeforeReplace();} catch {} aside = `${binDir}.
     // isto, funciona na máquina que já tem a pasta e falha justamente na máquina limpa.
 mkdirSync(dirname(binDir), {recursive: true}); try {await renameRetry(staging, binDir);} catch (e){
       // o reason abaixo diz onde a instalação anterior ficou
-if (aside) try {renameSync(aside, binDir);} catch {} dropFile(tgz); return refuse(engine, `swap falhou (${e.code || e.message})${aside && existsSync(aside) ? `; a instalação anterior está em ${aside}` : ""}`);} if (aside && !keepPrevious) try {rmTree(aside);} catch (e){say(log, engine, `instalado, mas a versão anterior ficou em ${aside} (${e.code || e.message})`);} dropFile(tgz); noteVersion(engine.name, engine.version); noteAttestation(engine.name, auth.atestado); recordSwap(engine.name, from, engine.version, exact ? "version" : from ? "auto-update" : "ensure"); log(`[engine-kit] ${engine.name} instalado em ${binDir} (v${engine.version})`); return {ok: true, entryPath, version: engine.version, installed: true, signed: auth.signed, ...atestadoDe(auth), ...(keepPrevious && aside && {previousDir: aside})};} catch (e){dropFile(tgz); return refuse(engine, `provision falhou: ${e?.message || e}`);} finally {clearInterval(beat); try {closeSync(lockFd); unlinkSync(lock);} catch {}}
+if (aside) try {renameSync(aside, binDir);} catch {} return refuse(engine, `swap falhou (${e.code || e.message})${aside && existsSync(aside) ? `; a instalação anterior está em ${aside}` : ""}`);} if (aside && !keepPrevious) try {rmTree(aside);} catch (e){say(log, engine, `instalado, mas a versão anterior ficou em ${aside} (${e.code || e.message})`);} noteVersion(engine.name, engine.version); noteAttestation(engine.name, auth.atestado); recordSwap(engine.name, from, engine.version, exact ? "version" : from ? "auto-update" : "ensure"); log(`[engine-kit] ${engine.name} instalado em ${binDir} (v${engine.version})`); return {ok: true, entryPath, version: engine.version, installed: true, signed: auth.signed, ...atestadoDe(auth), ...(keepPrevious && aside && {previousDir: aside})};} catch (e){return refuse(engine, `provision falhou: ${e?.message || e}`);} finally {dropFile(tgz); clearInterval(beat); try {closeSync(lockFd); unlinkSync(lock);} catch {}}
 }

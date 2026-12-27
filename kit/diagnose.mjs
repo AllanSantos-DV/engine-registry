@@ -4,7 +4,7 @@
 import {existsSync, readFileSync, readdirSync, rmSync, statSync} from "node:fs"; import {homedir} from "node:os";
 import {basename, dirname, isAbsolute, join, relative} from "node:path"; import {readRuntime} from "./lifecycle.mjs";
 import {resolve, platformReason} from "./resolve.mjs";
-import {satisfiesPin, installedVersion, binDirOf, hashTree, FILES_MANIFEST, LOCK_STALE_MS, SEMVER, autoUpdateEnabled, desvioDoEmbarcado} from "./provision.mjs";
+import {satisfiesPin, installedVersion, binDirOf, guardadas, hashTree, FILES_MANIFEST, LOCK_STALE_MS, SEMVER, autoUpdateEnabled, desvioDoEmbarcado} from "./provision.mjs";
 import {pinOf, readTrust, firstContactKeys, failedVersions, lc} from "./trust.mjs";
 
 export const alive = (pid) => {
@@ -140,6 +140,9 @@ function hooksOf() {
 /** Versão que o histórico marca como volta e que o registry ainda oferece ao motor instalado, a regra do `ensureEngine`; undefined se não há. */
 export const quarantineOf = (name, offered, installed) => installed && !satisfiesPin(installed, offered) && failedVersions(name).includes(offered) ? {version: offered} : undefined;
 
+/** Recusa de um nome que o manifest embarcado não traz: só um kit mais novo o conhece. `verbo` é o comando que o dono rodou. */
+export const foraDoManifest = (name, verbo) => `motor "${name}" não está no manifest deste engine-kit → atualize o kit (npx engine-kit@latest ${verbo} ${name})`;
+
 /** O aviso de uma versão em quarentena, o mesmo no doctor, no info e no plano do ensure. */
 export const quarantineWarn = (version) => `v${version} em quarentena: não subiu aqui; sai com versão nova ou --version ${version}`;
 
@@ -237,6 +240,7 @@ export async function diagnoseEngines({only = null, local = false, verify = fals
     const {left, recusa: recusaSobras} = engine.status === "self-managed" ? {left: []} : leftovers(engine, manifest);
     if (recusaSobras) warns.push(recusaSobras);
     if (left.length) warns.push(`${left.length} sobra(s) de instalação interrompida em ${engine.homeDir}: doctor --fix as remove`);
+    for (const g of guardadas(binDirOf(engine))) warns.push(`guardada: ${g} — única cópia local da versão anterior; engine-kit rollback ${name}`);
     rows.push({name, state, detail, warns, integrity, installed: inst, engine, pin, quarantined, left, recusaSobras, attestation: inst ? gravado?.attestation : undefined, hooks: name === "neural-link" ? hooksOf() : undefined, needsWork: !SEM_ACAO.includes(state), engineEm: (version) => resolve(name, {...opts, version})});
   }
   return {ok: true, rows};

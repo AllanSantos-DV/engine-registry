@@ -43,7 +43,7 @@ const sha = createHash("sha256").update(readFileSync(TGZ)).digest("hex");
 const manifest = { engines: [{
   name: "mcp-gateway", version: "9.9.9", kind: "daemon", summary: "fixture", home: join(FAKE_HOME, ".mcp-gateway"),
   install: { type: "github-release", repo: "x/y", tag: "v{version}", asset: "mcp-gateway.tgz", checksum: "{asset}.sha256", extractTo: "bin", entry: "bin/mcp-gateway.mjs" },
-  runtime: { transport: "http", runtimeFile: "runtime.json", healthPath: "/health", defaultPort: 1, heartbeatMs: 30000 },
+  runtime: { transport: "http", runtimeFile: "runtime.json", healthPath: "/health", shutdownPath: "/admin/shutdown", defaultPort: 1, heartbeatMs: 30000 },
 }] };
 const registry = createServer((req, res) => { res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(manifest)); });
 await new Promise((r) => registry.listen(0, "127.0.0.1", r));

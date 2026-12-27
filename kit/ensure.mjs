@@ -13,7 +13,7 @@ import {readFileSync, existsSync, createReadStream, statSync, realpathSync} from
 import {resolve, fill, target, expandHome, platformReason, DEFAULT_REGISTRY_URL} from "./resolve.mjs"; export {platformReason};
 import {provision, installedVersion, satisfiesPin, atestadoDe, fetchBuf} from "./provision.mjs";
 import {shutdown, stopEngine, readRuntime, readFreshRuntime} from "./lifecycle.mjs"; import {pinOf, setPin, rollbackReason} from "./trust.mjs";
-export {firstContactKeys} from "./trust.mjs"; import {pointerOf, quarantineOf, quarantineWarn, alive} from "./diagnose.mjs";
+export {firstContactKeys} from "./trust.mjs"; import {pointerOf, quarantineOf, quarantineWarn, alive, foraDoManifest} from "./diagnose.mjs";
 import {checkCommand, historyCommand, urlCommand} from "./inspect.mjs"; import {religador, vivoParaReligar, aposReligar} from "./religar.mjs";
 
 const BUNDLED_MANIFEST = new URL("../manifest.json", import.meta.url);
@@ -330,7 +330,7 @@ export async function ensureDeCommand(file, opts = {}) {
 /** Motivo da recusa de um nome que não é motor: app aponta o `fetch`; o resto, o kit novo. */
 const semMotor = (local, name, verbo) => (local.apps ?? []).some((a) => a.name === name)
   ? `"${name}" é app, não motor: o ${verbo} não se aplica → engine-kit fetch ${name} baixa e confere`
-  : `motor "${name}" não está no manifest deste engine-kit → atualize o kit (npx engine-kit@latest ${verbo} ${name})`;
+  : foraDoManifest(name, verbo);
 
 /**
  * `engine-kit pin <motor> [--version x.y.z]`: congela UM motor. Sem `version`, fixa a versão instalada; com ela,
@@ -389,7 +389,7 @@ export async function rollbackCommand(name, {bundled, ...opts} = {}) {
   if (!last.from) return {ok: false, reason: `a última troca (→ v${last.to}) foi a primeira instalação; não há versão anterior para voltar`};
   if (last.via === "rollback") return {ok: false, reason: `a última troca foi a volta automática de v${last.from} para v${last.to}: v${last.from} não subiu e voltar a ela repetiria a falha → engine-kit pin ${name} --version <x.y.z> escolhe outra`};
   const row = listCommand({bundled}).engines?.find((e) => e.name === name);
-  if (!row) return {ok: false, reason: `motor "${name}" não está no manifest deste engine-kit → atualize o kit (npx engine-kit@latest rollback ${name})`};
+  if (!row) return {ok: false, reason: foraDoManifest(name, "rollback")};
   if (row.selfManaged) return {ok: false, reason: `${name} é self-managed: atualiza pelo próprio updater, o engine-kit não troca a versão dele`};
   if (row.installed !== last.to) return {ok: false, reason: `instalado v${row.installed ?? "nenhuma"}, mas a última troca gravada terminou em v${last.to} → o histórico não descreve a instalação atual; use engine-kit pin ${name} --version <x.y.z>`};
   const r = await pinCommand(name, {...opts, bundled, version: last.from});
