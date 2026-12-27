@@ -38,7 +38,8 @@ function makeManifest(text = MANIFEST) {
 }
 function bareRemote() {
   const remote = path.join(tmp(), 'remote.git');
-  spawnSync('git', ['init', '-q', '--bare', remote], { windowsHide: true });
+  const init = spawnSync('git', ['init', '-q', '--bare', remote], { windowsHide: true, encoding: 'utf8' });
+  assert.equal(init.status, 0, `git init --bare falhou: ${init.error?.message ?? init.stderr}`);
   return remote;
 }
 const gitOut = (remote, ...args) => spawnSync('git', ['--git-dir', remote, ...args], { encoding: 'utf8', windowsHide: true }).stdout.trim();
