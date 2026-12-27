@@ -31,7 +31,8 @@ const DOENTE = SOBE
   .replace("res.writeHead(200).end('ok'); return; }\n  if (req.url === '/shutdown'", "res.writeHead(503).end('doente'); return; }\n  if (req.url === '/shutdown'")
   .replace("res.writeHead(200).end('ok'); setTimeout(() => process.exit(0), 50); return;", "res.writeHead(500).end('recusa'); return;");
 if (DOENTE === SOBE || !DOENTE.includes("500") || !DOENTE.includes("503")) throw new Error("o daemon doente não foi derivado do SOBE");
-process.on("exit", () => {
+// Antes do handler de `_tmp.mjs`, que apaga a pasta onde os daemons anotam o PID.
+process.prependListener("exit", () => {
   let pids = [];
   try { pids = readFileSync(PIDS, "utf8").split("\n").filter(Boolean).map(Number); } catch { /* nenhum daemon subiu */ }
   for (const p of pids) { try { process.kill(p); } catch { /* já saiu */ } }
