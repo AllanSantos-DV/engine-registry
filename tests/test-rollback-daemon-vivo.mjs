@@ -1,7 +1,7 @@
 // test-rollback-daemon-vivo.mjs — a volta do `ensureEngine` não troca a pasta enquanto o daemon novo, doente, segue vivo.
 //
-// A v1.1.0 sobe, anuncia, mas não passa no healthCheck do consumidor e recusa o `shutdown` (HTTP 500): o daemon continua vivo. O `ensure` devolve `available:false` com a razão e o caminho da pasta anterior, sem apagar nada,
-// em vez de entregar a v1.0.0 como a que atende com a v1.1.0 viva por baixo.
+// A versão nova sobe e anuncia, mas não passa no healthCheck do consumidor e recusa o `shutdown` (HTTP 500), então o daemon continua vivo: o `ensure` devolve `available:false` com a razão e o caminho da pasta anterior, sem apagar nada,
+// e não entrega a versão anterior como a que atende enquanto a nova segue viva por baixo.
 // Essa pasta é a única cópia boa: o sweep do `doctor --fix` (pid do `ensure` já morto, sem lock) não a apaga.
 // Hermético: HOME, USERPROFILE, APPDATA, LOCALAPPDATA, ENGINE_KIT_HOME e TEMP numa pasta temporária, registry em servidor local, download injetado; todo daemon lançado morre por PID.
 //

@@ -1,7 +1,7 @@
 // test-doctor-verify-extracao-em-curso.mjs — uma extração em curso no cache de conferência não é "velha" pelo mtime da pasta.
 //
 // O `fetch` extrai o .tgz em `<verifyRoot>/<motor>-<versão>`; o mtime dessa pasta só muda quando entra uma entrada direta nela, e o tar com árvore `package/` escreve fundo, sem tocá-la.
-// `staleVerify` olhava só o mtime da pasta: um `doctor --fix` concorrente apagaria a extração em andamento. Agora a idade é a do arquivo ou pasta mais recente da árvore.
+// Se a idade fosse só o mtime da pasta, um `doctor --fix` concorrente apagaria a extração em andamento: a idade é a do arquivo ou pasta mais recente da árvore.
 // Hermético: HOME, USERPROFILE, APPDATA, LOCALAPPDATA, ENGINE_KIT_HOME e TEMP numa pasta temporária; nada é baixado nem lançado.
 //
 //   node tests/test-doctor-verify-extracao-em-curso.mjs

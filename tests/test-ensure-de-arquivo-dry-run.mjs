@@ -3,7 +3,9 @@
 // O que precisa ser verdade:
 //   • o plano é o do `ensure --dry-run` (instalar, atualizar, reusar); instalar e atualizar trazem `conferido`: sha256, assinatura Ed25519 e versão do artefato foram conferidos;
 //   • reusar (instalação que já satisfaz o pin): o ensure real nunca lê o arquivo, então o plano traz `conferido:false` e diz que o arquivo não seria lido, sem conferi-lo; o CAMINHO, porém, tem de existir: inexistente falha alto no plano e na execução real;
-//   • nada muda: a instalação, o histórico, o trust.json (nem o primeiro contato é gravado) e o cache de conferência; a pasta temporária do plano nasce e some na rodada (sucesso, falha ou fetcher que lança): o tmpdir tem as mesmas entradas antes e depois;
+//   • nada muda: a instalação, o histórico, o trust.json (nem o primeiro contato é gravado) e o cache de conferência;
+//   • a conferência usa sempre a mesma pasta por motor, `engine-kit/cache/<versão do kit>/conferir-<motor>`, apagada no fim (sucesso, falha ou fetcher que lança): a segunda rodada não cria arquivo nenhum e o tmpdir fica como estava;
+//   • a sobra de um processo morto no meio (pasta e lock) é reclamada sem esperar, as pastas de versões anteriores do kit somem no começo, e uma conferência em curso é esperada, não atropelada;
 //   • artefato adulterado, assinatura de outra chave, sidecar ausente, versão diferente e chave diferente da gravada no trust.json são recusados, sem instalar;
 //   • motor atestado é recusado como no `ensure --de-arquivo`; o plano não toca a rede;
 //   • o CLI mostra o plano (texto e --json), `--falhar-se-desatualizado` vale e o uso e o README documentam a combinação.
@@ -12,6 +14,7 @@
 //   node tests/test-ensure-de-arquivo-dry-run.mjs
 import "./_tmp.mjs";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
@@ -32,6 +35,8 @@ const ler = (f) => { try { return readFileSync(f, "utf8"); } catch { return null
 const trust = () => ler(join(KIT_HOME, "trust.json"));
 const historico = () => ler(join(KIT_HOME, "history.jsonl"));
 const sobras = () => readdirSync(tmpdir()).filter((n) => n.startsWith("engine-kit-conferir-"));
+/** Todos os arquivos (não pastas) sob `d`, em caminhos relativos. */
+const arquivos = (d, base = d) => existsSync(d) ? readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? arquivos(join(d, e.name), base) : [join(d, e.name).slice(base.length + 1)])) : [];
 const rede = { chamadas: 0 };
 const redeAntes = globalThis.fetch;
 globalThis.fetch = async () => { rede.chamadas++; throw new Error("sem rede no teste"); };
@@ -62,7 +67,7 @@ console.log("== o plano confere o artefato e não muda nada ==");
   check("motor em dia: plano reusar, sem afirmar o artefato conferido", igual.ok && igual.plan === "reusar" && igual.conferido === false, JSON.stringify(igual));
   check("a instalação não mudou", instalado("dry-novo") === null && instalado("dry-velho") === "1.0.0" && instalado("dry-igual") === "2.0.0");
   check("o trust.json (nem o primeiro contato) e o histórico não foram gravados", trust() === antes.trust && trust() === null && historico() === antes.historico, String(trust()));
-  check("sem pasta temporária, sem cache de conferência e sem a rede", sobras().length === 0 && !existsSync(LOCAL) && rede.chamadas === 0, `${sobras()} ${existsSync(LOCAL)} ${rede.chamadas}`);
+  check("sem pasta temporária, sem arquivo de conferência e sem a rede", sobras().length === 0 && arquivos(LOCAL).length === 0 && rede.chamadas === 0, `${sobras()} ${arquivos(LOCAL)} ${rede.chamadas}`);
   check("as variáveis de ambiente que o plano troca voltam ao que eram", process.env.ENGINE_KIT_HOME === KIT_HOME && process.env.LOCALAPPDATA === LOCAL);
   const real = await ensureDeArquivo("dry-novo", gravar(reg.artefatos["dry-novo"]), reg.opts);
   check("(controle) o ensure --de-arquivo de verdade grava o trust.json e instala", real.ok && trust() !== null && instalado("dry-novo") === "2.0.0", JSON.stringify(real));
@@ -117,6 +122,43 @@ console.log("\n== a pasta temporária nunca sobrevive à rodada ==");
   console.log(`  tmpdir: ${antes.length} entradas antes, ${lista().length} depois das 5 rodadas (${lista().length - antes.length} novas)`);
 }
 
+console.log("\n== a mesma pasta em toda rodada ==");
+{
+  const versao = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
+  const cache = join(LOCAL, "engine-kit", "cache"), pasta = join(cache, versao, "conferir-dry-fixa"), lock = `${pasta}.lock`;
+  const reg = registry({ "dry-fixa": "2.0.0" });
+  const arq = gravar(reg.artefatos["dry-fixa"]);
+  /** Fetcher que anota, a cada leitura, as entradas de `cache/<versão>` e o dono do lock. */
+  const vistas = new Set();
+  const espiao = () => { const base = fetcherDeArquivo(arq); return Object.assign(async (...a) => { if (existsSync(join(cache, versao))) { vistas.add(readdirSync(join(cache, versao)).sort().join("|")); } return base(...a); }, base); };
+  const conferir = () => planoDeArquivo("dry-fixa", espiao(), reg.opts);
+  const r1 = await conferir();
+  const depois1 = arquivos(LOCAL);
+  const r2 = await conferir();
+  check("duas rodadas conferem, e a pasta usada é a mesma nas duas", r1.conferido === true && r2.conferido === true && [...vistas].join() === "conferir-dry-fixa|conferir-dry-fixa.lock", JSON.stringify([r1, r2, [...vistas]]));
+  console.log(`  arquivos no cache: ${depois1.length} depois da 1ª rodada, ${arquivos(LOCAL).length} depois da 2ª`);
+  check("a 2ª rodada não cria arquivo nenhum, e a pasta não sobrevive", depois1.length === 0 && arquivos(LOCAL).length === 0 && !existsSync(pasta) && !existsSync(lock), String(arquivos(LOCAL)));
+
+  const morto = spawnSync(process.execPath, ["-e", ""], { windowsHide: true }).pid;
+  mkdirSync(join(pasta, "artefato"), { recursive: true });
+  writeFileSync(join(pasta, "artefato", "resto"), "x");
+  writeFileSync(lock, String(morto));
+  for (const v of ["0.0.1", "99.0.0"]) { mkdirSync(join(cache, v, "conferir-dry-fixa"), { recursive: true }); }
+  const inicio = Date.now(), r3 = await conferir();
+  check("sobra de um processo morto (pasta e lock) é reclamada sem esperar o lock vencer", r3.conferido === true && !existsSync(pasta) && !existsSync(lock) && Date.now() - inicio < 30000, `${JSON.stringify(r3)} ${Date.now() - inicio} ms`);
+  check("a pasta de versão anterior do kit some e a de versão mais nova fica", !existsSync(join(cache, "0.0.1")) && existsSync(join(cache, "99.0.0")), String(readdirSync(cache)));
+
+  writeFileSync(lock, String(process.pid));
+  let acabou = false;
+  const emCurso = conferir().then((r) => { acabou = true; return r; });
+  await new Promise((r) => setTimeout(r, 1500));
+  check("com outra conferência do mesmo motor em curso, espera e não toca no lock", acabou === false && ler(lock) === String(process.pid), `${acabou} ${ler(lock)}`);
+  rmSync(lock);
+  const r4 = await emCurso;
+  check("liberado o lock, a conferência segue e confere", r4.conferido === true && !existsSync(lock), JSON.stringify(r4));
+  rmSync(join(cache, "99.0.0"), { recursive: true, force: true });
+}
+
 console.log("\n== recusas: o artefato que o ensure recusaria ==");
 {
   const reg = registry({ "dry-ruim": "2.0.0" });
@@ -142,7 +184,7 @@ console.log("\n== recusas: o artefato que o ensure recusaria ==");
   rmSync(join(KIT_HOME, "trust.json"), { force: true });
   const r7 = await plano("nao-existe", reg, gravar(a));
   check("motor fora do manifest: a recusa do ensure, sem conferir arquivo", r7.ok === false && /não está no manifest/.test(r7.reason), JSON.stringify(r7));
-  check("nada instalado, nada gravado e nenhuma sobra", instalado("dry-ruim") === null && trust() === antes.trust && historico() === antes.historico && sobras().length === 0 && !existsSync(LOCAL));
+  check("nada instalado, nada gravado e nenhuma sobra", instalado("dry-ruim") === null && trust() === antes.trust && historico() === antes.historico && sobras().length === 0 && arquivos(LOCAL).length === 0, String(arquivos(LOCAL)));
 
   const att = registry({ "dry-atestado": "2.0.0" });
   const comPolitica = structuredClone(att.manifest);
@@ -196,7 +238,7 @@ console.log("\n== pelo CLI ==");
 console.log("\n== README ==");
 {
   const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
-  check("README documenta ensure --de-arquivo --dry-run: confere o artefato e não troca a instalação nem grava o trust.json", /ensure <motor> --de-arquivo <artefato\.tgz> --dry-run/.test(readme) && /pasta temporária/.test(readme) && /trust\.json/.test(readme));
+  check("README documenta ensure --de-arquivo --dry-run: confere o artefato e não troca a instalação nem grava o trust.json", /ensure <motor> --de-arquivo <artefato\.tgz> --dry-run/.test(readme) && /cache do kit/.test(readme) && /trust\.json/.test(readme));
 }
 
 rmSync(RUN, { recursive: true, force: true });

@@ -7,7 +7,7 @@
 //   • nada é instalado, baixado, apagado, derrubado nem religado: o disco não muda, só o manifest do registry é pedido e o daemon vivo segue o mesmo processo;
 //   • o --fix de verdade, depois, faz o que o plano disse (mesmas sobras, mesmos motores);
 //   • exit 0 sem ação, 1 com ação ou erro; `--json` devolve { sobras, motores }; --dry-run sem --fix é recusado em voz alta; `--json --fix` sem --dry-run segue recusado;
-//   • no MCP, engine_doctor com `plano:true` devolve { ok, engines, plano } sem rede e sem gravar; sem `plano` a saída é a de antes.
+//   • no MCP, engine_doctor com `plano:true` devolve { ok, engines, plano } sem rede e sem gravar; sem `plano` a saída não muda.
 // Hermético: HOME, USERPROFILE, APPDATA, LOCALAPPDATA e ENGINE_KIT_HOME isolados, registry e downloads de memória (o .tgz é real), daemon falso em 127.0.0.1.
 //
 //   node tests/test-doctor-fix-dry-run.mjs

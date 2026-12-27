@@ -1,7 +1,7 @@
 // test-mcp-doctor-lista-export.mjs — o `engine-kit mcp` ganha parâmetros opcionais em engine_doctor (`engine`, `verify`) e engine_list (`apps`) e a tool engine_export, sem gravar nada.
 //
 // O que precisa ser verdade:
-//   • sem argumentos, engine_doctor e engine_list devolvem o que devolviam antes, e o tools/list ganha engine_export (dezesseis tools depois das irmãs, do job de conferência e do plano do fetch, nenhuma de escrita);
+//   • sem argumentos, engine_doctor e engine_list não mudam o que devolvem, e o tools/list ganha engine_export (dezesseis tools depois das irmãs, do job de conferência e do plano do fetch, nenhuma de escrita);
 //   • engine_doctor com `engine` devolve só esse motor, e motor fora do manifest volta com isError:true e o motivo;
 //   • engine_doctor com `verify:true` confere a integridade da pasta instalada (ADULTERADO, com `integrity`); sem `verify` o mesmo motor não é conferido;
 //   • engine_list com `apps:true` acrescenta os apps do manifest; sem ele não há o campo `apps`;

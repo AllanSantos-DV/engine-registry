@@ -5,7 +5,7 @@
 //   • a política vem do manifest embarcado, nunca do registry: registry sem política recusa, registry com política mais frouxa é ignorado,
 //     e política só no registry (embarcado sem ela) não muda nada: o motor segue pela chave Ed25519;
 //   • tudo o que não prova a origem é recusa sem cair para a chave: API sem atestado, repositório, workflow ou ref de outro, sujeito de outro digest;
-//   • a chave fixada pelo consumidor segue valendo, e o motor sem política segue como antes;
+//   • a chave fixada pelo consumidor segue valendo, e o motor sem política não muda;
 //   • o atestado que conferiu fica no trust.json do motor (repositório, workflow, ref e hora do Rekor); sem atestado nada é gravado e a de uma instalação anterior sai.
 // Hermético: HOME isolado, PKI sintética, API de atestados e downloads de memória, o CLI roda numa cópia do kit com rede falsa.
 //

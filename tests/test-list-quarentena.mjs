@@ -3,7 +3,7 @@
 // O que precisa ser verdade:
 //   • no --json o motor cuja versão oferecida o histórico marca como volta traz `quarantined: [versão]`; os outros motores não ganham a chave;
 //   • no texto só a linha do motor em quarentena ganha a marca curta, no fim; as outras linhas ficam como eram;
-//   • sem histórico de volta, o texto e o --json saem exatamente como antes (mesmas linhas, mesmas chaves);
+//   • sem histórico de volta, o texto e o --json não mudam (mesmas linhas, mesmas chaves);
 //   • volta de OUTRA versão que a oferecida não conta, e motor fixado não é quarentena (o pin manda, como no doctor e no ensure);
 //   • o `listCommand` em processo (MCP, export, `ensure --instalados`) não ganha o campo.
 // Hermético: HOME e ENGINE_KIT_HOME isolados, registry e downloads de memória, o CLI roda numa cópia do kit, sem rede.

@@ -32,6 +32,8 @@ const check = (name, cond, detail = "") => { if (!cond) failures++; console.log(
 const ler = (f) => { try { return readFileSync(f, "utf8"); } catch { return null; } };
 const trust = () => ler(join(KIT_HOME, "trust.json"));
 const sobras = () => readdirSync(tmpdir()).filter((n) => n.startsWith("engine-kit-conferir-"));
+/** Todos os arquivos (não pastas) sob `d`. */
+const arquivos = (d) => existsSync(d) ? readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? arquivos(join(d, e.name)) : [join(d, e.name)])) : [];
 const rede = { chamadas: 0 };
 const redeAntes = globalThis.fetch;
 globalThis.fetch = async () => { rede.chamadas++; throw new Error("sem rede no teste"); };
@@ -122,7 +124,7 @@ console.log("\n== --dry-run confere a pasta e não instala ==");
   const r = await importCommand(doc, { dePasta: pasta, bundled: reg.manifest, dryRun: true });
   check("plano de cada motor, com o artefato conferido (e o pin do documento no plano)", r.dryRun === true && porNome(r, "dry-a")?.plan === "instalar-e-fixar" && porNome(r, "dry-a").conferido === true && porNome(r, "dry-b")?.plan === "atualizar" && porNome(r, "dry-b").conferido === true, JSON.stringify(r));
   check("o artefato adulterado da pasta é recusado no plano", porNome(r, "dry-ruim")?.ok === false && /SHA256 mismatch/.test(porNome(r, "dry-ruim").reason) && r.ok === false, JSON.stringify(porNome(r, "dry-ruim")));
-  check("nada instalado, nenhum pin, trust.json intocado e sem sobras", instalado("dry-a") === null && instalado("dry-b") === "1.0.0" && pinOf("dry-a") === undefined && trust() === null && sobras().length === 0 && !existsSync(LOCAL) && rede.chamadas === 0, `${trust()} ${sobras()}`);
+  check("nada instalado, nenhum pin, trust.json intocado e sem sobras", instalado("dry-a") === null && instalado("dry-b") === "1.0.0" && pinOf("dry-a") === undefined && trust() === null && sobras().length === 0 && arquivos(LOCAL).length === 0 && rede.chamadas === 0, `${trust()} ${sobras()} ${arquivos(LOCAL)}`);
 }
 
 console.log("\n== a pasta pedida tem de existir; arquivo ausente num motor em dia não é lido ==");

@@ -1,9 +1,9 @@
 // test-doctor-fix-sem-auto-update.mjs — `doctor --fix` com ENGINE_KIT_NO_AUTO_UPDATE repara reinstalando a versão INSTALADA, não a do registry.
 //
 // O que precisa ser verdade:
-//   • motor v1.0.0 instalado, registry em v1.1.0, conferência ADULTERADA ou ILEGÍVEL, atualização automática desligada: o plano diz reparar a v1.0.0, o --fix a reinstala,
+//   • motor instalado numa versão, registry numa mais nova, conferência ADULTERADA ou ILEGÍVEL, atualização automática desligada: o plano diz reparar a instalada, o --fix a reinstala,
 //     sai 0 e o --verify seguinte fecha OK;
-//   • com a atualização automática ligada o reparo traz a versão do registry (v1.1.0);
+//   • com a atualização automática ligada o reparo traz a versão do registry;
 //   • ILEGÍVEL por package.json corrompido (versão instalada desconhecida), com a atualização desligada: o plano e o --fix PULAM como falha (exit 1), nomeiam
 //     `ensure <motor> --version <v>` e não instalam a versão do registry; com a atualização ligada o reparo instala a do registry.
 // Hermético: HOME, USERPROFILE, APPDATA, LOCALAPPDATA e ENGINE_KIT_HOME isolados, registry e downloads de memória (o .tgz é real), o CLI roda numa cópia do kit sem rede.

@@ -8,7 +8,7 @@
 //   • registry fora, HTTP de erro ou corpo que não é manifest é ERRO ALTO: nunca a lista embarcada passando por catálogo; `--apps` num registry sem a lista `apps` também (não vira lista vazia);
 //     entrada sem name ou version, em motor ou em app, recusa a lista inteira;
 //   • pelo CLI: texto e --json, falha com exit 1 (também em --json, `{ ok:false, reason }`), `--registry-url` sem `--registry` recusado,
-//     `list` sem a flag igual ao de antes, o uso documenta a flag e nada é gravado (nem o cache do descritor).
+//     `list` sem a flag sem mudança, o uso documenta a flag e nada é gravado (nem o cache do descritor).
 // Hermético: registry de memória (servidor em 127.0.0.1 na lib, rede falsa no CLI); HOME, USERPROFILE, APPDATA, LOCALAPPDATA e
 // ENGINE_KIT_HOME isolados, e as pastas reais do dono são conferidas antes e depois.
 //
