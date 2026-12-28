@@ -99,6 +99,7 @@ const USAGE = "uso: engine-kit ensure <motor> [--version <x.y.z>] [--registry-ur
   "     engine-kit doctor [--fix|--json|--verify] [--engine <motor>] [--local] [--registry-url <url>]   diagnostica os motores instalados (--fix instala o que falta e atualiza o que está velho)\n" +
   "     engine-kit doctor --fix --dry-run [--json] [--engine <motor>] [--local] [--verify] [--registry-url <url>]   mostra o que o --fix faria sem tocar em nada: por motor instalar, atualizar, reparar ou pular (com o motivo) e as sobras que apagaria; não baixa, não derruba nem religa daemon e não apaga; exit 0 sem ação, 1 com ação ou erro; --json devolve { sobras, motores }; --dry-run sem --fix é recusado\n" +
   "     engine-kit doctor [--fix [--dry-run]] [--json] [--verify] --exit-por-erro   o exit 1 só vale para os estados ERRO, ILEGÍVEL e ADULTERADO; motor AUSENTE, desatualizado e sobras saem com 0 (no --fix --dry-run também); o --fix que falha continua saindo com 1; sem a flag o exit é o de sempre\n" +
+  "     engine-kit doctor --proveniencia             confere o atestado npm deste kit: o tarball publicado desta versão saiu do workflow publish.yml do engine-registry (não confere os arquivos instalados)\n" +
   "     engine-kit doctor --report [--engine <motor>] [--local] [--verify]   texto colável para suporte (kit, Node, plataforma, motores, sobras, hooks); sem token nem chave\n" +
   "     (ensure, pin, fetch, check e rollback aceitam --retry <0-5>, ou ENGINE_KIT_RETRY=<0-5>: repete a conexão que caiu, o 5xx e o 429 com espera crescente; desligado por padrão, e o 404 nunca é repetido)\n" +
   "ENGINE_KIT_UPDATE_DELAY_HORAS=<h> (default 0): ensure e doctor só atualizam o motor h horas depois da release; sem a data dela, fica a instalada.\n" +
@@ -122,7 +123,7 @@ const FLAGS = {
   unpin: ["--todos", "--dry-run", "--json"],
   fetch: ["--version", "--registry-url", "--dest", "--json", "--retry", "--com-assinaturas", "--instalados", "--de-export", "--dry-run"],
   stop: ["--registry-url", "--json", "--dry-run"],
-  doctor: ["--fix", "--json", "--verify", "--report", "--engine", "--local", "--registry-url", "--dry-run", "--exit-por-erro"],
+  doctor: ["--fix", "--json", "--verify", "--report", "--engine", "--local", "--registry-url", "--dry-run", "--exit-por-erro", "--proveniencia"],
   list: ["--json", "--apps", "--registry", "--registry-url"],
   history: ["--json"],
   check: ["--json", "--rede", "--registry-url", "--retry", "--lock"],
@@ -151,6 +152,7 @@ const sobra = () => {
   }
   if (checkLock && (posicionais().length > 1 || ["--rede", "--registry-url", "--retry"].some((f) => args.includes(f)))) return "--lock confere um lock só, sem rede: engine-kit check --lock [arquivo] [--json]";
   if (cmd === "list" && args.includes("--registry-url") && !args.includes("--registry")) return "--registry-url só vale com --registry: engine-kit list --registry [--registry-url <url>]";
+  if (args.includes("--proveniencia") && args.length > 2) return "--proveniencia vai sozinho: engine-kit doctor --proveniencia";
   if (args.includes("--report") && (args.includes("--json") || args.includes("--fix"))) return "--report não combina com --json nem com --fix: o relatório é texto e só lê";
   if (args.includes("--json") && args.includes("--fix") && !dryRun) return JSON_FIX_SEM_DRY_RUN;
   if (cmd === "doctor" && dryRun && !args.includes("--fix")) return DRY_RUN_SEM_FIX;
@@ -265,7 +267,11 @@ if (cmd === "--help" || cmd === "-h") console.log(USAGE); else if (VERBS.include
   const l = listCommand();
   try {if (!l.ok) throw new Error(l.reason); console.log(completionScript(name, {verbs: VERBS, flags: FLAGS, engines: l.engines.map((e) => e.name)}));}
   catch (e) {console.error(`FALHOU completion: ${e.message}`); process.exitCode = 1;}
-} else if (cmd === "mcp") await (await import("./mcp.mjs")).serve(); else {
+} else if (cmd === "mcp") await (await import("./mcp.mjs")).serve(); else if (args.includes("--proveniencia")) {
+  // Antes do selfUpdate: o relançamento rodaria outra versão no lugar da que se quer conferir.
+  const r = await (await import("./proveniencia.mjs")).provenienciaCommand();
+  if (r.ok) console.log(`OK proveniência: ${r.text}`); else {console.error(`FALHOU doctor --proveniencia: ${r.reason}`); process.exitCode = 1;}
+} else {
   if (args.includes("--retry")) process.env.ENGINE_KIT_RETRY = flag("--retry");
   // Sem process.exit() depois de rede: no Windows o Node aborta com sockets ainda fechando (ver doctor.mjs).
   const u = await selfUpdate(args);

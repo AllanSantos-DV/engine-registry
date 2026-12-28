@@ -311,6 +311,8 @@ versão fixada; instalado diferente do pin → `FORA DO PIN`, e o `--fix` instal
 porque reusar é o caminho comum e precisa ser barato. Antes de trocar um daemon vivo, o doctor pede
 o `shutdownPath` que o registry declara: no Windows, arquivo em uso não pode ser sobrescrito.
 
+`engine-kit doctor --proveniencia` confere o atestado npm da versão do kit em uso: prova que o tarball publicado saiu do workflow `publish.yml` deste repositório, não que os arquivos instalados batem com ele.
+
 `ENGINE_KIT_UPDATE_DELAY_HORAS=24` (default `0`, sem espera): `ensure` e `doctor` só trocam a versão instalada 24 h depois da release no GitHub; sem conseguir a data, fica a instalada. `--version`, pin e primeira instalação não esperam.
 
 ## Receitas

@@ -22,7 +22,7 @@ import {diagnoseEngines, engineView, detailLines, decisaoDoFix, planoDoFix, limp
 import {firstContactKeys} from "./trust.mjs"; import {keysWithoutBackup, backupReminder} from "./key-backup.mjs";
 
 const args = process.argv.slice(2);
-if (args.includes("--report")) {console.error("--report só pelo bin: engine-kit doctor --report"); process.exit(1);}
+const soBin = ["--report", "--proveniencia"].find((f) => args.includes(f)); if (soBin) {console.error(`${soBin} só pelo bin: engine-kit doctor ${soBin}`); process.exit(1);}
 const useLocal = args.includes("--local"); const doFix = args.includes("--fix");
 const dryRun = args.includes("--dry-run");
 if (dryRun && !doFix) {console.error(DRY_RUN_SEM_FIX); process.exit(1);}
