@@ -31,9 +31,9 @@ const json = (s) => { try { return JSON.parse(s); } catch { return null; } };
 const horasAtras = (h) => new Date(Date.now() - h * 3_600_000).toISOString();
 const api = (n, v = "1.1.0") => `https://api.github.com/repos/x/y/releases/tags/${n}-v${v}`;
 
-const motores = ["novo", "velho", "sem-data", "vazio", "pedido", "fixado", "invalido", "doutor", "reparo", "cli-novo", "local", "mcp", "mcp-de"];
+const motores = ["novo", "velho", "sem-data", "vazio", "pedido", "fixado", "invalido", "doutor", "reparo", "cli-novo", "local", "mcp", "mcp-de", "mcp-velho", "mcp-recente"];
 const reg = registry(Object.fromEntries(motores.map((n) => [n, "1.1.0"]))), antigo = registry(Object.fromEntries(motores.map((n) => [n, "1.0.0"])));
-const publicadas = { [api("novo")]: horasAtras(1), [api("velho")]: horasAtras(48), [api("vazio")]: horasAtras(1), [api("doutor")]: horasAtras(1), [api("reparo")]: horasAtras(1), [api("cli-novo")]: horasAtras(1), [api("local")]: horasAtras(48) };
+const publicadas = { [api("novo")]: horasAtras(1), [api("velho")]: horasAtras(48), [api("vazio")]: horasAtras(1), [api("doutor")]: horasAtras(1), [api("reparo")]: horasAtras(1), [api("cli-novo")]: horasAtras(1), [api("local")]: horasAtras(48), [api("mcp-velho")]: horasAtras(48), [api("mcp-recente")]: horasAtras(1) };
 const consultas = [];
 globalThis.fetch = async (url) => {
   consultas.push(String(url));
@@ -121,6 +121,10 @@ console.log("\n== MCP: engine_plan não consulta o GitHub ==");
     check(`o plano ${rotulo} usa só a data em disco: sem ela, não vai à rede`, consultas.length === antes, consultas.slice(antes).join());
     check(`o plano ${rotulo} mantém a instalada`, (p?.plan ?? p?.engines?.[0]?.acao) === (args.de ? "mantido" : "manter"), JSON.stringify(p));
   }
+  for (const n of ["mcp-velho", "mcp-recente"]) await ensure(n, { dryRun: true });
+  const antes = consultas.length, v = await plano({ engine: "mcp-velho" }), r = await plano({ engine: "mcp-recente" });
+  check("com a data em disco vencida o plano é atualizar, sem ir à rede", v?.plan === "atualizar" && consultas.length === antes, JSON.stringify([v, consultas.slice(antes)]));
+  check("com a data em disco recente o plano mantém, com o motivo até quando", r?.plan === "manter" && r.available === "1.1.0" && /até \d{4}-/.test(r.reason) && consultas.length === antes, JSON.stringify([r, consultas.slice(antes)]));
 }
 
 console.log("\n== CLI: doctor --fix ==");
