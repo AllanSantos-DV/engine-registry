@@ -260,6 +260,7 @@ export function instaladosAtualizaveis(opts) {
  *        (`available`). Default true. Um `version` explícito sempre vale: foi pedido.
  *        Motor fixado (`engine-kit pin`) fica sempre na versão fixada; `version` diferente dela é recusado.
  * @param {boolean=} opts.dryRun true = só diz o que faria, sem baixar nem gravar: devolve `{ ok:true, dryRun:true, plan }` com `plan` = instalar, atualizar, reusar ou manter.
+ * @param {boolean=} opts.soDisco true = a carência de release não consulta o GitHub: usa a data já em disco e, sem ela, fica a instalada. Sem ele, até o `dryRun` consulta a data e guarda a cópia.
  * @param {boolean=} opts.quarentena false = a versão que o histórico marca como volta é instalada mesmo sem `version` (default true: motor instalado, sem `version` nem pin, fica na instalada, como o `ensureEngine`).
  * @param {boolean=} opts.fixar com `dryRun` e `version`: o plano de um `pin --version`, em que o pin gravado não contradiz a versão pedida porque ela é a que vai ser fixada.
  * @param {number=} opts.religarPrazoMs prazo para o daemon religado anunciar e responder o `/health` (default `PRAZO_RELIGAR_MS`, 60 s).
@@ -269,7 +270,7 @@ export function instaladosAtualizaveis(opts) {
  *          previous?:string, available?:string, pinned?:string, quarantined?:{version:string}} | {ok:false, reason:string}>} `previous` = versão
  *          substituída; `pinned` = versão em que o motor está fixado; `quarantined` = versão oferecida que não subiu aqui e ficou de lado.
  */
-export async function ensureCommand(name, {version, faixa, registryUrl, bundled, manifest, fetcher, autoUpdate = true, dryRun = false, fixar = false, quarentena = true, religarPrazoMs, log = () => {}} = {}) {
+export async function ensureCommand(name, {version, faixa, registryUrl, bundled, manifest, fetcher, autoUpdate = true, dryRun = false, fixar = false, quarentena = true, religarPrazoMs, soDisco, log = () => {}} = {}) {
   if (faixa !== undefined) try {if (version) return {ok: false, reason: "--faixa não combina com --version"}; satisfiesRange("0.0.0", faixa);} catch (e) {return {ok: false, reason: `--faixa: ${e.message}`};}
   const {local, reason} = embarcado(bundled); if (!local) return {ok: false, reason};
 
@@ -290,7 +291,7 @@ export async function ensureCommand(name, {version, faixa, registryUrl, bundled,
   const mantida = !cabe && {foraDaFaixa: {version: engine.version, faixa}, warns: [`${oferecida} não satisfaz a faixa ${faixa}: mantida a v${previous} instalada`], ...(pin ? {pinned: pin} : {})};
   const quarantined = cabe && quarentena && !version && !pin ? quarantineOf(name, engine.version, previous) : undefined;
   const parada = (!autoUpdate || engine.runtime?.updatePath || quarantined) && !version && !pin && previous && (sai || !satisfiesPin(previous, engine.version));
-  const carencia = cabe && automatico && !pin && !parada ? await motivoDeCarencia(name, engine, previous, {log}) : undefined, manter = !cabe || parada || Boolean(carencia);
+  const carencia = cabe && automatico && !pin && !parada ? await motivoDeCarencia(name, engine, previous, {log, soDisco}) : undefined, manter = !cabe || parada || Boolean(carencia);
   const porQueFica = () => carencia ? {available: engine.version, reason: carencia} : ficou(engine);
   if (sai && manter) return {ok: false, reason: `${name}: a instalada v${previous} não satisfaz a faixa ${faixa} e fica (${quarantined ? quarantineWarn(quarantined.version) : avisoDeVersao(porQueFica())}) → engine-kit ensure ${name} --version ${engine.version} troca`};
   const volta = sai && !pin && rollbackReason(name, engine.version); if (volta) return {ok: false, reason: volta};

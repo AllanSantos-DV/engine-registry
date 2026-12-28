@@ -31,7 +31,7 @@ const json = (s) => { try { return JSON.parse(s); } catch { return null; } };
 const horasAtras = (h) => new Date(Date.now() - h * 3_600_000).toISOString();
 const api = (n, v = "1.1.0") => `https://api.github.com/repos/x/y/releases/tags/${n}-v${v}`;
 
-const motores = ["novo", "velho", "sem-data", "vazio", "pedido", "fixado", "invalido", "doutor", "reparo", "cli-novo", "local"];
+const motores = ["novo", "velho", "sem-data", "vazio", "pedido", "fixado", "invalido", "doutor", "reparo", "cli-novo", "local", "mcp", "mcp-de"];
 const reg = registry(Object.fromEntries(motores.map((n) => [n, "1.1.0"]))), antigo = registry(Object.fromEntries(motores.map((n) => [n, "1.0.0"])));
 const publicadas = { [api("novo")]: horasAtras(1), [api("velho")]: horasAtras(48), [api("vazio")]: horasAtras(1), [api("doutor")]: horasAtras(1), [api("reparo")]: horasAtras(1), [api("cli-novo")]: horasAtras(1), [api("local")]: horasAtras(48) };
 const consultas = [];
@@ -105,6 +105,22 @@ console.log("\n== o doctor decide o mesmo que o ensure ==");
   const a = await diagnoseEngines({ only: "reparo", local: true, verify: true, manifest: reg.manifest });
   const r = planoDoFix(a.rows).motores[0];
   check("o reparo na carência reinstala a instalada", r?.acao === "reparar" && r.versao === "1.0.0", JSON.stringify(r));
+}
+
+console.log("\n== MCP: engine_plan não consulta o GitHub ==");
+{
+  const { handleMessage } = await import("../kit/mcp.mjs");
+  const plano = async (args) => {
+    const r = await handleMessage({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "engine_plan", arguments: args } }, reg.opts);
+    return json(r.result?.content?.[0]?.text);
+  };
+  const plugin = join(RUN, "plugin.json");
+  writeFileSync(plugin, JSON.stringify({ engines: { "mcp-de": ">=1.1.0" } }));
+  for (const [rotulo, args] of [["de um motor", { engine: "mcp" }], ["de um manifesto", { de: plugin }]]) {
+    const antes = consultas.length, p = await plano(args);
+    check(`o plano ${rotulo} usa só a data em disco: sem ela, não vai à rede`, consultas.length === antes, consultas.slice(antes).join());
+    check(`o plano ${rotulo} mantém a instalada`, (p?.plan ?? p?.engines?.[0]?.acao) === (args.de ? "mantido" : "manter"), JSON.stringify(p));
+  }
 }
 
 console.log("\n== CLI: doctor --fix ==");

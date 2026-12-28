@@ -71,7 +71,7 @@ const recusaDoPlano = (a) => {
 
 const comDetalhe = (r) => r.ok ? {...r, detail: planoEm(r)} : r;
 
-const planoDe = async (engine, o, version) => comDetalhe(await ensureCommand(engine, {version, bundled: o.bundled, manifest: o.manifest, registryUrl: o.registryUrl, autoUpdate: autoUpdateEnabled(), dryRun: true}));
+const planoDe = async (engine, o, version) => comDetalhe(await ensureCommand(engine, {version, bundled: o.bundled, manifest: o.manifest, registryUrl: o.registryUrl, autoUpdate: autoUpdateEnabled(), soDisco: true, dryRun: true}));
 
 const planoDoFetch = async (a, o) => comDetalhe(await fetchCommand(a.engine, {version: a.version, destDir: a.dest, bundled: o.bundled, manifest: o.manifest, registryUrl: o.registryUrl, dryRun: true}));
 
@@ -101,7 +101,7 @@ const recusaDoArquivo = (arquivo, esperado) => {
 const planoDoManifesto = async (de, o) => {
   const reason = recusaDoArquivo(de, "um manifesto de plugin");
   if (reason) {return {ok: false, reason};}
-  return ensureDeCommand(de, {bundled: o.bundled, manifest: o.manifest, registryUrl: o.registryUrl, autoUpdate: autoUpdateEnabled(), dryRun: true});
+  return ensureDeCommand(de, {bundled: o.bundled, manifest: o.manifest, registryUrl: o.registryUrl, autoUpdate: autoUpdateEnabled(), soDisco: true, dryRun: true});
 };
 
 const planoDoDocumento = async (arquivo, o) => {
