@@ -28,6 +28,7 @@
 //   npx engine-kit trust --restaurar [--dry-run [--json]]  # devolve o trust.json a partir do .bak; --dry-run valida a cópia e diz o que restauraria, sem gravar
 //   npx engine-kit export [arquivo]                  # os motores instalados aqui (nome, versão, pin) num documento JSON, sem chave nem caminho
 //   npx engine-kit import <arquivo|-> [--dry-run] [--de-pasta <espelho>]    # instala a versão registrada de cada motor do documento (sha256 + Ed25519) e refixa o que estava fixado; `-` lê a entrada padrão
+//   npx engine-kit export [arquivo] --formato cyclonedx  # inventário CycloneDX 1.6 dos motores instalados e dos arquivos deles
 //   npx engine-kit completion <bash|zsh|powershell>  # imprime o script de completion do shell, sem rede e sem gravar nada
 //   npx engine-kit mcp                               # servidor MCP (stdio) só de leitura sobre os verbos acima
 //
@@ -86,6 +87,7 @@ const USAGE = "uso: engine-kit ensure <motor> [--version <x.y.z>] [--registry-ur
   "     engine-kit url <motor> [--json]              endereço do daemon vivo (url, versão e pid) lido do anúncio dele; nunca imprime o token\n" +
   "     engine-kit log <motor> [--json]              o fim do boot.log do motor (a saída da última subida feita pelo kit, em <home>/run/boot.log), sem o token do anúncio nem sequência longa que possa ser segredo; sem o arquivo diz que não há log; só lê, sem rede\n" +
   "     engine-kit export [arquivo]                  grava (ou imprime, sem arquivo) um JSON com, por motor instalado aqui, o nome, a versão instalada e o pin; nunca leva chave, assinatura, caminho, usuário nem máquina\n" +
+  "     engine-kit export [arquivo] --formato cyclonedx   o inventário CycloneDX 1.6 dos motores instalados, com os arquivos de cada um e o SHA-256 (do registro da extração ou, sem ele, do disco); sem rede\n" +
   "     engine-kit import <arquivo|-> [--de-pasta <espelho>] [--dry-run] [--permitir-rebaixar] [--registry-url <url>] [--json]   instala a versão registrada de cada motor do documento do export (sha256 + Ed25519 como no ensure) e fixa o que estava fixado; `-` lê o documento da entrada padrão (engine-kit export | engine-kit import -); --dry-run mostra só o plano; documento inválido é recusado inteiro, um motor recusado não impede os outros (exit 1 se algum falhou); --de-pasta restaura sem rede, de uma pasta do fetch --de-export <documento> --com-assinaturas (sha256 e Ed25519 conferidos, descritor do manifest embarcado; motor atestado é recusado; com --dry-run o plano confere os arquivos)\n" +
   "     engine-kit completion <bash|zsh|powershell>  imprime o script de completion do shell (verbos, flags e motores), sem rede e sem gravar nada; ex.: eval \"$(engine-kit completion bash)\"\n" +
   "     engine-kit mcp                               servidor MCP (stdio) que não instala nem fixa nada: engine_list, engine_history, engine_check, engine_path, engine_url, engine_trust, engine_doctor, engine_info, engine_versions, engine_export, engine_report e, com rede, engine_plan, engine_fetch_plan (o plano do fetch --dry-run) e engine_check com rede:true (atualizam só o cache do descritor); não atualiza o kit\n" +
@@ -102,7 +104,7 @@ const VERBS = ["ensure", "pin", "unpin", "fetch", "stop", "doctor", "list", "his
 const NOME_OPCIONAL = ["doctor", "list", "history", "trust", "export", "mcp"];
 const [cmd, name] = args;
 const nomeOpcional = name?.startsWith("-") ? undefined : name;
-const COM_VALOR = ["--version", "--registry-url", "--dest", "--engine", "--de", "--de-arquivo", "--de-export", "--de-pasta", "--retry"];
+const COM_VALOR = ["--formato", "--version", "--registry-url", "--dest", "--engine", "--de", "--de-arquivo", "--de-export", "--de-pasta", "--retry"];
 const deManifesto = cmd === "ensure" && name === "--de";
 const instalados = (cmd === "ensure" || cmd === "pin" || cmd === "fetch") && name === "--instalados";
 const deExport = cmd === "fetch" && name === "--de-export";
@@ -124,7 +126,7 @@ const FLAGS = {
   path: ["--json"],
   info: ["--json"],
   versions: ["--json"],
-  export: [],
+  export: ["--formato"],
   import: ["--json", "--dry-run", "--registry-url", "--retry", "--permitir-rebaixar", "--de-pasta"],
   update: ["--json", "--check"],
   completion: [],
@@ -191,7 +193,7 @@ const done = (verb, r, text) => {
 };
 const avisoCache = (r, nome = name) => {if (r.staleCache) console.log(`aviso: registry inacessível; ${nome} usou o descritor em cache vencido`);};
 const avisosDoPlano = (r) => {for (const w of r.warns ?? []) console.log(`aviso: ${w}`);};
-const semValor = ["--dest", "--registry-url", "--engine", "--de", "--de-arquivo", "--de-export", "--de-pasta"].find((f) => args.includes(f) && (flag(f) ?? "-").startsWith("-"));
+const semValor = ["--formato", "--dest", "--registry-url", "--engine", "--de", "--de-arquivo", "--de-export", "--de-pasta"].find((f) => args.includes(f) && (flag(f) ?? "-").startsWith("-"));
 
 if (cmd === "--help" || cmd === "-h") console.log(USAGE); else if (VERBS.includes(cmd) && args.includes("--todos") && !(todos && args.slice(2).every((a) => ["--dry-run", "--json"].includes(a)))) {
   console.error(cmd === "unpin" ? "--todos não combina com nomes de motores nem com outras opções além de --dry-run e --json: engine-kit unpin --todos [--dry-run [--json]]" : "--todos só vale para `engine-kit unpin --todos` (com --dry-run, só o plano)");
@@ -376,10 +378,10 @@ if (cmd === "--help" || cmd === "-h") console.log(USAGE); else if (VERBS.include
     const r = await rollbackCommand(name, {registryUrl: flag("--registry-url"), dryRun, log});
     done("rollback", r, () => {if (r.dryRun) {console.log(`PLANO ${name}: ${planoEm(r)}`); return avisoCache(r);} console.log(`motor revertido: ${name} v${r.previous} → v${r.version}; fixado em v${r.pinned} (engine-kit unpin ${name} volta a atualizar)`); avisoCache(r);});
   } else if (cmd === "export") {
-    const r = exportCommand(nomeOpcional);
+    const r = exportCommand(nomeOpcional, {formato: flag("--formato")});
     if (!r.ok) {console.error(`FALHOU export: ${r.reason}`); process.exitCode = 1;}
     else {
-      console.log(r.file ? `OK ${r.doc.engines.length} motor(es) exportado(s) para ${r.file}` : JSON.stringify(r.doc, null, 2));
+      console.log(r.file ? `OK ${(r.doc.engines ?? r.doc.components).length} motor(es) exportado(s) para ${r.file}` : JSON.stringify(r.doc, null, 2));
       if (r.pinOmitido) console.error(`aviso: pin omitido de ${r.pinOmitido.join(", ")}: o pin gravado é diferente da versão instalada`);
     }
   } else if (cmd === "import" && name === "-" && process.stdin.isTTY) {

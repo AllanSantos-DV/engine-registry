@@ -7,6 +7,9 @@ import {readFileSync, renameSync, writeFileSync} from "node:fs";
 import {ensureCommand, embarcado, listCommand, pinCommand, pinDaInstalacao, semDuplicados, fetcherDePasta, logDeDisco, recusaAtestado, recusaOrigem} from "./ensure.mjs";
 import {planoDeArquivo} from "./de-arquivo.mjs"; import {cmpVer, dropFile, readTrust} from "./trust.mjs";
 import {ownVersion} from "./update.mjs";
+import {FILES_MANIFEST, binDirOf, hashTree} from "./provision.mjs";
+import {expandHome} from "./resolve.mjs";
+import {join} from "node:path";
 
 const FORMATO = 1; const VERSAO = /^\d+\.\d+\.\d+$/; const NOME = /^[a-z0-9][a-z0-9._-]*$/;
 const PLANO_COM_PIN = {reusar: "fixar", atualizar: "trocar-e-fixar", instalar: "instalar-e-fixar"};
@@ -54,15 +57,67 @@ export function lerDocumento(file) {
   return v.ok ? {ok: true, doc} : v;
 }
 
+/** Grava o JSON por .part e rename. Nunca lança. */
+export function gravarJson(file, doc) {
+  try {writeFileSync(`${file}.part`, `${JSON.stringify(doc, null, 2)}\n`); renameSync(`${file}.part`, file); return {ok: true};}
+  catch (e) {dropFile(`${file}.part`); return {ok: false, reason: `não consegui gravar ${file}: ${e.message}`};}
+}
+
+/**
+ * Os motores do manifest embarcado instalados aqui, um por instalação, com o descritor da plataforma e a pasta de extração.
+ * @returns {{ok:true, engines:{name:string, version:string, engine:object, bin:string}[]} | {ok:false, reason:string}}
+ */
+export function pastasInstaladas(bundled) {
+  const l = listCommand({bundled}); if (!l.ok) return l;
+  const {local} = embarcado(bundled), unicos = semDuplicados(local, l.engines.filter((e) => e.installed).map((e) => e.name), l.platform);
+  return {ok: true, engines: l.engines.filter((e) => e.installed).map(({name, installed}) => {
+    const e = local.engines.find((x) => x.name === name), engine = {...e, homeDir: expandHome(e.home), install: {...e.install, ...e.install.byPlatform?.[l.platform]}};
+    return {name, version: installed, engine, bin: binDirOf(engine), repetido: !unicos.includes(name)};
+  })};
+}
+
+/**
+ * Os arquivos instalados em `bin` com o sha256 de cada um: os do registro da extração ou, sem ele, os calculados do disco.
+ * Lança se o registro existe e não é um objeto caminho → sha256.
+ * @returns {{fonte:string, arquivos:Record<string,string>}} `fonte` = o nome do registro ou `disco`.
+ */
+export function arquivosInstalados(bin) {
+  let arquivos;
+  try {arquivos = JSON.parse(readFileSync(join(bin, FILES_MANIFEST), "utf8"));}
+  catch (e) {if (e.code !== "ENOENT") throw Error(`registro de hashes ilegível: ${e.message}`); return {fonte: "disco", arquivos: hashTree(bin)};}
+  if (!objeto(arquivos) || !Object.values(arquivos).every((h) => /^[0-9a-f]{64}$/.test(h))) throw Error("registro de hashes inválido: esperava caminho → sha256");
+  return {fonte: FILES_MANIFEST, arquivos};
+}
+
+/** Inventário CycloneDX 1.6 dos motores instalados, sem data nem número de série: a mesma instalação dá o mesmo documento. */
+function inventario(bundled) {
+  const p = pastasInstaladas(bundled); if (!p.ok) return p;
+  const components = [];
+  for (const {name, version, bin, repetido} of p.engines) {
+    if (repetido) continue;
+    try {
+      const {fonte, arquivos} = arquivosInstalados(bin);
+      components.push({type: "application", name, version, properties: [{name: "engine-kit:fonte-dos-arquivos", value: fonte}], components: Object.keys(arquivos).sort().map((f) => ({type: "file", name: f, hashes: [{alg: "SHA-256", content: arquivos[f]}]}))});
+    } catch (e) {return {ok: false, reason: `${name}: ${e.message}`};}
+  }
+  return {ok: true, doc: {bomFormat: "CycloneDX", specVersion: "1.6", version: 1, metadata: {tools: {components: [{type: "application", name: "engine-kit", version: ownVersion()}]}}, components}};
+}
+
 /**
  * `engine-kit export [arquivo]`: o documento com, por motor instalado aqui, nome, versão instalada e pin do `trust.json`, mais a versão do kit.
  * Com `file`, grava por .part e rename; sem ele, só devolve o documento. Não usa rede. O documento sai pelo mesmo validador do `import`.
  * O pin diferente da versão instalada não entra no documento (ele só descreve o que instala) e o motor aparece em `pinOmitido`.
  * @param {string=} file onde gravar.
- * @param {{bundled?:object}=} opts `bundled` = manifest embarcado (testes).
+ * Com `formato: "cyclonedx"` o documento é o inventário CycloneDX 1.6 (ver `inventario`), que o `import` não lê.
+ * @param {{bundled?:object, formato?:string}=} opts `bundled` = manifest embarcado (testes).
  * @returns {{ok:true, doc:{formato:number, kit:string, engines:{name:string, version:string, pin?:string}[]}, file?:string, pinOmitido?:string[]} | {ok:false, reason:string}}
  */
-export function exportCommand(file, {bundled} = {}) {
+export function exportCommand(file, {bundled, formato} = {}) {
+  if (formato !== undefined) {
+    if (formato !== "cyclonedx") return {ok: false, reason: `formato desconhecido "${formato}": o único é cyclonedx`};
+    const i = inventario(bundled), g = i.ok && file ? gravarJson(file, i.doc) : {ok: true};
+    return !i.ok || !g.ok ? (i.ok ? g : i) : {...i, ...(file ? {file} : {})};
+  }
   const l = listCommand({bundled}); if (!l.ok) return l;
   let engines;
   const pinOmitido = [];
@@ -75,10 +130,7 @@ export function exportCommand(file, {bundled} = {}) {
   } catch (e) {return {ok: false, reason: e.message};}
   const doc = {formato: FORMATO, kit: ownVersion(), engines}; const v = validarDocumento(doc);
   if (!v.ok) {return {ok: false, reason: `${v.reason} (a exportação recusa o que o import recusaria)`};}
-  if (file) {
-    try {writeFileSync(`${file}.part`, `${JSON.stringify(doc, null, 2)}\n`); renameSync(`${file}.part`, file);}
-    catch (e) {dropFile(`${file}.part`); return {ok: false, reason: `não consegui gravar ${file}: ${e.message}`};}
-  }
+  if (file) {const g = gravarJson(file, doc); if (!g.ok) return g;}
   return {ok: true, doc, ...(file ? {file} : {}), ...(pinOmitido.length ? {pinOmitido} : {})};
 }
 
