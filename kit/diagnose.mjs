@@ -191,7 +191,7 @@ export function verifyInstall(engine) {
 /**
  * Concilia os motores do manifest com o disco, sem baixar nem alterar nada (o que o `engine-kit doctor` mostra).
  * Estados: OK, AUSENTE, DESATUALIZADO, FIXADO, FORA DO PIN, ILEGÍVEL, SELF-MANAGED, SEM-BUILD (motor sem build para esta plataforma), SEM-RELEASE (entrada `pending-release`), ERRO. Nunca lança.
- * @param {{only?:string, local?:boolean, verify?:boolean, registryUrl?:string, manifest?:object}=} opts `local` usa o manifest em vez do publicado; `soDisco` (default `local`) não busca na rede a data da release;
+ * @param {{only?:string, local?:boolean, soDisco?:boolean, verify?:boolean, registryUrl?:string, manifest?:object}=} opts `local` usa o manifest em vez do publicado; `soDisco` (default `local`) não busca na rede a data da release;
  *        `verify` confere os hashes dos arquivos instalados (estado ADULTERADO); `manifest` default = o embarcado no pacote.
  * @returns {Promise<{ok:true, rows:object[]} | {ok:false, reason:string}>}
  */

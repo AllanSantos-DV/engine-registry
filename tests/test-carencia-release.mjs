@@ -123,16 +123,32 @@ console.log("\n== MCP: engine_plan não consulta o GitHub ==");
   }
   const github = () => consultas.filter((u) => u.startsWith("https://api.github.com/")).length, semData = github();
   const semRegistry = globalThis.fetch;
-  globalThis.fetch = async (url, o) => (String(url).endsWith("/main/manifest.json") ? new Response(JSON.stringify(reg.manifest)) : semRegistry(url, o));
-  const conf = await handleMessage({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "engine_check", arguments: { manifest: plugin, rede: true } } }, reg.opts);
-  globalThis.fetch = semRegistry;
-  const c = json(conf.result?.content?.[0]?.text);
+  const conferir = async (manifest) => {
+    globalThis.fetch = async (url, o) => (String(url).endsWith("/main/manifest.json") ? new Response(JSON.stringify(reg.manifest)) : semRegistry(url, o));
+    const r = await handleMessage({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "engine_check", arguments: { manifest, rede: true } } }, reg.opts);
+    globalThis.fetch = semRegistry;
+    return json(r.result?.content?.[0]?.text);
+  };
+  const c = await conferir(plugin);
   check("engine_check com rede compara com o registry sem consultar a data da release", github() === semData && c?.engines?.[0]?.registry === "1.1.0", JSON.stringify([c, consultas.slice(-3)]));
-  check("com a carência segurando a instalada, o engine_check não promete o ensure --de sem ressalva", /ensure --de instala, se a carência ou a quarentena deixar/.test(c?.engines?.[0]?.detail), c?.engines?.[0]?.detail);
+  const ressalva = /ensure --de instala, se nada segurar a instalada/;
+  check("sem a data da release em disco, o engine_check ressalva o ensure --de", ressalva.test(c?.engines?.[0]?.detail), c?.engines?.[0]?.detail);
   for (const n of ["mcp-velho", "mcp-recente"]) await ensure(n, { dryRun: true });
   const antes = consultas.length, v = await plano({ engine: "mcp-velho" }), r = await plano({ engine: "mcp-recente" });
   check("com a data em disco vencida o plano é atualizar, sem ir à rede", v?.plan === "atualizar" && consultas.length === antes, JSON.stringify([v, consultas.slice(antes)]));
   check("com a data em disco recente o plano mantém, com o motivo até quando", r?.plan === "manter" && r.available === "1.1.0" && /até \d{4}-/.test(r.reason) && consultas.length === antes, JSON.stringify([r, consultas.slice(antes)]));
+  const detalhe = async (n) => {
+    const arquivo = join(RUN, `plugin-${n}.json`);
+    writeFileSync(arquivo, JSON.stringify({ engines: { [n]: ">=1.1.0" } }));
+    return (await conferir(arquivo))?.engines?.[0]?.detail;
+  };
+  const [recente, vencida] = [await detalhe("mcp-recente"), await detalhe("mcp-velho")];
+  check("release datada dentro da carência: o engine_check ressalva o ensure --de", ressalva.test(recente), recente);
+  check("carência vencida: o engine_check promete o ensure --de sem ressalva", /ensure --de instala$/.test(vencida), vencida);
+  process.env.ENGINE_KIT_NO_AUTO_UPDATE = "1";
+  const desligado = await detalhe("mcp-velho");
+  delete process.env.ENGINE_KIT_NO_AUTO_UPDATE;
+  check("com o auto-update desligado, o engine_check ressalva o ensure --de", ressalva.test(desligado), desligado);
 }
 
 console.log("\n== CLI: doctor --fix ==");
