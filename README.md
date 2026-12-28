@@ -311,6 +311,8 @@ versão fixada; instalado diferente do pin → `FORA DO PIN`, e o `--fix` instal
 porque reusar é o caminho comum e precisa ser barato. Antes de trocar um daemon vivo, o doctor pede
 o `shutdownPath` que o registry declara: no Windows, arquivo em uso não pode ser sobrescrito.
 
+`ENGINE_KIT_UPDATE_DELAY_HORAS=24` (default `0`, sem espera): `ensure` e `doctor` só trocam a versão instalada 24 h depois da release no GitHub; sem conseguir a data, fica a instalada. `--version`, pin e primeira instalação não esperam.
+
 ## Receitas
 
 Cinco usos prontos do kit, só com comandos que existem (o `tests/test-readme-receitas.mjs` confere cada verbo e cada flag contra o `cli.mjs`).

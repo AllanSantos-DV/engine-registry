@@ -101,6 +101,7 @@ const USAGE = "uso: engine-kit ensure <motor> [--version <x.y.z>] [--registry-ur
   "     engine-kit doctor [--fix [--dry-run]] [--json] [--verify] --exit-por-erro   o exit 1 só vale para os estados ERRO, ILEGÍVEL e ADULTERADO; motor AUSENTE, desatualizado e sobras saem com 0 (no --fix --dry-run também); o --fix que falha continua saindo com 1; sem a flag o exit é o de sempre\n" +
   "     engine-kit doctor --report [--engine <motor>] [--local] [--verify]   texto colável para suporte (kit, Node, plataforma, motores, sobras, hooks); sem token nem chave\n" +
   "     (ensure, pin, fetch, check e rollback aceitam --retry <0-5>, ou ENGINE_KIT_RETRY=<0-5>: repete a conexão que caiu, o 5xx e o 429 com espera crescente; desligado por padrão, e o 404 nunca é repetido)\n" +
+  "ENGINE_KIT_UPDATE_DELAY_HORAS=<h> (default 0): ensure e doctor só atualizam o motor h horas depois da release; sem a data dela, fica a instalada.\n" +
   "ENGINE_KIT_NO_AUTO_UPDATE=1 desliga a atualização automática do kit e dos motores (fica só o aviso).";
 
 const args = process.argv.slice(2);
@@ -486,7 +487,7 @@ if (cmd === "--help" || cmd === "-h") console.log(USAGE); else if (VERBS.include
       avisoCache(r);
       if (r.pointer && !["OK", "AUSENTE"].includes(r.pointer.state)) console.log(`aviso: ponteiro cli.json ${r.pointer.state}: ${r.pointer.detail}`);
       if (r.pinned) console.log(`fixado: ${name} fica em v${r.pinned} (engine-kit unpin ${name} volta a atualizar)`);
-      if (r.available) console.log(`aviso: ${name} ${avisoDeVersao(r)}${r.updater ? "" : " — rode sem ele para atualizar"}`);
+      if (r.available) console.log(`aviso: ${name} ${avisoDeVersao(r)}${r.updater || r.reason ? "" : " — rode sem ele para atualizar"}`);
       if (args.includes("--register")) {
         try {
           const reg = await registerNeuralLink(r.entryPath);

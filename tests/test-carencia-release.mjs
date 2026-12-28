@@ -1,0 +1,121 @@
+// test-carencia-release.mjs — ENGINE_KIT_UPDATE_DELAY_HORAS: a atualização automática espera a release completar N horas antes de trocar a instalada.
+//
+// O que precisa ser verdade:
+//   • sem a variável (ou 0) nada muda e a API do GitHub não é consultada;
+//   • release mais nova que N horas: o ensure e o plano dele mantêm a instalada, com `available` e o motivo dizendo até quando; passada a carência, atualiza;
+//   • sem a data da release, mantém e diz por quê; sem nada instalado, com --version ou com pin, instala como hoje; valor inválido é erro explícito;
+//   • doctor, doctor --fix --dry-run e doctor --fix decidem o mesmo que o ensure; o reparo na carência reinstala a instalada.
+// Hermético: casa isolada, registry e downloads de memória, API do GitHub falsa (globalThis.fetch), o CLI roda numa cópia do kit sem rede.
+//
+//   node tests/test-carencia-release.mjs
+import "./_casa-isolada.mjs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+
+Object.assign(process.env, { ENGINE_KIT_NO_NOTIFY: "1" });
+delete process.env.ENGINE_KIT_NO_AUTO_UPDATE;
+delete process.env.ENGINE_KIT_UPDATE_DELAY_HORAS;
+const RUN = mkdtempSync(join(tmpdir(), "ee-carencia-"));
+const { criarRegistroFalso } = await import("./_registro-falso.mjs");
+const { criarCliOffline } = await import("./_kit-copiado.mjs");
+const { ensureCommand, planoEm } = await import("../kit/ensure.mjs");
+const { diagnoseEngines, planoDoFix } = await import("../kit/diagnose.mjs");
+const { FILES_MANIFEST, hashTree } = await import("../kit/provision.mjs");
+const { registry, preinstalar, homeOf, instalado } = await criarRegistroFalso(RUN);
+
+let failures = 0;
+const check = (name, cond, detail = "") => { if (!cond) failures++; console.log(`${cond ? "  OK  " : " FALHA"} ${name}${!cond && detail ? ` — ${detail}` : ""}`); };
+const json = (s) => { try { return JSON.parse(s); } catch { return null; } };
+const horasAtras = (h) => new Date(Date.now() - h * 3_600_000).toISOString();
+const api = (n, v = "1.1.0") => `https://api.github.com/repos/x/y/releases/tags/${n}-v${v}`;
+
+const motores = ["novo", "velho", "sem-data", "vazio", "pedido", "fixado", "invalido", "doutor", "reparo", "cli-novo"];
+const reg = registry(Object.fromEntries(motores.map((n) => [n, "1.1.0"]))), antigo = registry(Object.fromEntries(motores.map((n) => [n, "1.0.0"])));
+const publicadas = { [api("novo")]: horasAtras(1), [api("velho")]: horasAtras(48), [api("vazio")]: horasAtras(1), [api("doutor")]: horasAtras(1), [api("reparo")]: horasAtras(1), [api("cli-novo")]: horasAtras(1) };
+const consultas = [];
+globalThis.fetch = async (url) => {
+  consultas.push(String(url));
+  return String(url) in publicadas ? new Response(JSON.stringify({ published_at: publicadas[String(url)] })) : new Response("nao encontrado", { status: 404 });
+};
+for (const n of motores.filter((m) => m !== "vazio")) preinstalar(n, "1.0.0");
+const ensure = (n, o = {}) => ensureCommand(n, { ...reg.opts, ...o });
+
+console.log("\n== sem a variável: como hoje ==");
+{
+  const r = await ensure("novo", { dryRun: true });
+  process.env.ENGINE_KIT_UPDATE_DELAY_HORAS = "0";
+  const z = await ensure("novo", { dryRun: true });
+  check("o plano é atualizar, sem variável e com 0", r.plan === "atualizar" && z.plan === "atualizar", JSON.stringify([r, z]));
+  check("a API do GitHub não é consultada", consultas.length === 0, consultas.join());
+}
+
+process.env.ENGINE_KIT_UPDATE_DELAY_HORAS = "24";
+console.log("\n== release publicada há 1 h, carência de 24 h ==");
+{
+  const p = await ensure("novo", { dryRun: true });
+  const ate = new Date(Date.parse(publicadas[api("novo")]) + 24 * 3_600_000).toISOString();
+  check("o plano mantém a v1.0.0 com available e o motivo até quando", p.ok && p.plan === "manter" && p.version === "1.0.0" && p.available === "1.1.0" && String(p.reason).includes(ate), JSON.stringify(p));
+  check("o texto do plano traz o motivo", String(planoEm(p)).includes(ate), planoEm(p));
+  const r = await ensure("novo");
+  check("o ensure mantém a instalada sem baixar", r.ok && r.reused && r.version === "1.0.0" && r.available === "1.1.0" && String(r.reason).includes(ate) && instalado("novo") === "1.0.0" && !reg.baixados.novo, JSON.stringify(r));
+  check("a data vem da cópia em disco depois da primeira consulta", consultas.filter((u) => u === api("novo")).length === 1, consultas.join());
+}
+
+console.log("\n== carência vencida, sem data, sem instalado ==");
+{
+  const v = await ensure("velho");
+  check("publicada há 48 h: atualiza para v1.1.0", v.ok && v.version === "1.1.0" && instalado("velho") === "1.1.0", JSON.stringify(v));
+  const s = await ensure("sem-data");
+  check("sem a data da release mantém e diz por quê", s.ok && s.version === "1.0.0" && s.available === "1.1.0" && /HTTP 404/.test(s.reason) && instalado("sem-data") === "1.0.0", JSON.stringify(s));
+  const antes = consultas.length, n = await ensure("vazio");
+  check("sem nada instalado instala a v1.1.0 sem consultar", n.ok && n.version === "1.1.0" && instalado("vazio") === "1.1.0" && consultas.length === antes, JSON.stringify(n));
+}
+
+console.log("\n== versão pedida, pin, valor inválido ==");
+{
+  const antes = consultas.length;
+  const p = await ensure("pedido", { version: "1.1.0" });
+  check("--version instala sem carência", p.ok && p.version === "1.1.0" && consultas.length === antes, JSON.stringify(p));
+  const { setPin } = await import("../kit/trust.mjs");
+  setPin("fixado", "1.0.0");
+  const f = await ensure("fixado", { dryRun: true });
+  check("motor fixado não consulta a data", f.ok && f.pinned === "1.0.0" && !f.reason && consultas.length === antes, JSON.stringify(f));
+  for (const ruim of ["abc", "-1", "1h"]) {
+    process.env.ENGINE_KIT_UPDATE_DELAY_HORAS = ruim;
+    const r = await ensure("invalido"), d = await diagnoseEngines({ local: true, manifest: reg.manifest });
+    check(`"${ruim}" é erro explícito no ensure e no doctor, sem instalar`, r.ok === false && /ENGINE_KIT_UPDATE_DELAY_HORAS/.test(r.reason) && d.ok === false && /ENGINE_KIT_UPDATE_DELAY_HORAS/.test(d.reason) && instalado("invalido") === "1.0.0", JSON.stringify([r, d.reason]));
+  }
+  process.env.ENGINE_KIT_UPDATE_DELAY_HORAS = "24";
+}
+
+console.log("\n== o doctor decide o mesmo que o ensure ==");
+{
+  const bin = join(homeOf("reparo"), "bin");
+  writeFileSync(join(bin, FILES_MANIFEST), JSON.stringify(hashTree(bin)));
+  writeFileSync(join(bin, "reparo.mjs"), "alterado");
+  const d = await diagnoseEngines({ only: "doutor", local: true, manifest: reg.manifest });
+  const m = planoDoFix(d.rows).motores[0];
+  check("o plano do --fix pula o motor em carência, sem falha", m?.acao === "pular" && !m.falha && /até \d{4}-/.test(m.motivo), JSON.stringify(m));
+  const a = await diagnoseEngines({ only: "reparo", local: true, verify: true, manifest: reg.manifest });
+  const r = planoDoFix(a.rows).motores[0];
+  check("o reparo na carência reinstala a instalada", r?.acao === "reparar" && r.versao === "1.0.0", JSON.stringify(r));
+}
+
+console.log("\n== CLI: doctor --fix ==");
+{
+  const pasta = join(RUN, "cli");
+  mkdirSync(pasta);
+  const base = `https://github.com/x/y/releases/download/cli-novo-v1.0.0/cli-novo.tgz`, a = antigo.artefatos["cli-novo"];
+  const extras = { [base]: a.tgz, [`${base}.sha256`]: a.sha256, [`${base}.sig`]: a.sig, [api("cli-novo")]: Buffer.from(JSON.stringify({ published_at: horasAtras(1) })) };
+  const { cli } = await criarCliOffline(pasta, { manifest: reg.manifest, artefatos: reg.artefatos, extras, env: { HOME: RUN, USERPROFILE: RUN, ENGINE_KIT_NO_AUTO_UPDATE: "0", ENGINE_KIT_NO_NOTIFY: "1", LOCALAPPDATA: pasta, ENGINE_KIT_UPDATE_DELAY_HORAS: "24" } });
+  const plano = json(cli("doctor", "--fix", "--dry-run", "--json", "--engine", "cli-novo").stdout);
+  check("doctor --fix --dry-run diz pular até quando", plano?.motores?.[0]?.acao === "pular" && /até \d{4}-/.test(plano.motores[0].motivo), JSON.stringify(plano));
+  const f = cli("doctor", "--fix", "--engine", "cli-novo");
+  check("doctor --fix pula, sai 0 e mantém a v1.0.0", f.status === 0 && /PULADO cli-novo/.test(f.stdout) && instalado("cli-novo") === "1.0.0", f.stdout + f.stderr);
+  const e = cli("ensure", "cli-novo");
+  check("ensure avisa a versão nova com o motivo da carência, sem sugerir a outra variável", e.status === 0 && /v1\.1\.0 disponível; .*até \d{4}-/.test(e.stdout) && !/NO_AUTO_UPDATE|rode sem ele/.test(e.stdout), e.stdout + e.stderr);
+}
+
+process.exitCode = failures ? 1 : 0;
+console.log(failures ? `\n${failures} FALHA(s)` : "\nTudo OK");

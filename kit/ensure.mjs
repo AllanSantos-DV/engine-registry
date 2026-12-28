@@ -15,6 +15,7 @@ import {provision, installedVersion, satisfiesPin, atestadoDe, fetchBuf} from ".
 import {shutdown, stopEngine, readRuntime, readFreshRuntime} from "./lifecycle.mjs"; import {pinOf, setPin, rollbackReason} from "./trust.mjs";
 export {firstContactKeys} from "./trust.mjs"; import {pointerOf, quarantineOf, quarantineWarn, alive, foraDoManifest} from "./diagnose.mjs";
 import {checkCommand, historyCommand, urlCommand} from "./inspect.mjs"; import {religador, vivoParaReligar, aposReligar} from "./religar.mjs";
+import {horasDeCarencia, motivoDeCarencia} from "./carencia.mjs";
 
 const BUNDLED_MANIFEST = new URL("../manifest.json", import.meta.url);
 const installedOf = (e) => existsSync(join(e.homeDir, e.install.entry)) ? installedVersion(join(e.homeDir, e.install.extractTo ?? "bin")) : null;
@@ -128,8 +129,8 @@ export async function listRegistryCommand({bundled, registryUrl = DEFAULT_REGIST
 
 const ficou = ({version, runtime, name}) => ({available: version, ...(runtime?.updatePath && {updater: name})});
 
-/** A versão `available` de um resultado e por que a instalada ficou: o motor se atualiza sozinho, ou o dono desligou a atualização. */
-export const avisoDeVersao = ({available, updater}) => `v${available} disponível; ${updater ? `o motor se atualiza: engine-kit update ${updater}` : "ENGINE_KIT_NO_AUTO_UPDATE ligado"}`;
+/** A versão `available` de um resultado e por que a instalada ficou: a carência da release (`reason`), o motor se atualiza sozinho, ou o dono desligou a atualização. */
+export const avisoDeVersao = ({available, updater, reason}) => `v${available} disponível; ${reason ?? (updater ? `o motor se atualiza: engine-kit update ${updater}` : "ENGINE_KIT_NO_AUTO_UPDATE ligado")}`;
 
 /** O que o kit faria, em texto, a partir do retorno de `ensure`, `pin`, `rollback`, `stop` ou `unpin` com `dryRun:true`. */
 export const planoEm = (r) => {const plano = ({
@@ -243,6 +244,7 @@ export async function ensureCommand(name, {version, registryUrl, bundled, manife
   const fora = platformReason(pinned); if (fora) return {ok: false, reason: fora}; const publicKey = pinned.install?.publicKey;
   if (!publicKey) return {ok: false, reason: `${name}: o manifest embarcado não traz publicKey → sem chave do primeiro contato não instalo (ABORT)`};
 
+  const automatico = !version && !fetcher?.origem; if (automatico) try {horasDeCarencia();} catch (e) {return {ok: false, reason: e.message};}
   const {pin, reason: recusa} = dryRun && fixar ? {pin: version} : pinFor(name, version, local); if (recusa) return {ok: false, reason: recusa};
   // refresh: instalar quer a verdade do registry, não um descritor de cache.
   const r = await resolve(name, {version: version ?? pin, registryUrl, refresh: true, ...(manifest ? {manifest} : {})});
@@ -250,7 +252,9 @@ export async function ensureCommand(name, {version, registryUrl, bundled, manife
 
   const engine = r.engine, noHome = recusaOrigemNoHome(fetcher, engine); if (noHome) return noHome; const previous = installedOf(engine);
   const quarantined = quarentena && !version && !pin ? quarantineOf(name, engine.version, previous) : undefined;
-  const manter = (!autoUpdate || engine.runtime?.updatePath || quarantined) && !version && !pin && previous && !satisfiesPin(previous, engine.version);
+  const parada = (!autoUpdate || engine.runtime?.updatePath || quarantined) && !version && !pin && previous && !satisfiesPin(previous, engine.version);
+  const carencia = automatico && !pin && !parada ? await motivoDeCarencia(name, engine, previous, {log}) : undefined, manter = parada || Boolean(carencia);
+  const porQueFica = () => carencia ? {available: engine.version, reason: carencia} : ficou(engine);
   if (dryRun) {
     const serve = previous && (version || pin ? previous === engine.version : engine.runtime?.updatePath || satisfiesPin(previous, engine.version));
     const religaria = !manter && !serve && previous && await vivoParaReligar(engine);
@@ -260,7 +264,7 @@ export async function ensureCommand(name, {version, registryUrl, bundled, manife
     return {
       ok: true, dryRun: true, plan: manter ? "manter" : serve ? "reusar" : previous ? "atualizar" : "instalar", kind: engine.kind,
       version: manter || serve ? previous : engine.version,
-      ...(previous ? {installed: previous} : {}), ...(manter && !quarantined ? ficou(engine) : {}), ...(pin ? {pinned: pin} : {}), ...(engine.staleCache ? {staleCache: true} : {}),
+      ...(previous ? {installed: previous} : {}), ...(manter && !quarantined ? porQueFica() : {}), ...(pin ? {pinned: pin} : {}), ...(engine.staleCache ? {staleCache: true} : {}),
       ...(religaria ? {religaria: true} : {}),
       ...(quarantined ? {quarantined, warns: [quarantineWarn(quarantined.version)]} : {}),
     };
@@ -269,7 +273,7 @@ export async function ensureCommand(name, {version, registryUrl, bundled, manife
     if (quarantined) log(`aviso: ${name}: ${quarantineWarn(quarantined.version)}`);
     return {
       ok: true, entryPath: join(engine.homeDir, engine.install.entry), version: previous, kind: engine.kind, reused: true,
-      ...(quarantined ? {quarantined, warns: [quarantineWarn(quarantined.version)]} : ficou(engine)),
+      ...(quarantined ? {quarantined, warns: [quarantineWarn(quarantined.version)]} : porQueFica()),
       ...(engine.staleCache ? {staleCache: true} : {}),
       ...(engine.kind === "cli" ? {pointer: pointerOf(engine)} : {}),
     };
@@ -320,7 +324,7 @@ export async function ensureDeCommand(file, opts = {}) {
     if (!["AUSENTE", "FORA-DA-FAIXA"].includes(e.state)) {extra[e.name] = {acao: {OK: "reusado", "NAO-VERIFICAVEL": "pulado"}[e.state] ?? "recusado"}; continue;}
     const r = await ensureCommand(e.name, opts);
     extra[e.name] = r.ok
-      ? {acao: opts.dryRun ? {instalar: "instalaria", atualizar: "atualizaria"}[r.plan] ?? "mantido" : r.previous ? "atualizado" : r.reused ? "mantido" : "instalado", version: r.version, previous: r.previous ?? r.installed, available: r.available, updater: r.updater, ...(r.quarantined ? {quarantined: r.quarantined, warns: r.warns} : {})}
+      ? {acao: opts.dryRun ? {instalar: "instalaria", atualizar: "atualizaria"}[r.plan] ?? "mantido" : r.previous ? "atualizado" : r.reused ? "mantido" : "instalado", version: r.version, previous: r.previous ?? r.installed, available: r.available, updater: r.updater, ...(r.available && r.reason ? {reason: r.reason} : {}), ...(r.quarantined ? {quarantined: r.quarantined, warns: r.warns} : {})}
       : {acao: "falhou", detail: r.reason};
   }
   if (opts.dryRun) {
