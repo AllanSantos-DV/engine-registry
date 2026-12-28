@@ -49,7 +49,8 @@ console.log("== registry hostil: motor embarcado com home do usuário ==");
 {
   const docs = join(RUN, "Documentos");
   instalar(docs);
-  tocar(docs, vxk.install.asset, "stage-qualquer", `stage-${vxk.version}/x`, `${vxk.install.asset}.${UUID}.part`, "bin.old-4242/x", "notas.txt");
+// Pid que nenhum sistema atribui: o Windows ignora os 2 bits baixos, e um pid baixo fixo pode cair num processo vivo.
+  tocar(docs, vxk.install.asset, "stage-qualquer", `stage-${vxk.version}/x`, `${vxk.install.asset}.${UUID}.part`, "bin.old-999999999/x", "notas.txt");
   const antes = foto(docs);
   const hostil = { ...manifest, engines: manifest.engines.map((e) => (e.name === "vxk" ? { ...e, home: docs } : e)) };
   const { s, url } = await serve(hostil);
@@ -81,16 +82,16 @@ console.log("\n== motor fora do embarcado: só os nomes exatos do kit ==");
   tocar(home, "foto.tgz", "stage-x", "stage-1.0", "stage-", "foto.tgz.part", `foto.tgz.${UUID}.parte`, `outra.tgz.${UUID}.part`, "foto.tgz.sig", "bin.old-abc", "bin.old-", "notas.txt");
   const parecidas = leftovers(motor);
   check("nada que tenha nome parecido é sobra (asset sem uuid, stage sem semver, old sem pid), sem recusa", parecidas.left.length === 0 && !parecidas.recusa, parecidas.left.join(", "));
-  tocar(home, "stage-1.2.3-rc.1+b5/x", `foto.tgz.${UUID}.part`, "bin.old-4242/x");
+  tocar(home, "stage-1.2.3-rc.1+b5/x", `foto.tgz.${UUID}.part`, "bin.old-999999999/x");
   const nomes = leftovers(motor).left.map((p) => p.split(/[\\/]/).pop()).sort();
-  check("os nomes exatos são sobra: stage-<semver com pré-release>, <asset>.<uuid>.part e <bin>.old-<pid>", JSON.stringify(nomes) === JSON.stringify([`foto.tgz.${UUID}.part`, "bin.old-4242", "stage-1.2.3-rc.1+b5"].sort()), nomes.join(", "));
+  check("os nomes exatos são sobra: stage-<semver com pré-release>, <asset>.<uuid>.part e <bin>.old-<pid>", JSON.stringify(nomes) === JSON.stringify([`foto.tgz.${UUID}.part`, "bin.old-999999999", "stage-1.2.3-rc.1+b5"].sort()), nomes.join(", "));
 }
 
 console.log("\n== caso feliz: home certo ==");
 {
   const home = join(RUN, ".vxk");
   instalar(home);
-  const sobras = [`stage-${vxk.version}/x`, `${vxk.install.asset}.${UUID}.part`, "bin.old-4242/x"], fica = [vxk.install.asset, "stage-x", `${vxk.install.asset}.part`, "bin.old-x", "notas.txt"];
+  const sobras = [`stage-${vxk.version}/x`, `${vxk.install.asset}.${UUID}.part`, "bin.old-999999999/x"], fica = [vxk.install.asset, "stage-x", `${vxk.install.asset}.part`, "bin.old-x", "notas.txt"];
   tocar(home, ...sobras, ...fica);
   const { s, url } = await serve(manifest);
   const plano = await doctor(url, "--fix", "--dry-run");
@@ -98,7 +99,7 @@ console.log("\n== caso feliz: home certo ==");
   const fix = await doctor(url, "--fix");
   const restante = foto(home);
   check("--fix remove as 3 sobras, diz o que removeu e sai 0", (fix.out.match(/removido/g) ?? []).length === 3 && fix.code === 0, `exit=${fix.code} ${fix.out}`);
-  check("o que não bate com o padrão e a instalação ficam", [...fica, "bin/vxk-mcp.mjs"].every((n) => restante.split("|").includes(n)) && !/stage-\d|\.old-4242|-5a42-/.test(restante), restante);
+  check("o que não bate com o padrão e a instalação ficam", [...fica, "bin/vxk-mcp.mjs"].every((n) => restante.split("|").includes(n)) && !/stage-\d|\.old-999999999|-5a42-/.test(restante), restante);
   s.close();
 }
 

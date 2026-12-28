@@ -57,7 +57,8 @@ preinstalar("f-quar", "1.0.0");
 recordSwap("f-quar", "1.1.0", "1.0.0", "rollback");
 preinstalar("f-ok", "1.0.0");
 
-const sobras = [join(homeOf("f-velho"), "stage-1.1.0"), join(homeOf("f-velho"), "bin.old-4242"), join(homeOf("f-velho"), "f-velho.tgz.0b9d1f3e-5a42-4c7e-9a10-6d2f8c3b7e55.part")];
+// Pid que nenhum sistema atribui: o Windows ignora os 2 bits baixos, e um pid baixo fixo pode cair num processo vivo.
+const sobras = [join(homeOf("f-velho"), "stage-1.1.0"), join(homeOf("f-velho"), "bin.old-999999999"), join(homeOf("f-velho"), "f-velho.tgz.0b9d1f3e-5a42-4c7e-9a10-6d2f8c3b7e55.part")];
 mkdirSync(sobras[0], { recursive: true }); writeFileSync(join(sobras[0], "x"), "");
 mkdirSync(sobras[1], { recursive: true }); writeFileSync(join(sobras[1], "x"), "");
 writeFileSync(sobras[2], "x");

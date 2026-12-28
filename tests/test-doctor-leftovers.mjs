@@ -29,7 +29,8 @@ mkdirSync(join(home, "bin"), { recursive: true });
 writeFileSync(join(home, "bin", "vxk-mcp.mjs"), "");
 writeFileSync(join(home, "bin", "package.json"), JSON.stringify({ version: vxk.version }));
 mkdirSync(join(home, "run"), { recursive: true });
-const sobras = [join(home, `stage-${vxk.version}`), join(home, "bin.old-4242"), join(home, `vxk.tgz.${UUID}.part`)], naoSobras = [join(home, "vxk.tgz"), join(home, "vxk.tgz.part"), join(home, "stage-x")];
+// Pid que nenhum sistema atribui: o Windows ignora os 2 bits baixos, e um pid baixo fixo pode cair num processo vivo.
+const sobras = [join(home, `stage-${vxk.version}`), join(home, "bin.old-999999999"), join(home, `vxk.tgz.${UUID}.part`)], naoSobras = [join(home, "vxk.tgz"), join(home, "vxk.tgz.part"), join(home, "stage-x")];
 const plantar = () => {
   mkdirSync(sobras[0], { recursive: true }); writeFileSync(join(sobras[0], "x"), "");
   mkdirSync(sobras[1], { recursive: true }); writeFileSync(join(sobras[1], "x"), "");
