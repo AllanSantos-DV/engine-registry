@@ -5,6 +5,9 @@ import { dirname, join } from "node:path";
 /** O texto do arquivo, ou `""` se não existe ou não abre. */
 export const lerTexto = (arquivo) => { try { return readFileSync(arquivo, "utf8"); } catch { return ""; } };
 
+/** `true` se o texto é um JSON inteiro. */
+export const jsonInteiro = (t) => { try { JSON.parse(t); return true; } catch { return false; } };
+
 /** O anúncio de `<home>/run/daemon.json`, ou `null` se ainda não existe ou está pela metade. */
 export const lerAnuncio = (home) => { try { return JSON.parse(lerTexto(join(home, "run", "daemon.json"))); } catch { return null; } };
 

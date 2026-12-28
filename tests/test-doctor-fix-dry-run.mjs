@@ -12,6 +12,7 @@
 //
 //   node tests/test-doctor-fix-dry-run.mjs
 import "./_tmp.mjs";
+import { esperarAnuncio } from "./_anuncio.mjs";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { spawn, spawnSync } from "node:child_process";
 import { join } from "node:path";
@@ -74,7 +75,7 @@ const apagaveis = [...sobras, cacheVelho];
 const anuncio = join(homeOf("f-velho"), "run", "daemon.json");
 const daemon = spawn(process.execPath, [entradaVelho], { stdio: "ignore", windowsHide: true });
 process.on("exit", () => { try { process.kill(daemon.pid); } catch { /* já saiu */ } });
-for (let i = 0; i < 100 && !existsSync(anuncio); i++) { await new Promise((r) => setTimeout(r, 50)); }
+await esperarAnuncio(homeOf("f-velho"));
 const pidVelho = JSON.parse(readFileSync(anuncio, "utf8")).pid;
 const vivo = async () => { try { return (await fetch(`http://127.0.0.1:${JSON.parse(readFileSync(anuncio, "utf8")).port}/health`)).status === 200; } catch { return false; } };
 const textoDoAnuncio = readFileSync(anuncio, "utf8");

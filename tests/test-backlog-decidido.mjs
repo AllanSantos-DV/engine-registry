@@ -5,6 +5,7 @@
 //
 //   node tests/test-backlog-decidido.mjs
 import "./_tmp.mjs";
+import { esperarAnuncio } from "./_anuncio.mjs";
 import { arvore as realTree } from "./_pastas-reais.mjs";
 import { mkdirSync, writeFileSync, readFileSync, mkdtempSync, rmSync, readdirSync, statSync, existsSync, utimesSync } from "node:fs";
 import { spawn, execFileSync } from "node:child_process";
@@ -70,7 +71,7 @@ srv.listen(0, '127.0.0.1', () => {
   const subir = async (home) => {
     mkdirSync(home, { recursive: true });
     const proc = spawn(process.execPath, [DAEMON], { env: { ...process.env, FAKE_HOME: home }, windowsHide: true, stdio: "ignore" });
-    for (let i = 0; i < 100 && !existsSync(join(home, "run", "daemon.json")); i++) { await sleep(100); }
+    await esperarAnuncio(home);
     return proc;
   };
   check("o manifest declara o harness com shutdownPath de relançar (o update depende dele)", /relaunch=1/.test(harness.runtime.shutdownPath), harness.runtime.shutdownPath);

@@ -4,6 +4,7 @@
 //
 //   node tests/test-gateway-drain.mjs
 import "./_tmp.mjs";
+import { esperarArquivo, jsonInteiro } from "./_anuncio.mjs";
 import { mkdirSync, writeFileSync, readFileSync, rmSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -61,8 +62,7 @@ async function subir(mode, { comToken = true, callMs, pasta = mode } = {}) {
   if (comToken) { writeFileSync(join(home, "auth-token"), TOKEN); }
   const proc = spawn(process.execPath, [FAKE], { env: { ...process.env, FAKE_HOME: home, FAKE_MODE: mode, ...(callMs ? { FAKE_CALL_MS: String(callMs) } : {}) }, windowsHide: true, stdio: "ignore" });
   const exitCode = new Promise((r) => proc.on("exit", (code) => r(code)));
-  for (let i = 0; i < 100 && !existsSync(join(home, "runtime.json")); i++) { await sleep(100); }
-  if (!existsSync(join(home, "runtime.json"))) { proc.kill(); throw new Error("gateway falso não anunciou o runtime.json"); }
+  await esperarArquivo(join(home, "runtime.json"), jsonInteiro).catch((e) => { proc.kill(); throw e; });
   return { home, proc, exitCode, marca: join(home, "em-curso-terminou") };
 }
 

@@ -4,6 +4,7 @@
 //
 //   node tests/test-backlog-tecnico.mjs
 import "./_tmp.mjs";
+import { esperarArquivo, jsonInteiro } from "./_anuncio.mjs";
 import { mkdirSync, writeFileSync, readFileSync, mkdtempSync, rmSync, existsSync, utimesSync, readdirSync } from "node:fs";
 import { spawn, execFileSync } from "node:child_process";
 import { createServer } from "node:http";
@@ -89,7 +90,7 @@ srv.listen(0, '127.0.0.1', () => writeFileSync(join(home, 'runtime.json'), JSON.
     await ensureEngine("fake-engine", { ...base, registryUrl: reg.url, refresh: true });
     reg.s.close();
     const proc = spawn(process.execPath, [DAEMON], { env: { ...process.env, FAKE_HOME: home }, windowsHide: true, stdio: "ignore" });
-    for (let i = 0; i < 100 && !existsSync(join(home, "runtime.json")); i++) { await sleep(100); }
+    await esperarArquivo(join(home, "runtime.json"), jsonInteiro);
     const reg2 = await serveJson({ engines: [engineOf(home, "1.1.0", { runtime })] });
     await ensureEngine("fake-engine", { ...base, ...opts, env: { FAKE_HOME: home }, bootTimeoutMs: 3000, registryUrl: reg2.url, refresh: true });
     reg2.s.close();
