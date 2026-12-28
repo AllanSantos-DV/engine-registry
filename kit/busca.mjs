@@ -45,7 +45,7 @@ export function notificar({titulo, texto, fica, tag}, log = console.error) {
 
 const copiaDe = (url) => join(verifyRoot(), "..", "busca", createHash("sha256").update(url).digest("hex"));
 
-const ler = (arquivo, validar, codificacao) => {try {return {dados: validar(readFileSync(arquivo, codificacao))};} catch {return null;}};
+const ler = (arquivo, validar) => {try {return {dados: validar(readFileSync(arquivo, "utf8"))};} catch {return null;}};
 
 function gravarLog(linha) {
   const arquivo = join(dirname(trustPath()), "busca.log");
@@ -54,14 +54,14 @@ function gravarLog(linha) {
 }
 
 /** Uma tentativa; `final` marca a resposta que repetir não muda. */
-async function tentar(url, validar, prazoMs, buscar, codificacao) {
+async function tentar(url, validar, prazoMs, buscar) {
   try {
     const r = await buscar(url, {signal: AbortSignal.timeout(prazoMs), headers: {"user-agent": "engine-kit", accept: "application/json, text/plain"}});
     if (!r.ok) {
       const limite = r.status === 429 || r.status === 403 && r.headers.get("x-ratelimit-remaining") === "0";
       return {motivo: limite ? `limite de requisições do servidor (HTTP ${r.status})` : `HTTP ${r.status}`, final: limite || r.status < 500};
     }
-    const texto = codificacao === "utf8" ? await r.text() : Buffer.from(await r.arrayBuffer()).toString(codificacao);
+    const texto = await r.text();
     return {texto, dados: validar(texto)};
   } catch (e) {
     return {motivo: e.name === "TimeoutError" ? `sem resposta em ${prazoMs} ms` : e.cause?.code ?? e.message};
@@ -69,33 +69,44 @@ async function tentar(url, validar, prazoMs, buscar, codificacao) {
 }
 
 /**
- * Busca um texto por HTTP de forma visível. Recurso `imutavel` já em disco não vai à rede; o mutável cai na cópia em disco quando a rede falha.
- * @param {string} url
- * @param {object} opts `recurso` nomeia o que se busca; `proximoPasso` diz o que fazer quando falha; `emUso` diz que o motor do disco continua rodando sem isto
- *   (falha `degradado`, senão `critico`); `validar` transforma o texto e lança no que não serve; `codificacao` diferente de `utf8` lê os bytes crus (`latin1` para resposta binária); `tentativas`, `prazoMs` por tentativa e `pausaMs` entre elas.
- * @returns {Promise<{ok:true, dados:*, origem:"rede"|"disco", estado?:"degradado", reason?:string} | {ok:false, estado:"degradado"|"critico", reason:string}>}
+ * Os eventos de uma busca (`inicio`, `progresso`, `conclusao`, `falha`): cada um é uma linha no log e no `busca.log`, com o próximo passo, e uma
+ * notificação do Windows; conclusão e falha ficam na tela até serem dispensadas.
  */
-export async function buscarVisivel(url, {recurso, proximoPasso, emUso = false, imutavel = false, validar = (t) => t, codificacao = "utf8", tentativas = 3, prazoMs = 10_000, pausaMs = 500, log = console.error, avisar = notificar, buscar = fetch}) {
-  const copia = copiaDe(url), guardado = ler(copia, validar, codificacao);
-  if (imutavel && guardado) return {ok: true, dados: guardado.dados, origem: "disco"};
-
-  const dizer = (evento, texto, fica = false) => {
-    const linha = `engine-kit: ${recurso}: ${evento} — ${texto}; próximo passo: ${fica && evento === "falha" ? proximoPasso : "aguardar"}`;
+export function anuncio(recurso, proximoPasso, {log = console.error, avisar = notificar} = {}) {
+  return (evento, texto) => {
+    const fica = evento === "conclusao" || evento === "falha";
+    const passo = evento === "falha" ? proximoPasso : evento === "conclusao" ? "nenhum" : "aguardar";
+    const linha = `engine-kit: ${recurso}: ${evento} — ${texto}; próximo passo: ${passo}`;
     log(linha);
     gravarLog(linha);
-    avisar({titulo: `engine-kit: ${recurso}`, texto: fica && evento === "falha" ? `${texto}. ${proximoPasso}` : texto, fica, evento, tag: recurso}, log);
+    avisar({titulo: `engine-kit: ${recurso}`, texto: evento === "falha" ? `${texto}. ${proximoPasso}` : texto, fica, evento, tag: recurso}, log);
   };
+}
+
+/**
+ * Busca um texto por HTTP de forma visível. Recurso `imutavel` já em disco não vai à rede; o mutável cai na cópia em disco quando a rede falha.
+ * @param {string} url
+ * @param {object} opts `soDisco` não vai à rede nem anuncia; `recurso` nomeia o que se busca; `proximoPasso` diz o que fazer quando falha; `emUso` diz que o motor do disco continua rodando sem isto
+ *   (falha `degradado`, senão `critico`); `validar` transforma o texto e lança no que não serve; `tentativas`, `prazoMs` por tentativa e `pausaMs` entre elas.
+ * @returns {Promise<{ok:true, dados:*, origem:"rede"|"disco", estado?:"degradado", reason?:string} | {ok:false, estado:"degradado"|"critico", reason:string}>}
+ */
+export async function buscarVisivel(url, {recurso, proximoPasso, emUso = false, imutavel = false, soDisco = false, validar = (t) => t, tentativas = 3, prazoMs = 10_000, pausaMs = 500, log = console.error, avisar = notificar, buscar = fetch}) {
+  const copia = copiaDe(url), guardado = ler(copia, validar);
+  if (imutavel && guardado) return {ok: true, dados: guardado.dados, origem: "disco"};
+  if (soDisco) return {ok: false, estado: "degradado", reason: `${recurso}: não consultado nesta execução sem rede`};
+
+  const dizer = anuncio(recurso, proximoPasso, {log, avisar});
   const onde = new URL(url).host;
   dizer("inicio", `buscando em ${onde}`);
   let motivo;
   for (let n = 1; n <= tentativas; n++) {
     if (n > 1) {await new Promise((r) => setTimeout(r, pausaMs)); dizer("progresso", `tentativa ${n} de ${tentativas} depois de: ${motivo}`);}
-    const t = await tentar(url, validar, prazoMs, buscar, codificacao);
+    const t = await tentar(url, validar, prazoMs, buscar);
     if (t.texto !== undefined) {
       mkdirSync(dirname(copia), {recursive: true});
-      writeFileSync(`${copia}.${process.pid}`, t.texto, codificacao);
+      writeFileSync(`${copia}.${process.pid}`, t.texto);
       renameSync(`${copia}.${process.pid}`, copia);
-      dizer("conclusao", `recebido de ${onde}`, true);
+      dizer("conclusao", `recebido de ${onde}`);
       return {ok: true, dados: t.dados, origem: "rede"};
     }
     motivo = t.motivo;
@@ -103,6 +114,6 @@ export async function buscarVisivel(url, {recurso, proximoPasso, emUso = false, 
   }
   const estado = guardado || emUso ? "degradado" : "critico";
   const reason = `${recurso}: ${motivo} (${onde}); ${guardado ? "uso a cópia em disco" : emUso ? "o motor já instalado segue rodando" : "nada instalado cobre a falta"}. ${proximoPasso}`;
-  dizer("falha", `${estado}: ${motivo}`, true);
+  dizer("falha", `${estado}: ${motivo}`);
   return guardado ? {ok: true, dados: guardado.dados, origem: "disco", estado, reason} : {ok: false, estado, reason};
 }

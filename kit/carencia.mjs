@@ -24,10 +24,10 @@ function publicadaEm(texto) {
  * @param {string} name motor.
  * @param {object} engine descritor resolvido, com a versão do registry.
  * @param {string|null} installed versão instalada.
- * @param {{log?:Function}=} opts
+ * @param {{log?:Function, soDisco?:boolean}=} opts `soDisco` não vai à rede: sem a data já em disco, fica.
  * @returns {Promise<string|undefined>}
  */
-export async function motivoDeCarencia(name, engine, installed, {log} = {}) {
+export async function motivoDeCarencia(name, engine, installed, {log, soDisco} = {}) {
   const horas = horasDeCarencia();
   if (!horas || !installed || cmpVer(installed, engine.version) >= 0 || engine.runtime?.updatePath || ["self-managed", "pending-release"].includes(engine.status)) return;
   try {
@@ -35,7 +35,7 @@ export async function motivoDeCarencia(name, engine, installed, {log} = {}) {
     const {repo, tag} = engine.install, release = fill(tag, {version: engine.version, platform: process.platform, arch: process.arch});
     const r = await buscarVisivel(`https://api.github.com/repos/${repo}/releases/tags/${release}`, {
       recurso: `data da release ${name} v${engine.version}`, proximoPasso: `engine-kit ensure ${name} --version ${engine.version} instala de propósito`,
-      emUso: true, imutavel: true, validar: publicadaEm, ...(log && {log}),
+      emUso: true, imutavel: true, soDisco, validar: publicadaEm, ...(log && {log}),
     });
     if (!r.ok) return `${r.reason}; fica v${installed} (${ENV})`;
     const libera = r.dados + horas * 3_600_000;

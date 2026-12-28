@@ -6,4 +6,4 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const casa = mkdtempSync(join(tmpdir(), "casa-"));
-Object.assign(process.env, { HOME: casa, USERPROFILE: casa, APPDATA: casa, LOCALAPPDATA: casa, TEMP: casa, TMP: casa, TMPDIR: casa, ENGINE_KIT_HOME: join(casa, "kit-home") });
+Object.assign(process.env, { HOME: casa, USERPROFILE: casa, APPDATA: casa, LOCALAPPDATA: casa, TEMP: casa, TMP: casa, TMPDIR: casa, ENGINE_KIT_HOME: join(casa, "kit-home"), ENGINE_KIT_NO_NOTIFY: "1" });

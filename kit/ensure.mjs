@@ -16,6 +16,7 @@ import {shutdown, stopEngine, readRuntime, readFreshRuntime} from "./lifecycle.m
 export {firstContactKeys} from "./trust.mjs"; import {pointerOf, quarantineOf, quarantineWarn, alive, foraDoManifest} from "./diagnose.mjs";
 import {checkCommand, historyCommand, urlCommand, satisfiesRange} from "./inspect.mjs"; import {religador, vivoParaReligar, aposReligar} from "./religar.mjs";
 import {horasDeCarencia, motivoDeCarencia} from "./carencia.mjs";
+import {registrarArtefato} from "./artefatos.mjs";
 
 const BUNDLED_MANIFEST = new URL("../manifest.json", import.meta.url);
 const installedOf = (e) => existsSync(join(e.homeDir, e.install.entry)) ? installedVersion(join(e.homeDir, e.install.extractTo ?? "bin")) : null;
@@ -207,7 +208,7 @@ export const recusaAtestado = async (name, {version, registryUrl, bundled, manif
   if (atestado && !existsSync(atestado)) return {ok: false, reason: `--atestado: ${atestado} não existe`};
   if (!politica) return null;
   const {engine} = await resolve(name, {version, manifest: manifest ?? local});
-  return existsSync(bundleDe(engine?.assetName)) ? null : {ok: false, reason: `${name}: motor atestado não instala de arquivo: o atestado vem da API do GitHub (${politica.repositorio}), não do arquivo → rode ensure sem --de-arquivo`};
+  return existsSync(bundleDe(engine?.assetName)) ? null : {ok: false, reason: `${name}: motor atestado não instala de arquivo: o atestado vem da API do GitHub (${politica.repositorio}), não do arquivo → rode ensure sem --de-arquivo, ou entregue o bundle com --atestado <arquivo>.sigstore.json (o fetch --com-assinaturas o grava)`};
 };
 
 /** O descritor de um manifest injetado não é `publicRegistry`; do disco, a política de atestado embarcada vale assim mesmo. */
@@ -319,12 +320,13 @@ export async function ensureCommand(name, {version, faixa, registryUrl, bundled,
   }
 
   const rel = religador(engine, {log, ...(religarPrazoMs ? {prazoMs: religarPrazoMs} : {})});
+  let sidecar; const baixar = async (url, ...resto) => {const bytes = await (fetcher ?? fetchBuf)(url, ...resto); if (url === r.engine.checksumUrl) sidecar = String(bytes); return bytes;};
   const p = await provision(comPolitica(r.engine, fetcher, pinned, registryUrl), {
     log,
     trustedKeys: {[name]: publicKey},
     allowDowngrade: Boolean(version),
     exact: Boolean(pin || version || sai),
-    ...(fetcher ? {fetcher} : {}),
+    fetcher: baixar,
     onBeforeReplace: rel.antes,
   });
   if (!p.ok && engine.status === "self-managed") return {ok: false, reason: instaladorProprio(engine, p.reason)};
@@ -334,8 +336,9 @@ export async function ensureCommand(name, {version, faixa, registryUrl, bundled,
     const restarted = await rel.religar(previous);
     return {ok: false, reason: p.reason + hint + aposReligar(restarted, false), ...(restarted ? {restarted} : {})};
   }
+  if (!p.reused && sidecar) try {registrarArtefato(name, p.version, sidecar);} catch (e) {log(`aviso: ${name}: não gravei o sha256 do artefato (${e.message}); o lock vai baixá-lo`);}
   const restarted = await rel.religar(p.version);
-  const base = {entryPath: p.entryPath, version: p.version, kind: engine.kind, ...(p.installed && previous && previous !== p.version ? {previous} : {}), ...(restarted ? {restarted} : {})};
+  const base ={entryPath: p.entryPath, version: p.version, kind: engine.kind, ...(p.installed && previous && previous !== p.version ? {previous} : {}), ...(restarted ? {restarted} : {})};
   if (restarted?.ok === false) return {ok: false, reason: `${name}: v${p.version} instalada${aposReligar(restarted, true)}`, ...base};
   return {
     ok: true, reused: p.reused === true, signed: p.signed, ...atestadoDe(p), ...base,

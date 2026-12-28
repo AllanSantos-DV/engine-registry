@@ -2,8 +2,8 @@
 //
 // O que precisa ser verdade:
 //   • o lock leva nome, versão, sha256 do artefato da release e sha256 dos arquivos instalados, sem caminho nem máquina;
-//   • o sha256 do artefato só entra depois de o `.sig` conferi-lo contra a publicKey do manifest embarcado (falha fechada, sem gravar);
-//   • um sidecar ruim que ficou na cópia em disco não impede o lock seguinte, e o bom não é baixado de novo;
+//   • o sha256 do artefato é o que o `ensure` conferiu na instalação (sem rede); sem esse registro, o artefato é baixado e conferido
+//     por assinatura E versão: uma release antiga assinada no endereço da nova é recusada, sem gravar o lock;
 //   • `check --lock` não usa rede e sai com 1 nomeando cada diferença.
 import "./_casa-isolada.mjs";
 import { createHash } from "node:crypto";
@@ -38,17 +38,34 @@ const rede = (troca = {}) => async (url) => {
   if (trocado) return trocado[1] === 404 ? new Response("", { status: 404 }) : new Response(trocado[1]);
   try { return new Response(await v1.fetcher(url)); } catch { return new Response("", { status: 404 }); }
 };
-const travar = (nomes, dir, troca) => lockCommand(nomes, { bundled: v1.manifest, dir, buscar: rede(troca), log: () => {} });
+const baixar = (troca = {}) => async (url) => {
+  pedidos.push(url);
+  const trocado = Object.entries(troca).find(([fim]) => url.endsWith(fim));
+  if (!trocado) return v1.fetcher(url);
+  if (trocado[1] === 404) throw Error("HTTP 404");
+  return Buffer.from(trocado[1]);
+};
+const avisos = [];
+const travar = (nomes, dir, troca) => lockCommand(nomes, { bundled: v1.manifest, dir, buscar: rede(troca), fetcher: baixar(troca), avisar: (a) => avisos.push(a), log: () => {} });
+const sha = (b) => createHash("sha256").update(b).digest("hex");
 const conferir = (file) => checkLockCommand(file, { bundled: v1.manifest });
 
-console.log("== lock: sidecar que não confere ==");
+console.log("== lock: o que o ensure conferiu ==");
+const semRede = projeto();
+pedidos = [];
+const direto = await travar([], semRede);
+check("motores instalados pelo ensure travam sem rede, com o sha256 do artefato conferido", direto.ok && pedidos.length === 0 && direto.engines.every((e) => e.artifactSha256 === sha(v1.artefatos[e.name].tgz)), `${pedidos.join()} ${j(direto)}`);
+rmSync(join(process.env.ENGINE_KIT_HOME, "artefatos"), { recursive: true, force: true });
+
+console.log("\n== lock sem registro: artefato que não confere ==");
+const antiga = registry({ "lk-um": "0.9.0" }).artefatos["lk-um"];
 const outraChave = generateKeyPairHex();
 for (const [caso, troca, motivo] of [
   ["assinatura de outra chave", { "lk-um.tgz.sig": signBlob(v1.artefatos["lk-um"].tgz, outraChave.privateKeyHex) }, /assinatura Ed25519 NÃO confere/],
   ["sidecar .sig ausente", { "lk-um.tgz.sig": 404 }, /404/],
-  ["sha256 trocado", { "lk-um.tgz.sha256": `${"0".repeat(64)}  lk-um.tgz\n` }, /assinatura Ed25519 NÃO confere/],
+  ["sha256 trocado", { "lk-um.tgz.sha256": `${"0".repeat(64)}  lk-um.tgz\n` }, /SHA256 mismatch/],
+  ["release antiga assinada no endereço da nova", { "lk-um.tgz": antiga.tgz, "lk-um.tgz.sha256": antiga.sha256, "lk-um.tgz.sig": antiga.sig }, /0\.9\.0.*1\.0\.0/],
 ]) {
-  rmSync(join(verifyRoot(), "..", "busca"), { recursive: true, force: true });
   const dir = projeto();
   const r = await travar(["lk-um"], dir, troca);
   check(`${caso}: recusa nomeando o motor e não grava o lock`, r.ok === false && /lk-um/.test(r.reason) && motivo.test(r.reason) && !existsSync(join(dir, LOCK_FILE)), j(r));
@@ -60,13 +77,13 @@ pedidos = [];
 const r = await travar([], dir);
 const file = join(dir, LOCK_FILE);
 const doc = existsSync(file) ? ler(file) : {};
-const sha = (b) => createHash("sha256").update(b).digest("hex");
-check("grava engine-kit.lock.json com os dois motores, mesmo depois de um sidecar ruim em disco", r.ok && r.file === file && doc.formato === 1 && doc.engines?.map((e) => `${e.name}@${e.version}`).join() === "lk-dois@2.0.0,lk-um@1.0.0", j(r));
+check("grava engine-kit.lock.json com os dois motores, baixando o que não tem registro", r.ok && r.file === file && doc.formato === 1 && doc.engines?.map((e) => `${e.name}@${e.version}`).join() === "lk-dois@2.0.0,lk-um@1.0.0", j(r));
 check("artifactSha256 é o do artefato da release e filesSha256 é um sha256", doc.engines?.every((e) => e.artifactSha256 === sha(v1.artefatos[e.name].tgz) && /^[0-9a-f]{64}$/.test(e.filesSha256) && Object.keys(e).join() === "name,version,artifactSha256,filesSha256"), j(doc));
 check("o lock não leva caminho nem nome da máquina", [RUN, homedir(), hostname()].every((s) => !JSON.stringify(doc).includes(JSON.stringify(s).slice(1, -1))), j(doc));
 pedidos = [];
 const deNovo = await travar([], dir);
-check("travar de novo usa a cópia em disco, sem rede, e dá o mesmo documento", deNovo.ok && pedidos.length === 0 && JSON.stringify(ler(file)) === JSON.stringify(doc), `${pedidos.join()} ${j(deNovo)}`);
+check("cada download avisa início e conclusão, e a conclusão fica até ser dispensada", avisos.some((a) => a.evento === "inicio" && !a.fica) && avisos.some((a) => a.evento === "conclusao" && a.fica) && avisos.some((a) => a.evento === "falha" && a.fica), j(avisos.map((a) => a.evento)));
+check("travar de novo usa o registro, sem rede, e dá o mesmo documento", deNovo.ok && pedidos.length === 0 && JSON.stringify(ler(file)) === JSON.stringify(doc), `${pedidos.join()} ${j(deNovo)}`);
 const um = projeto();
 const soUm = await travar(["lk-um"], um);
 check("com nome, trava só o motor pedido", soUm.ok && ler(join(um, LOCK_FILE)).engines.map((e) => e.name).join() === "lk-um", j(soUm));

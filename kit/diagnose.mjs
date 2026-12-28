@@ -232,7 +232,7 @@ export async function diagnoseEngines({only = null, local = false, verify = fals
       else if (integrity.state === "ILEGÍVEL") {state = "ILEGÍVEL"; detail = `v${inst}: conferência impossível (${integrity.detail}) → doctor --fix reinstala`;}
     }
     const quarantined = pin ? undefined : quarantineOf(name, engine.version, inst);
-    const adiado = !pin && !quarantined && !semBuild && autoUpdateEnabled() ? await motivoDeCarencia(name, engine, inst) : undefined;
+    const adiado = !pin && !quarantined && !semBuild && autoUpdateEnabled() ? await motivoDeCarencia(name, engine, inst, {soDisco: local}) : undefined;
     const warns = [];
     if (!local && engine.offline) warns.push(engine.staleCache ? "registry fora do ar: descritor do cache vencido" : "registry não consultado nesta execução");
     const gravado = readTrust()[name], known = gravado?.publicKey;

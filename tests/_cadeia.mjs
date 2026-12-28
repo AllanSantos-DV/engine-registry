@@ -29,7 +29,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   const passos = process.argv.slice(2);
   for (const [i, passo] of passos.entries()) {
     console.log(`\n>> ${i + 1}/${passos.length} ${passo}`);
-    const r = spawnSync(process.execPath, [passo], { stdio: "inherit", windowsHide: true, timeout: prazo });
+    const r = spawnSync(process.execPath, [passo], { stdio: "inherit", windowsHide: true, timeout: prazo, env: { ...process.env, ENGINE_KIT_NO_NOTIFY: "1" } });
     if (r.status !== 0 || r.error) {
       console.log(`\n FALHA ${passo}: ${motivoDaSaida(r)}`);
       process.exit(1);

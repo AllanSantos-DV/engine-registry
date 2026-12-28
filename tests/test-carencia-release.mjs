@@ -30,9 +30,9 @@ const json = (s) => { try { return JSON.parse(s); } catch { return null; } };
 const horasAtras = (h) => new Date(Date.now() - h * 3_600_000).toISOString();
 const api = (n, v = "1.1.0") => `https://api.github.com/repos/x/y/releases/tags/${n}-v${v}`;
 
-const motores = ["novo", "velho", "sem-data", "vazio", "pedido", "fixado", "invalido", "doutor", "reparo", "cli-novo"];
+const motores = ["novo", "velho", "sem-data", "vazio", "pedido", "fixado", "invalido", "doutor", "reparo", "cli-novo", "local"];
 const reg = registry(Object.fromEntries(motores.map((n) => [n, "1.1.0"]))), antigo = registry(Object.fromEntries(motores.map((n) => [n, "1.0.0"])));
-const publicadas = { [api("novo")]: horasAtras(1), [api("velho")]: horasAtras(48), [api("vazio")]: horasAtras(1), [api("doutor")]: horasAtras(1), [api("reparo")]: horasAtras(1), [api("cli-novo")]: horasAtras(1) };
+const publicadas = { [api("novo")]: horasAtras(1), [api("velho")]: horasAtras(48), [api("vazio")]: horasAtras(1), [api("doutor")]: horasAtras(1), [api("reparo")]: horasAtras(1), [api("cli-novo")]: horasAtras(1), [api("local")]: horasAtras(48) };
 const consultas = [];
 globalThis.fetch = async (url) => {
   consultas.push(String(url));
@@ -94,6 +94,10 @@ console.log("\n== o doctor decide o mesmo que o ensure ==");
   const bin = join(homeOf("reparo"), "bin");
   writeFileSync(join(bin, FILES_MANIFEST), JSON.stringify(hashTree(bin)));
   writeFileSync(join(bin, "reparo.mjs"), "alterado");
+  const antes = consultas.length, l = await diagnoseEngines({ only: "local", local: true, manifest: reg.manifest });
+  const s = planoDoFix(l.rows).motores[0];
+  check("o doctor local não vai à rede: sem a data em disco, mantém e diz que não consultou", consultas.length === antes && s?.acao === "pular" && /sem rede/.test(s.motivo), JSON.stringify([s, consultas.slice(antes)]));
+  await ensure("doutor", { dryRun: true });
   const d = await diagnoseEngines({ only: "doutor", local: true, manifest: reg.manifest });
   const m = planoDoFix(d.rows).motores[0];
   check("o plano do --fix pula o motor em carência, sem falha", m?.acao === "pular" && !m.falha && /até \d{4}-/.test(m.motivo), JSON.stringify(m));

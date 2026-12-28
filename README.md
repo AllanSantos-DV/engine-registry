@@ -179,7 +179,7 @@ npx engine-kit export [arquivo] --formato cyclonedx  # inventário CycloneDX 1.6
 npx engine-kit import <arquivo|-> [--de-pasta <espelho>] [--dry-run] [--permitir-rebaixar] [--json]   # `-` lê o documento da entrada padrão (engine-kit export | engine-kit import -); instala a versão registrada de cada motor do documento (sha256 + Ed25519) e fixa o que estava fixado; --dry-run mostra só o plano; versão abaixo da instalada só com --permitir-rebaixar; --de-pasta restaura sem rede da pasta que `fetch --de-export <documento> --com-assinaturas --dest <espelho>` gravou
 npx engine-kit completion <bash|zsh|powershell>  # imprime o script de completion do shell (verbos, flags e motores), sem rede e sem gravar nada
 npx engine-kit mcp                                # servidor MCP (stdio) que não instala nem fixa nada: engine_list, engine_history, engine_check, engine_path, engine_url, engine_trust, engine_doctor, engine_info, engine_versions, engine_export, engine_report e, com rede, engine_plan (um motor, com `version` opcional; `instalados:true`; ou `de` com um manifesto de plugin), engine_import_plan, engine_fetch_plan (o plano do `fetch --dry-run`: `engine`, `version` e `dest` opcionais), engine_verify_release (um motor, ou `todos:true` como job), engine_verify_release_job e engine_check com rede:true; não atualiza o kit
-npx engine-kit lock [motor...] && npx engine-kit check --lock [arquivo] [--json]  # trava do projeto: `lock` grava engine-kit.lock.json (versão, sha256 do artefato conferido pelo .sig e dos arquivos instalados); `check --lock` confere versão e arquivos sem rede e sai 1 nomeando cada diferença
+npx engine-kit lock [motor...] && npx engine-kit check --lock [arquivo] [--json]  # trava do projeto: `lock` grava engine-kit.lock.json (versão, sha256 do artefato e dos arquivos instalados; o do artefato é o que o `ensure` conferiu ao instalar e, sem esse registro, o `lock` baixa o artefato e confere assinatura e versão); `check --lock` confere versão e arquivos sem rede e sai 1 nomeando cada diferença
 npx engine-kit check meu-plugin/plugin.json --rede   # além do check: diz se a versão publicada satisfaz a faixa do que falta ou está fora dela
 npx engine-kit check meu-plugin/plugin.json [outro/plugin.json ...] [--json]   # confere o bloco `engines` de um ou mais manifestos de plugin contra o instalado; com vários, --json devolve { ok, manifests }
 npx engine-kit ensure --de meu-plugin/plugin.json [outro/plugin.json ...] [--registry-url <url>] [--json]   # instala ou atualiza o que o check reprova e reconfere
@@ -316,7 +316,9 @@ o `shutdownPath` que o registry declara: no Windows, arquivo em uso não pode se
 
 `engine-kit doctor --proveniencia` confere o atestado npm da versão do kit em uso: prova que o tarball publicado saiu do workflow `publish.yml` deste repositório, não que os arquivos instalados batem com ele.
 
-`ENGINE_KIT_UPDATE_DELAY_HORAS=24` (default `0`, sem espera): `ensure` e `doctor` só trocam a versão instalada 24 h depois da release no GitHub; sem conseguir a data, fica a instalada. `--version`, pin e primeira instalação não esperam.
+`ENGINE_KIT_UPDATE_DELAY_HORAS=24` (default `0`, sem espera): `ensure` e `doctor` só trocam a versão instalada 24 h depois da release no GitHub; sem conseguir a data, fica a instalada. `--version`, pin e primeira instalação não esperam; `ensureEngine` (a lib) e motor com updater próprio também não. `doctor --local` e as tools MCP não consultam o GitHub: usam a data já em disco e, sem ela, mantêm a instalada.
+
+As buscas de `doctor --proveniencia`, da carência e do `lock` escrevem cada evento em `~/.engine-kit/busca.log` e no stderr e mostram uma notificação do Windows (a de conclusão e a de falha ficam até serem dispensadas; `ENGINE_KIT_NO_NOTIFY=1` desliga), com prazo por tentativa, tentativas limitadas e a cópia em disco antes da rede quando o dado não muda.
 
 ## Receitas
 

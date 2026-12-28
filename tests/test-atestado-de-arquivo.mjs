@@ -72,7 +72,7 @@ const gravar = (nome, { tgz = reg.artefatos[nome].tgz, bundle = bons[nome] } = {
   if (bundle) { writeFileSync(`${arq}.sigstore.json`, JSON.stringify(bundle)); }
   return arq;
 };
-const recusaDeSempre = (n) => `${n}: motor atestado não instala de arquivo: o atestado vem da API do GitHub (dono/repo), não do arquivo → rode ensure sem --de-arquivo`;
+const recusaSemBundle = (n) => `${n}: motor atestado não instala de arquivo: o atestado vem da API do GitHub (dono/repo), não do arquivo → rode ensure sem --de-arquivo, ou entregue o bundle com --atestado <arquivo>.sigstore.json (o fetch --com-assinaturas o grava)`;
 
 console.log("== fetch --com-assinaturas grava o bundle que conferiu ==");
 const espelho = join(RUN, "espelho");
@@ -101,7 +101,7 @@ console.log("\n== ensure --de-arquivo confere offline ==");
   check("--atestado aponta o bundle em outro lugar", f.ok === true && f.attested === true && instalado("att-flag") === "2.0.0", JSON.stringify(f));
 
   const s = await ensureDeArquivo("att-nada", gravar("att-nada", { bundle: null }));
-  check("sem bundle: a recusa de sempre, texto idêntico", s.ok === false && s.reason === recusaDeSempre("att-nada") && instalado("att-nada") === null, JSON.stringify(s));
+  check("sem bundle: recusa dizendo os dois caminhos", s.ok === false && s.reason === recusaSemBundle("att-nada") && instalado("att-nada") === null, JSON.stringify(s));
   const n = await ensureDeArquivo("att-nada", gravar("att-nada"), { atestado: join(RUN, "nao-existe.json") });
   check("--atestado inexistente: erro com o caminho, mesmo havendo o bundle ao lado", n.ok === false && /^--atestado: .*nao-existe\.json não existe$/.test(n.reason), JSON.stringify(n));
   const p = await ensureDeArquivo("sem-politica", gravar("sem-politica"), { atestado: fora });
@@ -137,7 +137,7 @@ console.log("\n== import --de-pasta ==");
   mkdirSync(vazio);
   for (const f of ["att-pasta.tgz", "att-pasta.tgz.sha256"]) { copyFileSync(join(espelho, f), join(vazio, f)); }
   const s = await importCommand(doc, { dePasta: vazio });
-  check("pasta sem bundle: a recusa de sempre", s.ok === false && s.engines[0][1].reason === recusaDeSempre("att-pasta"), JSON.stringify(s));
+  check("pasta sem bundle: a mesma recusa", s.ok === false && s.engines[0][1].reason === recusaSemBundle("att-pasta"), JSON.stringify(s));
   chamadas.length = 0;
   const d = await importCommand(doc, { dePasta: espelho, dryRun: true });
   check("--dry-run da pasta com bundle: conferido", d.ok === true && d.engines[0][1].conferido === true && instalado("att-pasta") === null, JSON.stringify(d));

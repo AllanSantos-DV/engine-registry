@@ -1,17 +1,19 @@
 // engine-kit/lock.mjs — `engine-kit lock [motor...]` e `engine-kit check --lock [arquivo]`: a trava de motores de um projeto.
 //
 // O lock diz, por motor, nome, versão, o sha256 do artefato da release e o sha256 dos arquivos instalados: nenhum caminho, usuário ou máquina.
-// O sha256 do artefato só é gravado depois de o `.sig` da release conferi-lo contra a publicKey do manifest EMBARCADO; o `check --lock` não usa rede.
+// O sha256 do artefato é sempre o de um artefato cuja assinatura (publicKey do manifest EMBARCADO) e versão conferiram; o `check --lock` não usa rede.
 // NUNCA lança: devolve { ok, reason }.
-import {readFileSync} from "node:fs";
-import {join} from "node:path";
-import {buscarVisivel} from "./busca.mjs";
+import {readFileSync, rmSync} from "node:fs";
+import {basename, join} from "node:path";
+import {anuncio} from "./busca.mjs";
+import {artefatoRegistrado, registrarArtefato} from "./artefatos.mjs";
 import {embarcado} from "./ensure.mjs";
 import {arquivosInstalados, gravarJson, pastasInstaladas} from "./export-import.mjs";
-import {verifyInstall} from "./diagnose.mjs";
+import {verifyInstall, verifyRoot} from "./diagnose.mjs";
+import {fetchCommand} from "./fetch.mjs";
 import {hashTree} from "./provision.mjs";
 import {resolve} from "./resolve.mjs";
-import {sha256, verifyDigest} from "./signature.mjs";
+import {sha256} from "./signature.mjs";
 
 export const LOCK_FILE = "engine-kit.lock.json";
 const HEX = /^[0-9a-f]{64}$/;
@@ -23,32 +25,32 @@ function sha256DosArquivos(bin) {
 }
 
 /**
- * O sha256 do artefato da release, pelo sidecar `.sha256`, conferido pelo `.sig`. Lança se não conferir.
- * A cópia em disco de um sidecar que não confere é buscada de novo: sem isso uma resposta ruim travaria todo lock seguinte.
+ * O sha256 do artefato instalado: o registrado pelo `ensure` (sem rede) ou, sem registro, o do artefato baixado agora pelo `fetch`, que confere
+ * sha256, assinatura e a versão pelos bytes. O `.sha256` solto não serve: a assinatura cobre o hash, não a versão. Lança se não conferir.
  */
-async function artefatoAssinado(engine, opts) {
-  const {publicKey, signatureAlgorithm: algorithm} = engine.install;
-  if (!publicKey) throw Error("o manifest embarcado não declara publicKey: não há como conferir o artefato");
-  const busca = {...opts, recurso: `artefato de ${engine.name} v${engine.version}`, proximoPasso: "Rode `engine-kit lock` de novo com rede.", emUso: true};
-  const soma = (t) => {const h = t.trim().split(/\s+/)[0].toLowerCase(); if (!HEX.test(h)) throw Error("sidecar .sha256 sem um sha256"); return h;};
-  let motivo;
-  for (const imutavel of [true, false]) {
-    const s = await buscarVisivel(engine.checksumUrl, {...busca, imutavel, validar: soma});
-    if (!s.ok) throw Error(s.reason);
-    const assinatura = (t) => {const v = verifyDigest(Buffer.from(s.dados, "hex"), Buffer.from(t, "latin1"), publicKey, {algorithm}); if (!v.ok) throw Error(v.reason);};
-    const a = await buscarVisivel(engine.signatureUrl, {...busca, imutavel, validar: assinatura, codificacao: "latin1"});
-    if (a.ok) return s.dados;
-    motivo = a.reason;
-    if (s.origem !== "disco") break;
-  }
-  throw Error(motivo);
+async function artefatoDe(name, version, {bundled, fetcher, log = console.error, avisar}) {
+  const registrado = artefatoRegistrado(name, version); if (registrado) return registrado;
+  const dizer = anuncio(`artefato de ${name} v${version}`, "o motor instalado segue rodando; rode `engine-kit lock` de novo com rede", {log, ...(avisar && {avisar})});
+  const destDir = join(verifyRoot(), "..", "lock", `${name}-${process.pid}`);
+  dizer("inicio", "baixando para conferir assinatura e versão");
+  try {
+    const f = await fetchCommand(name, {version, bundled, manifest: bundled, destDir, log, ...(fetcher && {fetcher})});
+    if (!f.ok) throw Error(f.reason);
+    const sha = hashTree(destDir)[basename(f.files[0].path)];
+    registrarArtefato(name, version, sha);
+    dizer("conclusao", "conferido");
+    return sha;
+  } catch (e) {
+    dizer("falha", `degradado: ${e.message}`);
+    throw e;
+  } finally {rmSync(destDir, {recursive: true, force: true});}
 }
 
 /**
  * `engine-kit lock [motor...]`: grava `engine-kit.lock.json` em `dir` com os motores pedidos (sem nomes, todos os instalados).
  * Qualquer motor que não se possa travar (ausente, adulterado, artefato que não confere) recusa o lock inteiro, sem gravar.
  * @param {string[]} nomes
- * @param {{bundled?:object, dir?:string, buscar?:Function, log?:Function, avisar?:Function}=} opts `bundled` = manifest embarcado (testes).
+ * @param {{bundled?:object, dir?:string, fetcher?:Function, log?:Function, avisar?:Function}=} opts `bundled` = manifest embarcado; `fetcher` = download (testes).
  * @returns {Promise<{ok:true, file:string, engines:{name:string, version:string, artifactSha256:string, filesSha256:string}[]} | {ok:false, reason:string}>}
  */
 export async function lockCommand(nomes = [], {bundled, dir = ".", ...rede} = {}) {
@@ -65,9 +67,10 @@ export async function lockCommand(nomes = [], {bundled, dir = ".", ...rede} = {}
         const aqui = p.engines.find((e) => e.name === name);
         if (!aqui) throw Error("não instalado aqui pelo engine-kit");
         const r = await resolve(name, {manifest: local, version: aqui.version}); if (!r.ok) throw Error(r.reason);
+        if (!r.engine.install.publicKey) throw Error("o manifest embarcado não declara publicKey: não há como conferir o artefato");
         const integro = verifyInstall(r.engine);
         if (integro.state === "ADULTERADO" || integro.state === "ILEGÍVEL") throw Error(`instalação ${integro.state} (${integro.detail})`);
-        engines.push({name, version: aqui.version, artifactSha256: await artefatoAssinado(r.engine, rede), filesSha256: sha256DosArquivos(aqui.bin)});
+        engines.push({name, version: aqui.version, artifactSha256: await artefatoDe(name, aqui.version, {...rede, bundled: local}), filesSha256: sha256DosArquivos(aqui.bin)});
       } catch (e) {falhas.push(`${name}: ${e.message}`);}
     }
   } catch (e) {return {ok: false, reason: e.message};}
