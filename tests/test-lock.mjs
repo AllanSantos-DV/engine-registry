@@ -11,7 +11,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, hostname, tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { criarRegistroFalso } from "./_registro-falso.mjs";
 
 process.env.ENGINE_KIT_NO_NOTIFY = "1";
@@ -93,6 +93,20 @@ const semChave = { engines: v1.manifest.engines.map((e) => ({ ...e, install: { .
 const sk = await lockCommand(["lk-um"], { bundled: semChave, dir: projeto(), buscar: rede(), log: () => {} });
 check("motor sem publicKey no manifest embarcado: recusa", sk.ok === false && /publicKey/.test(sk.reason), j(sk));
 
+console.log("\n== instalação anterior ao registro de hashes ==");
+const registroDe = join(homeOf("lk-dois"), "bin", ".engine-kit-files.json");
+const hashesDoArtefato = JSON.parse(readFileSync(registroDe, "utf8"));
+const trocadoEm = join(homeOf("lk-dois"), "bin", "lk-dois.mjs");
+const original = readFileSync(trocadoEm);
+rmSync(registroDe);
+writeFileSync(trocadoEm, "// trocado");
+const mexida = await travar(["lk-dois"], projeto());
+check("sem registro e arquivo diferente do artefato assinado: recusa nomeando o arquivo e não grava registro", mexida.ok === false && /lk-dois\.mjs/.test(mexida.reason) && !existsSync(registroDe), j(mexida));
+writeFileSync(trocadoEm, original);
+pedidos = [];
+const adotada = await travar(["lk-dois"], projeto());
+check("sem registro e arquivos iguais aos do artefato: baixa, trava e grava o registro do artefato", adotada.ok && pedidos.length > 0 && existsSync(registroDe) && j(ler(registroDe)) === j(hashesDoArtefato) && adotada.engines[0].filesSha256 === doc.engines.find((e) => e.name === "lk-dois").filesSha256, j(adotada));
+
 console.log("\n== check --lock ==");
 const ok = conferir(file);
 check("instalação igual ao lock: ok, sem diferenças", ok.ok && ok.engines.length === 2 && ok.engines.every((e) => e.differences.length === 0), j(ok));
@@ -138,6 +152,11 @@ const c3 = cli("check", "--lock", "--rede");
 check("cli: --lock não combina com --rede", c3.status === 1 && /--lock/.test(c3.stderr), `${c3.status} ${c3.stderr}`);
 const c4 = cli("lock", "lk-nada");
 check("cli: lock de motor não instalado sai 1 nomeando-o", c4.status === 1 && /FALHOU lock: .*lk-nada/.test(c4.stderr), `${c4.status} ${c4.stderr}`);
+const semRedeCli = join(RUN, "sem-rede.mjs");
+writeFileSync(semRedeCli, 'globalThis.fetch = async (u) => { process.stderr.write("REDE " + u + "\\n"); throw new Error("sem rede"); };');
+const { ENGINE_KIT_UPDATED_FROM: _relancado, ...ambiente } = process.env;
+const c5 = spawnSync(process.execPath, ["--import", pathToFileURL(semRedeCli).href, CLI, "check", "--lock"], { cwd, encoding: "utf8", windowsHide: true, env: { ...ambiente, ENGINE_KIT_NO_NOTIFY: "1", ENGINE_KIT_NO_AUTO_UPDATE: "1" } });
+check("cli: check --lock não consulta a rede, nem pela versão do kit", /embed-house/.test(c5.stdout) && !/REDE/.test(c5.stderr), `${c5.status} ${c5.stdout} ${c5.stderr}`);
 
 console.log(failures ? `\n== ${failures} falha(s) ==` : "\n== lock OK ==");
 process.exitCode = failures ? 1 : 0;

@@ -32,3 +32,19 @@ A política continua a do manifest embarcado; o que muda é de onde vem o bundle
 - `check --lock` confere versão e arquivos instalados; o artefato não é guardado depois da extração, então o sha256 dele não é reconferido.
 - Os hashes do lock dependem da plataforma quando o artefato difere entre elas.
 - A carência vale para `ensure` e `doctor`; `ensureEngine` (a lib) e motor com updater próprio não esperam.
+
+## Revisão independente sobre 5f04060 e o destino de cada achado
+
+| Achado | Destino |
+|---|---|
+| nome de asset de app gravado sem validação | corrigido: `verifyAppRelease` usa `fetchRefusal` antes de baixar (tests/test-apps.mjs) |
+| `check --lock` ia à rede pelo self-update | corrigido: roda antes do `selfUpdate` (tests/test-lock.mjs) |
+| `lock` travava instalação sem registro como verdade | corrigido: confere contra o artefato assinado e só então grava o registro (tests/test-lock.mjs) |
+| `cmpVer` ordenava pré-release acima da final | corrigido (tests/test-maxversion-volta.mjs) |
+| texto do servidor com quebra de linha no log | corrigido (tests/test-busca-visivel.mjs) |
+| `check --lock` ignora arquivo criado depois | é o contrato de `verifyInstall` (motores gravam cache na pasta); o texto do README e da ajuda passou a dizer |
+| carência vale para `ensure --de` e `--faixa` | decisão mantida; README e ajuda passaram a dizer |
+| token enviado quando o `/health` não responde | decisão registrada no docstring de `shutdown`: é o motor travado que precisa ser derrubado |
+| resposta inválida presa no cache da proveniência | não procede: `buscarVisivel` só grava resposta que passou em `validar` |
+| asset de app inteiro em memória | já registrado em 2026-12-27-app-release-em-memoria-e-cli-nao-religavel.md |
+| troca de `process.env` em `planoDeArquivo` | latente: o único chamador em laço é sequencial |

@@ -16,7 +16,7 @@ const RUN = mkdtempSync(join(tmpdir(), "ee-maxv-"));
 const KIT_HOME = join(RUN, "kit-home");
 mkdirSync(KIT_HOME, { recursive: true });
 Object.assign(process.env, { HOME: RUN, USERPROFILE: RUN, ENGINE_KIT_HOME: KIT_HOME });
-const { noteVersion, recordSwap, rollbackReason, readTrust } = await import("../kit/trust.mjs");
+const { noteVersion, recordSwap, rollbackReason, readTrust, cmpVer } = await import("../kit/trust.mjs");
 
 let failures = 0;
 const check = (name, cond, detail = "") => { if (!cond) failures++; console.log(`${cond ? "  OK  " : " FALHA"} ${name}${!cond && detail ? ` — ${detail}` : ""}`); };
@@ -52,6 +52,12 @@ noteVersion("mv-ilegivel", "2.0.0");
 recordSwap("mv-ilegivel", "2.0.0", null, "rollback");
 check("volta para uma anterior de versão ilegível não apaga a maior vista", maxDe("mv-ilegivel") === "2.0.0", String(maxDe("mv-ilegivel")));
 check("e a versão menor continua recusada", Boolean(rollbackReason("mv-ilegivel", "1.0.0")));
+
+noteVersion("mv-pre", "2.0.0-rc.1");
+check("a versão final depois do pré-release dela não é rollback", !rollbackReason("mv-pre", "2.0.0"), rollbackReason("mv-pre", "2.0.0"));
+noteVersion("mv-final", "2.0.0");
+check("o pré-release depois da versão final é rollback", Boolean(rollbackReason("mv-final", "2.0.0-rc.1")));
+check("pré-releases ordenam por número e build metadata não conta", cmpVer("2.0.0-rc.2", "2.0.0-rc.10") < 0 && cmpVer("1.10.0", "1.9.0") > 0 && cmpVer("1.0.0+a", "1.0.0+b") === 0);
 
 console.log(failures ? `\n== ${failures} FALHA(S) ==` : "\n== TUDO VERDE ==");
 process.exit(failures ? 1 : 0);

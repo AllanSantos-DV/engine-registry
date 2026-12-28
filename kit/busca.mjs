@@ -76,6 +76,7 @@ export function anuncio(recurso, proximoPasso, {log = console.error, avisar = no
   return (evento, texto) => {
     const fica = evento === "conclusao" || evento === "falha";
     const passo = evento === "falha" ? proximoPasso : evento === "conclusao" ? "nenhum" : "aguardar";
+    texto = String(texto).replace(/[\x00-\x1f\x7f]+/g, " ");
     const linha = `engine-kit: ${recurso}: ${evento} — ${texto}; próximo passo: ${passo}`;
     log(linha);
     gravarLog(linha);

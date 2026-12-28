@@ -99,6 +99,10 @@ const xml = xmlDaNotificacao({ titulo: "engine-kit", texto: `a <b> & "c"`, fica:
 check("notificação que fica usa cenário com botão de dispensar e escapa o texto", /scenario="reminder"/.test(xml) && /activationType="system" arguments="dismiss"/.test(xml) && xml.includes("a &lt;b&gt; &amp; &quot;c&quot;"), xml);
 check("notificação passageira não prende a tela", !/scenario=/.test(xmlDaNotificacao({ titulo: "t", texto: "x", fica: false })));
 
+modo = "ok";
+const sujo = await roda("sujo", { tentativas: 1, validar: () => { throw new Error("corpo\r\nlinha forjada\u001b[31m"); } });
+check("texto vindo do servidor não quebra a linha do log nem leva caractere de controle", !sujo.r.ok && sujo.logs.length === 2 && sujo.logs.every((l) => !/[\x00-\x1f\x7f]/.test(l)), JSON.stringify(sujo.logs));
+
 servidor.closeAllConnections();
 servidor.close();
 console.log(`\n== ${failures === 0 ? "TUDO VERDE" : `${failures} FALHA(S)`} ==`);

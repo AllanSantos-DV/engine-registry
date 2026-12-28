@@ -231,9 +231,11 @@ const BUDGETS = {
 //   2026-12-27 tooling 180450 → 182159: a conferência do `--de-arquivo` deixa de criar uma pasta nova por execução e passa a usar a mesma por versão do kit, sob lock, com a sobra de processo morto e as versões anteriores apagadas (kit/de-arquivo.mjs, medido 182159, já com o que a revisão do diff pediu). Só ferramental; não há duplicata que pague.
 //   2026-12-27 tooling 182159 → 182343: o aviso de versão nova de motor que se atualiza sozinho deixa de culpar ENGINE_KIT_NO_AUTO_UPDATE e o pré-voo roda quando chamado por um atalho de pasta (medido 182343, já com o texto repetido do aviso num lugar só).
 //   2026-12-27 tooling 182343 → 210100: as seis funções aditivas (carência de release, atestado offline, proveniência npm, inventário CycloneDX, faixa no ensure e lock por projeto) e a busca de rede visível que as que vão à rede usam (log, notificação, prazo, tentativas e cópia em disco: kit/busca.mjs, carencia.mjs, proveniencia.mjs, lock.mjs, artefatos.mjs). O runtime do consumidor não muda.
-  runtime: { codeBytes: 54806, baseline: 24519, loc: 900 },
+//   2026-12-27 runtime 54806 → 54950: `cmpVer` ordena pré-release antes da versão final e ignora build metadata; a ordem textual tratava `2.0.0-rc.1` como maior que `2.0.0`, o que recusava a final como rollback e a deixava passar em `--faixa` (medido 54943).
+//   2026-12-27 tooling 210100 → 211200: `lock` confere contra o artefato assinado a instalação sem registro de hashes, `fetch <app>` e `verify-release --app` recusam asset cujo nome sai da pasta, a linha de log da busca não leva caractere de controle e `check --lock` roda antes do self-update (medido 211114).
+  runtime: { codeBytes: 54950, baseline: 24519, loc: 900 },
   client: { codeBytes: 10700, baseline: 8500, loc: 230 },
-  tooling: { codeBytes: 210100, baseline: 16420, loc: 1050 },
+  tooling: { codeBytes: 211200, baseline: 16420, loc: 1050 },
   adapter: { codeBytes: 7800, baseline: 1859, loc: 150 },
 };
 

@@ -95,8 +95,8 @@ export const embeddedEngine = (name) => embeddedManifest().engines.find((e) => e
 /** Chave do primeiro contato: a do manifest embarcado no pacote, só no registry público. Lança se esse manifest for ilegível. */
 export function firstContactKeys(name, registryUrl){const key = !registryUrl && embeddedEngine(name)?.install?.publicKey; if (key) return {[name]: key};}
 
-/** Compara versões `x.y.z` numericamente: negativo, zero ou positivo. */
-export const cmpVer = (a, b) => String(a).localeCompare(String(b), "en", {numeric: true});
+/** Compara versões: negativo, zero ou positivo. Pré-release vem antes da versão final; build metadata não conta. */
+export const cmpVer = (a, b) => {const n = (x, y) => String(x).localeCompare(String(y), "en", {numeric: true}), [[c, p], [d, q]] = [a, b].map((v) => String(v).split("+")[0].split(/-(.*)/)); return n(c, d) || !p - !q || n(p, q);};
 
 /** Motivo do ABORT se `version` é menor que a maior já instalada do motor (anti-rollback); falsy se pode seguir. Com trust.json ilegível devolve a razão do erro (não lança). */
 export function rollbackReason(name, version){try {const max = readTrust()[name]?.maxVersion; return max && cmpVer(version, max) < 0 && `${name}: v${version} < v${max} já instalada → ABORT (rollback; downgrade só com --version)`;} catch (e){return `${name}: ${e.message}`;}}

@@ -80,7 +80,7 @@ const USAGE = "uso: engine-kit ensure <motor> [--version <x.y.z>] [--registry-ur
   "     engine-kit history [motor] [--json]          trocas de versão gravadas nesta máquina (de → para e a origem: ensure, auto-update, version, rollback, falha)\n" +
   "     engine-kit check <manifesto-do-plugin.json>... [--rede] [--registry-url <url>] [--json]   confere o bloco engines de um ou mais manifestos (faixas >=, >, <=, <, =, ^x.y.z) contra o instalado; exit 1 se algum não satisfaz; com vários, --json devolve { ok, manifests }; --rede diz, para o que falta ou está fora da faixa, se a versão publicada satisfaz\n" +
   "     engine-kit lock [motor...]                   grava engine-kit.lock.json na pasta atual com, por motor instalado (sem nomes, todos), a versão, o sha256 do artefato da release (conferido pelo .sig contra a chave do manifest embarcado; usa a rede) e o sha256 dos arquivos instalados; um motor que não confere recusa o lock inteiro\n" +
-  "     engine-kit check --lock [arquivo] [--json]   confere versão e arquivos instalados contra o lock (default engine-kit.lock.json), sem rede; exit 1 nomeia cada diferença; não reconfere o sha256 do artefato\n" +
+  "     engine-kit check --lock [arquivo] [--json]   confere versão e arquivos extraídos pela instalação contra o lock (default engine-kit.lock.json), sem rede; exit 1 nomeia cada diferença; arquivo criado depois não conta e o sha256 do artefato não é reconferido\n" +
   "     engine-kit ensure --de <manifesto-do-plugin.json>... [--registry-url <url>] [--json]   instala ou atualiza cada motor que o check reprova (ausente, fora da faixa) e reconfere; self-managed é pulado; faixa inválida aborta antes de instalar; exit 1 se algum não satisfaz no fim\n" +
   "     engine-kit rollback <motor> [--registry-url <url>] [--json]   volta à versão anterior à última troca do history (sha256 + Ed25519) e fixa nela; recusa primeira instalação e motor self-managed\n" +
   "     engine-kit rollback <motor> --dry-run [--registry-url <url>] [--json]   diz de qual versão para qual voltaria e que fixaria nela, sem trocar a versão nem gravar o pin; as mesmas recusas\n" +
@@ -103,7 +103,7 @@ const USAGE = "uso: engine-kit ensure <motor> [--version <x.y.z>] [--registry-ur
   "     engine-kit doctor --proveniencia             confere o atestado npm deste kit: o tarball publicado desta versão saiu do workflow publish.yml do engine-registry (não confere os arquivos instalados)\n" +
   "     engine-kit doctor --report [--engine <motor>] [--local] [--verify]   texto colável para suporte (kit, Node, plataforma, motores, sobras, hooks); sem token nem chave\n" +
   "     (ensure, pin, fetch, check e rollback aceitam --retry <0-5>, ou ENGINE_KIT_RETRY=<0-5>: repete a conexão que caiu, o 5xx e o 429 com espera crescente; desligado por padrão, e o 404 nunca é repetido)\n" +
-  "ENGINE_KIT_UPDATE_DELAY_HORAS=<h> (default 0): ensure e doctor só atualizam o motor h horas depois da release; sem a data dela, fica a instalada.\n" +
+  "ENGINE_KIT_UPDATE_DELAY_HORAS=<h> (default 0): ensure e doctor só atualizam o motor h horas depois da release (ensure --de e --faixa inclusive; --version não espera); sem a data dela, fica a instalada.\n" +
   "ENGINE_KIT_NO_AUTO_UPDATE=1 desliga a atualização automática do kit e dos motores (fica só o aviso).";
 
 const args = process.argv.slice(2);
@@ -278,6 +278,13 @@ if (cmd === "--help" || cmd === "-h") console.log(USAGE); else if (VERBS.include
   // Antes do selfUpdate: o relançamento rodaria outra versão no lugar da que se quer conferir.
   const r = await (await import("./proveniencia.mjs")).provenienciaCommand();
   if (r.ok) console.log(`OK proveniência: ${r.text}`); else {console.error(`FALHOU doctor --proveniencia: ${r.reason}`); process.exitCode = 1;}
+} else if (checkLock) {
+  // Antes do selfUpdate: é a conferência sem rede, e o relançamento julgaria o lock com outra versão do kit.
+  const r = checkLockCommand(posicionais()[0]);
+  if (asJson) console.log(JSON.stringify(r, null, 2));
+  else if (!r.engines) console.error(`FALHOU check --lock: ${r.reason}`);
+  else for (const e of r.engines) console.log(`${e.differences.length ? "  !!  " : "  OK  "} ${e.name}  v${e.version}${e.differences.length ? `: ${e.differences.join("; ")}` : ""}`);
+  if (!r.ok) process.exitCode = 1;
 } else {
   if (args.includes("--retry")) process.env.ENGINE_KIT_RETRY = flag("--retry");
   // Sem process.exit() depois de rede: no Windows o Node aborta com sockets ainda fechando (ver doctor.mjs).
@@ -331,12 +338,6 @@ if (cmd === "--help" || cmd === "-h") console.log(USAGE); else if (VERBS.include
     const r = await lockCommand(posicionais());
     if (!r.ok) {console.error(`FALHOU lock: ${r.reason}`); process.exitCode = 1;}
     else {for (const e of r.engines) console.log(`  ${e.name}  v${e.version}`); console.log(`OK ${r.engines.length} motor(es) travado(s) em ${r.file}`);}
-  } else if (checkLock) {
-    const r = checkLockCommand(posicionais()[0]);
-    if (asJson) console.log(JSON.stringify(r, null, 2));
-    else if (!r.engines) console.error(`FALHOU check --lock: ${r.reason}`);
-    else for (const e of r.engines) console.log(`${e.differences.length ? "  !!  " : "  OK  "} ${e.name}  v${e.version}${e.differences.length ? `: ${e.differences.join("; ")}` : ""}`);
-    if (!r.ok) process.exitCode = 1;
   } else if (cmd === "check" || deManifesto) {
     const files = deManifesto ? [flag("--de"), ...posicionais()] : posicionais();
     const rs = [];

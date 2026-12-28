@@ -130,6 +130,10 @@ check("asset faltando na release → recusa", !r5.ok && /não baixou/.test(r5.re
 const r6 = await verifyAppRelease(mutate((a) => { a.release.signatureRequired = true; delete a.release.publicKey; }), { get: fakeRelease(bridge) });
 check("signatureRequired sem publicKey → recusa antes de baixar", !r6.ok && /signatureRequired/.test(r6.reason), r6.reason);
 
+let baixou = 0;
+const r7 = await verifyAppRelease(mutate((a) => { a.release.assets[0].name = "../fora.exe"; }), { get: async () => { baixou++; throw new Error("não devia baixar"); } });
+check("nome de asset que sai da pasta → recusa antes de baixar", !r7.ok && baixou === 0 && /nome de arquivo/.test(r7.reason), r7.reason);
+
 console.log("\n== 5) kit/update-manifest.mjs --app ==");
 const dir = mkdtempSync(join(tmpdir(), "apps-test-"));
 try {

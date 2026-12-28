@@ -11,6 +11,7 @@ import {mkdirSync, writeFileSync, renameSync} from "node:fs";
 import {join} from "node:path";
 import {fill} from "./resolve.mjs";
 import {verifyBlob, DEFAULT_ALGORITHM} from "./signature.mjs";
+import {fetchRefusal} from "./provision.mjs";
 
 /** Acha a entrada `name` em manifest.apps. */
 export function findApp(manifest, name) {
@@ -101,6 +102,8 @@ export async function verifyAppRelease(app, {get = anonymousGet, log = () => {},
   if (signatureRequired && !publicKey) return {ok: false, reason: "signatureRequired sem publicKey na entrada do app — corrija antes de anunciar"};
   const algorithm = app.release.signatureAlgorithm ?? DEFAULT_ALGORITHM;
   const {assets} = appAssetUrls(app);
+  const recusa = assets.map((a) => fetchRefusal({assetName: a.name, version: app.version, name: app.name}, destDir, true)).find(Boolean);
+  if (recusa) return recusa;
   const results = [];
   const blobs = [];
 

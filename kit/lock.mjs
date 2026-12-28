@@ -2,8 +2,9 @@
 //
 // O lock diz, por motor, nome, versão, o sha256 do artefato da release e o sha256 dos arquivos instalados: nenhum caminho, usuário ou máquina.
 // O sha256 do artefato é sempre o de um artefato cuja assinatura (publicKey do manifest EMBARCADO) e versão conferiram; o `check --lock` não usa rede.
+// Instalação sem registro de hashes só é travada depois de conferida arquivo a arquivo contra esse artefato; aí ganha o registro.
 // NUNCA lança: devolve { ok, reason }.
-import {readFileSync, rmSync} from "node:fs";
+import {mkdirSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {basename, join} from "node:path";
 import {anuncio} from "./busca.mjs";
 import {artefatoRegistrado, registrarArtefato} from "./artefatos.mjs";
@@ -11,7 +12,7 @@ import {embarcado} from "./ensure.mjs";
 import {arquivosInstalados, gravarJson, pastasInstaladas} from "./export-import.mjs";
 import {verifyInstall, verifyRoot} from "./diagnose.mjs";
 import {fetchCommand} from "./fetch.mjs";
-import {hashTree} from "./provision.mjs";
+import {extractTgz, FILES_MANIFEST, hashTree} from "./provision.mjs";
 import {resolve} from "./resolve.mjs";
 import {sha256} from "./signature.mjs";
 
@@ -27,9 +28,10 @@ function sha256DosArquivos(bin) {
 /**
  * O sha256 do artefato instalado: o registrado pelo `ensure` (sem rede) ou, sem registro, o do artefato baixado agora pelo `fetch`, que confere
  * sha256, assinatura e a versão pelos bytes. O `.sha256` solto não serve: a assinatura cobre o hash, não a versão. Lança se não conferir.
+ * @param {string=} semRegistro pasta instalada sem registro de hashes: baixa sempre, compara-a com o conteúdo do artefato e grava o registro.
  */
-async function artefatoDe(name, version, {bundled, fetcher, log = console.error, avisar}) {
-  const registrado = artefatoRegistrado(name, version); if (registrado) return registrado;
+async function artefatoDe(name, version, {bundled, fetcher, log = console.error, avisar, semRegistro}) {
+  const registrado = !semRegistro && artefatoRegistrado(name, version); if (registrado) return registrado;
   const dizer = anuncio(`artefato de ${name} v${version}`, "o motor instalado segue rodando; rode `engine-kit lock` de novo com rede", {log, ...(avisar && {avisar})});
   const destDir = join(verifyRoot(), "..", "lock", `${name}-${process.pid}`);
   dizer("inicio", "baixando para conferir assinatura e versão");
@@ -37,6 +39,7 @@ async function artefatoDe(name, version, {bundled, fetcher, log = console.error,
     const f = await fetchCommand(name, {version, bundled, manifest: bundled, destDir, log, ...(fetcher && {fetcher})});
     if (!f.ok) throw Error(f.reason);
     const sha = hashTree(destDir)[basename(f.files[0].path)];
+    if (semRegistro) await adotar(f.files[0].path, join(destDir, "extraido"), semRegistro);
     registrarArtefato(name, version, sha);
     dizer("conclusao", "conferido");
     return sha;
@@ -44,6 +47,15 @@ async function artefatoDe(name, version, {bundled, fetcher, log = console.error,
     dizer("falha", `degradado: ${e.message}`);
     throw e;
   } finally {rmSync(destDir, {recursive: true, force: true});}
+}
+
+/** Grava em `bin` o registro de hashes do artefato, se os arquivos dele em disco forem os mesmos; senão lança nomeando-os. */
+async function adotar(tgz, dir, bin) {
+  mkdirSync(dir);
+  const ex = await extractTgz(tgz, dir); if (!ex.ok) throw Error(ex.reason);
+  const doArtefato = hashTree(dir), disco = hashTree(bin), difere = Object.keys(doArtefato).filter((f) => disco[f] !== doArtefato[f]);
+  if (difere.length) throw Error(`instalação sem registro de hashes difere do artefato assinado: ${difere.join(", ")}`);
+  writeFileSync(join(bin, FILES_MANIFEST), JSON.stringify(doArtefato));
 }
 
 /**
@@ -70,7 +82,7 @@ export async function lockCommand(nomes = [], {bundled, dir = ".", ...rede} = {}
         if (!r.engine.install.publicKey) throw Error("o manifest embarcado não declara publicKey: não há como conferir o artefato");
         const integro = verifyInstall(r.engine);
         if (integro.state === "ADULTERADO" || integro.state === "ILEGÍVEL") throw Error(`instalação ${integro.state} (${integro.detail})`);
-        engines.push({name, version: aqui.version, artifactSha256: await artefatoDe(name, aqui.version, {...rede, bundled: local}), filesSha256: sha256DosArquivos(aqui.bin)});
+        engines.push({name, version: aqui.version, artifactSha256: await artefatoDe(name, aqui.version, {...rede, bundled: local, semRegistro: integro.state === "SEM-REGISTRO" && aqui.bin}), filesSha256: sha256DosArquivos(aqui.bin)});
       } catch (e) {falhas.push(`${name}: ${e.message}`);}
     }
   } catch (e) {return {ok: false, reason: e.message};}
