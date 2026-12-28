@@ -102,6 +102,7 @@ check("notificação passageira não prende a tela", !/scenario=/.test(xmlDaNoti
 modo = "ok";
 const sujo = await roda("sujo", { tentativas: 1, validar: () => { throw new Error("corpo\r\nlinha forjada\u001b[31m"); } });
 check("texto vindo do servidor não quebra a linha do log nem leva caractere de controle", !sujo.r.ok && sujo.logs.length === 2 && sujo.logs.every((l) => !/[\x00-\x1f\x7f]/.test(l)), JSON.stringify(sujo.logs));
+check("o motivo devolvido ao chamador também não leva caractere de controle", !/[\x00-\x1f\x7f]/.test(sujo.r.reason), JSON.stringify(sujo.r.reason));
 
 servidor.closeAllConnections();
 servidor.close();

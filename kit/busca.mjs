@@ -27,6 +27,9 @@ const SCRIPT = [
 
 let fila = Promise.resolve();
 
+/** O texto vindo do servidor numa linha só, sem caractere de controle. */
+const limpo = (s) => String(s).replace(/[\x00-\x1f\x7f]+/g, " ");
+
 /**
  * Mostra uma notificação do Windows, em ordem de chamada; a mesma `tag` substitui a anterior. Fora do Windows, ou com `ENGINE_KIT_NO_NOTIFY`, não faz nada.
  * Uma notificação que não sai é dita no `log` e nunca derruba a busca.
@@ -76,7 +79,7 @@ export function anuncio(recurso, proximoPasso, {log = console.error, avisar = no
   return (evento, texto) => {
     const fica = evento === "conclusao" || evento === "falha";
     const passo = evento === "falha" ? proximoPasso : evento === "conclusao" ? "nenhum" : "aguardar";
-    texto = String(texto).replace(/[\x00-\x1f\x7f]+/g, " ");
+    texto = limpo(texto);
     const linha = `engine-kit: ${recurso}: ${evento} — ${texto}; próximo passo: ${passo}`;
     log(linha);
     gravarLog(linha);
@@ -110,7 +113,7 @@ export async function buscarVisivel(url, {recurso, proximoPasso, emUso = false, 
       dizer("conclusao", `recebido de ${onde}`);
       return {ok: true, dados: t.dados, origem: "rede"};
     }
-    motivo = t.motivo;
+    motivo = limpo(t.motivo);
     if (t.final) break;
   }
   const estado = guardado || emUso ? "degradado" : "critico";

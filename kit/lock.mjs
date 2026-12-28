@@ -28,18 +28,18 @@ function sha256DosArquivos(bin) {
 /**
  * O sha256 do artefato instalado: o registrado pelo `ensure` (sem rede) ou, sem registro, o do artefato baixado agora pelo `fetch`, que confere
  * sha256, assinatura e a versão pelos bytes. O `.sha256` solto não serve: a assinatura cobre o hash, não a versão. Lança se não conferir.
- * @param {string=} semRegistro pasta instalada sem registro de hashes: baixa sempre, compara-a com o conteúdo do artefato e grava o registro.
+ * @param {{bundled:object, fetcher?:Function, log?:Function, avisar?:Function, semRegistro?:string|false}} opts `semRegistro` = pasta instalada sem registro de hashes: baixa sempre, compara-a com o conteúdo do artefato e grava o registro.
  */
 async function artefatoDe(name, version, {bundled, fetcher, log = console.error, avisar, semRegistro}) {
   const registrado = !semRegistro && artefatoRegistrado(name, version); if (registrado) return registrado;
-  const dizer = anuncio(`artefato de ${name} v${version}`, "o motor instalado segue rodando; rode `engine-kit lock` de novo com rede", {log, ...(avisar && {avisar})});
+  const dizer = anuncio(`artefato de ${name} v${version}`, "o motor instalado segue rodando; resolva o motivo e rode `engine-kit lock` de novo", {log, ...(avisar && {avisar})});
   const destDir = join(verifyRoot(), "..", "lock", `${name}-${process.pid}`);
   dizer("inicio", "baixando para conferir assinatura e versão");
   try {
     const f = await fetchCommand(name, {version, bundled, manifest: bundled, destDir, log, ...(fetcher && {fetcher})});
     if (!f.ok) throw Error(f.reason);
     const sha = hashTree(destDir)[basename(f.files[0].path)];
-    if (semRegistro) await adotar(f.files[0].path, join(destDir, "extraido"), semRegistro);
+    if (semRegistro) await adotar(name, f.files[0].path, join(destDir, "extraido"), semRegistro);
     registrarArtefato(name, version, sha);
     dizer("conclusao", "conferido");
     return sha;
@@ -50,11 +50,11 @@ async function artefatoDe(name, version, {bundled, fetcher, log = console.error,
 }
 
 /** Grava em `bin` o registro de hashes do artefato, se os arquivos dele em disco forem os mesmos; senão lança nomeando-os. */
-async function adotar(tgz, dir, bin) {
+async function adotar(name, tgz, dir, bin) {
   mkdirSync(dir);
   const ex = await extractTgz(tgz, dir); if (!ex.ok) throw Error(ex.reason);
   const doArtefato = hashTree(dir), disco = hashTree(bin), difere = Object.keys(doArtefato).filter((f) => disco[f] !== doArtefato[f]);
-  if (difere.length) throw Error(`instalação sem registro de hashes difere do artefato assinado: ${difere.join(", ")}`);
+  if (difere.length) throw Error(`instalação sem registro de hashes difere do artefato assinado: ${difere.join(", ")}; para reinstalar, rode \`engine-kit stop ${name}\`, apague ${bin} e rode \`engine-kit ensure ${name}\``);
   writeFileSync(join(bin, FILES_MANIFEST), JSON.stringify(doArtefato));
 }
 

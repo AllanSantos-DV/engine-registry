@@ -102,6 +102,7 @@ rmSync(registroDe);
 writeFileSync(trocadoEm, "// trocado");
 const mexida = await travar(["lk-dois"], projeto());
 check("sem registro e arquivo diferente do artefato assinado: recusa nomeando o arquivo e não grava registro", mexida.ok === false && /lk-dois\.mjs/.test(mexida.reason) && !existsSync(registroDe), j(mexida));
+check("a recusa por divergência diz como reinstalar, não só para travar de novo", /engine-kit stop lk-dois/.test(mexida.reason) && /engine-kit ensure lk-dois/.test(mexida.reason), j(mexida));
 writeFileSync(trocadoEm, original);
 pedidos = [];
 const adotada = await travar(["lk-dois"], projeto());
