@@ -149,6 +149,11 @@ console.log("\n== MCP: engine_plan não consulta o GitHub ==");
   const desligado = await detalhe("mcp-velho");
   delete process.env.ENGINE_KIT_NO_AUTO_UPDATE;
   check("com o auto-update desligado, o engine_check ressalva o ensure --de", ressalva.test(desligado), desligado);
+  preinstalar("mcp-velho", "1.2.0");
+  const nova = join(RUN, "plugin-nova.json");
+  writeFileSync(nova, JSON.stringify({ engines: { "mcp-velho": "=1.1.0" } }));
+  const acima = (await conferir(nova))?.engines?.[0]?.detail;
+  check("com a instalada mais nova que a do registry, o engine_check ressalva o ensure --de e diz por quê", ressalva.test(acima) && /versão instalada mais nova/.test(acima), acima);
 }
 
 console.log("\n== CLI: doctor --fix ==");

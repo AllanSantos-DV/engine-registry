@@ -53,7 +53,7 @@ export function satisfiesRange(version, range) {
  * Estados por motor: OK, FORA-DA-FAIXA, AUSENTE, DESCONHECIDO (fora do manifest do kit), NAO-VERIFICAVEL (self-managed), FAIXA-INVALIDA, ERRO.
  * @param {string} file caminho do manifesto do plugin.
  * Com `rede`, consulta o registry e, para o motor ausente ou fora da faixa, diz se a versão publicada satisfaz a faixa (`registry`, `registrySatisfies`):
- * é o que o `ensure --de` instalaria, salvo se algo segurar a instalada (carência, quarentena, auto-update desligado, updater próprio ou anti-rollback). Motor fixado (pin) não tem versão publicada para comparar, então não recebe esses campos.
+ * é o que o `ensure --de` instalaria, salvo se algo segurar a instalada (carência, quarentena, auto-update desligado, updater próprio ou versão instalada mais nova). Motor fixado (pin) não tem versão publicada para comparar, então não recebe esses campos.
  * @param {{manifest?:object, rede?:boolean, registryUrl?:string}=} opts `manifest` = manifest dos motores no lugar do embarcado (testes).
  * @returns {Promise<{ok:boolean, manifest:string, engines:{name:string, range:*, installed:string|null, state:string, satisfied:boolean, detail:string, registry?:string, registrySatisfies?:boolean}[]} | {ok:false, reason:string}>}
  */
@@ -71,7 +71,7 @@ export async function checkCommand(file, {manifest, rede, registryUrl} = {}) {
       const publicada = rede && !row?.pin && ["AUSENTE", "FORA-DA-FAIXA"].includes(state) ? row.engine?.version : null;
       if (!publicada) return o;
       const registrySatisfies = satisfiesRange(publicada, range);
-      return {...o, registry: publicada, registrySatisfies, detail: `${detail} | registry v${publicada} ${registrySatisfies ? `satisfaz: ensure --de instala${row.installed && (row.adiado || row.quarantined || row.engine.runtime?.updatePath || !autoUpdateEnabled() || cmpVer(row.installed, publicada) > 0) ? ", se nada segurar a instalada (carência, quarentena, auto-update desligado, updater próprio ou anti-rollback)" : ""}` : "NÃO satisfaz: ensure --de reprova, ajuste a faixa ou use --version"}`};
+      return {...o, registry: publicada, registrySatisfies, detail: `${detail} | registry v${publicada} ${registrySatisfies ? `satisfaz: ensure --de instala${row.installed && (row.adiado || row.quarantined || row.engine.runtime?.updatePath || !autoUpdateEnabled() || cmpVer(row.installed, publicada) > 0) ? ", se nada segurar a instalada (carência, quarentena, auto-update desligado, updater próprio ou versão instalada mais nova)" : ""}` : "NÃO satisfaz: ensure --de reprova, ajuste a faixa ou use --version"}`};
     };
     try {satisfiesRange("0.0.0", range);} catch (e) {return out("FAIXA-INVALIDA", e.message);}
     if (!row) {return out("DESCONHECIDO", `"${name}" não existe no manifest deste engine-kit → atualize o kit (npx engine-kit@latest ensure ${name})`);}
