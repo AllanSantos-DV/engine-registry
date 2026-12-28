@@ -142,7 +142,7 @@ export function exportCommand(file, {bundled, formato} = {}) {
  * mesmo assim e a razão (ok:false) diz se foi aplicado.
  * Com `dryRun` devolve o plano do `ensure --dry-run` (com `fixar` quando havia pin), sem baixar, instalar nem fixar.
  * Com `dePasta` (a pasta do `fetch --de-export <documento> --com-assinaturas --dest <pasta>`; pasta inexistente é recusada, mesmo com os motores em dia) o artefato e os sidecars de cada motor saem dela, sem rede: o descritor é o do manifest embarcado (ou o do `registryUrl`, se dado),
- * a política de rebaixamento, o pin e a conferência são os de sempre, e motor atestado é recusado como no `ensure --de-arquivo`. No `dryRun` o plano confere o artefato da pasta (`planoDeArquivo`).
+ * a política de rebaixamento, o pin e a conferência são os de sempre, e o motor atestado precisa do `<artefato>.sigstore.json` na pasta, como no `ensure --de-arquivo`. No `dryRun` o plano confere o artefato da pasta (`planoDeArquivo`).
  * @param {string} file documento do `export`; `-` lê a entrada padrão.
  * @param {object=} opts as do `ensureCommand`, menos `version`, mais `dePasta` e `permitirRebaixar`.
  * @returns {Promise<{ok:boolean, dryRun?:true, engines:[string, object][]} | {ok:false, reason:string}>} `engines` traz, na ordem do documento, o retorno do ensure de cada motor (com `pinned` se fixou).
@@ -162,7 +162,7 @@ export async function importCommand(file, {dePasta, ...dado} = {}) {
       engines.push([name, {ok: false, reason: `${name}: o documento pede v${version}, abaixo da v${ref} já instalada → rebaixar exige --permitir-rebaixar`}]);
       continue;
     }
-    let r = !dePasta ? await ensureCommand(name, {...opts, version}) : opts.dryRun ? await planoDeArquivo(name, opts.fetcher, {...opts, version}) : recusaAtestado(name, opts) ?? await ensureCommand(name, {...opts, version});
+    let r = !dePasta ? await ensureCommand(name, {...opts, version}) : opts.dryRun ? await planoDeArquivo(name, opts.fetcher, {...opts, version}) : await recusaAtestado(name, {...opts, version}, opts.fetcher) ?? await ensureCommand(name, {...opts, version});
     if (r.ok && pin && opts.dryRun) {r = {...r, plan: PLANO_COM_PIN[r.plan], pinned: pin};}
     else if (pin && (r.ok || r.entryPath)) {
       const p = await pinCommand(name, opts);

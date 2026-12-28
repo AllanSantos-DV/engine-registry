@@ -52,8 +52,8 @@ import {pinOf, readTrust} from "./trust.mjs";
 const USAGE = "uso: engine-kit ensure <motor> [--version <x.y.z>] [--registry-url <url>]\n" +
   "     engine-kit update <motor> [--check] [--json]   pede ao updater do daemon vivo (motor com runtime.updatePath) que se atualize; --check só compara as versões\n" +
   "     engine-kit ensure <motor> --dry-run [--version <x.y.z>] [--registry-url <url>] [--json] [--falhar-se-desatualizado]   diz o que o ensure faria (instalaria, atualizaria, reusaria, manteria) sem baixar o artefato nem criar a pasta; vale também com vários motores e com --de; --falhar-se-desatualizado (não vale com --de) sai com 1 se algum motor teria plano diferente de reusar\n" +
-  "     engine-kit ensure <motor> --de-arquivo <artefato.tgz> [--version <x.y.z>] [--registry-url <url>] [--json]   instala do artefato local (com <artefato>.sha256 e <artefato>.sig ao lado, os três assets da release), sem baixá-lo; sha256, Ed25519 e versão continuam obrigatórios; troca o motor instalado mesmo com a atualização automática desligada\n" +
-  "     engine-kit ensure <motor> --de-arquivo <artefato.tgz> --dry-run [--json]   o plano do ensure conferindo o artefato local (sha256, Ed25519, versão) na pasta de conferência do cache do kit, apagada no fim; não troca a instalação, não religa daemon nem grava o trust.json; motor atestado é recusado\n" +
+  "     engine-kit ensure <motor> --de-arquivo <artefato.tgz> [--version <x.y.z>] [--registry-url <url>] [--atestado <bundle.json>] [--json]   instala do artefato local (com <artefato>.sha256 e <artefato>.sig ao lado, os três assets da release), sem baixá-lo; sha256, Ed25519 e versão continuam obrigatórios; troca o motor instalado mesmo com a atualização automática desligada; o motor atestado usa o bundle Sigstore de --atestado (default <artefato>.sigstore.json) no lugar do .sig, conferido sem rede\n" +
+  "     engine-kit ensure <motor> --de-arquivo <artefato.tgz> --dry-run [--json]   o plano do ensure conferindo o artefato local (sha256, Ed25519, versão) na pasta de conferência do cache do kit, apagada no fim; não troca a instalação, não religa daemon nem grava o trust.json; motor atestado sem bundle Sigstore é recusado\n" +
   "     engine-kit ensure --instalados [--dry-run] [--registry-url <url>] [--json] [--falhar-se-desatualizado]   atualiza, numa chamada, os motores instalados aqui (pin respeitado; self-managed e motor de outra plataforma ficam de fora); sem nomes, sem --version; com --dry-run, --falhar-se-desatualizado sai com 1 se algum teria plano diferente de reusar\n" +
   "     engine-kit ensure <motor> <motor>... [--registry-url <url>] [--json]   vários motores numa chamada; uma falha não esconde os outros (exit 1 se algum falhou; --json devolve { ok, engines })\n" +
   "     engine-kit pin <motor> [--version <x.y.z>] [--registry-url <url>]   fixa a versão instalada (ou instala e fixa x.y.z)\n" +
@@ -66,7 +66,7 @@ const USAGE = "uso: engine-kit ensure <motor> [--version <x.y.z>] [--registry-ur
   "     engine-kit unpin --todos --dry-run [--json]   lista quem soltaria e de qual versão (was), sem gravar; --json devolve { ok, engines }; --todos não combina com nomes de motores\n" +
   "     engine-kit fetch <motor|app> [--version <x.y.z>] [--dest <pasta>] [--registry-url <url>]   baixa e confere (sha256 + Ed25519) sem instalar\n" +
   "     engine-kit fetch <motor|app> --dry-run [--version <x.y.z>] [--dest <pasta>] [--registry-url <url>] [--json]   mostra o que o fetch baixaria (versão, nome do artefato, tamanho se o descritor informar, destino) sem baixar o artefato nem criar a pasta; as mesmas recusas do fetch que se sabem sem baixar o artefato (sem ver ACL de pasta no Windows); não vê o que só existe depois do download ou nos arquivos de assinatura (sha256 e .sig inacessíveis, versão divergente) nem o atestado Sigstore; vale também com --instalados e --de-export; não combina com --com-assinaturas\n" +
-  "     engine-kit fetch <motor> [<motor>...] --com-assinaturas [--dest <pasta>] [--registry-url <url>] [--json]   grava ao lado de cada .tgz conferido o <artefato>.sha256 e o <artefato>.sig da release (também conferidos), a pasta que o ensure <motor> --de-arquivo aceita; vários motores numa chamada, uma falha não esconde os outros (exit 1 se algum falhou)\n" +
+  "     engine-kit fetch <motor> [<motor>...] --com-assinaturas [--dest <pasta>] [--registry-url <url>] [--json]   grava ao lado de cada .tgz conferido o <artefato>.sha256 e o <artefato>.sig da release (também conferidos; no motor atestado, o <artefato>.sigstore.json no lugar do .sig), a pasta que o ensure <motor> --de-arquivo aceita; vários motores numa chamada, uma falha não esconde os outros (exit 1 se algum falhou)\n" +
   "     engine-kit fetch --instalados [--com-assinaturas] [--dest <pasta>] [--registry-url <url>] [--json]   espelho em lote: baixa e confere (sha256 + Ed25519) o artefato de cada motor instalado aqui (o conjunto do ensure --instalados: sem self-managed nem motor de outra plataforma), sem instalar nada; a versão é a do registry (ou o pin), mesmo com quarentena, updatePath ou ENGINE_KIT_NO_AUTO_UPDATE; envelope { ok, engines }, uma falha não esconde os outros (exit 1 se algum falhou); sem nomes, sem --version\n" +
   "     engine-kit fetch --de-export <documento> [--com-assinaturas] [--dest <pasta>] [--registry-url <url>] [--json]   o mesmo para cada motor do documento do export, na versão registrada nele; documento inválido é recusado inteiro; sem nomes, sem --version, não combina com --instalados\n" +
   "     (ensure, pin, fetch e stop aceitam --json: um objeto JSON no formato das linhas do doctor --json, também na falha)\n" +
@@ -93,7 +93,7 @@ const USAGE = "uso: engine-kit ensure <motor> [--version <x.y.z>] [--registry-ur
   "     engine-kit log <motor> [--json]              o fim do boot.log do motor (a saída da última subida feita pelo kit, em <home>/run/boot.log), sem o token do anúncio nem sequência longa que possa ser segredo; sem o arquivo diz que não há log; só lê, sem rede\n" +
   "     engine-kit export [arquivo]                  grava (ou imprime, sem arquivo) um JSON com, por motor instalado aqui, o nome, a versão instalada e o pin; nunca leva chave, assinatura, caminho, usuário nem máquina\n" +
   "     engine-kit export [arquivo] --formato cyclonedx   o inventário CycloneDX 1.6 dos motores instalados, com os arquivos de cada um e o SHA-256 (do registro da extração ou, sem ele, do disco); sem rede\n" +
-  "     engine-kit import <arquivo|-> [--de-pasta <espelho>] [--dry-run] [--permitir-rebaixar] [--registry-url <url>] [--json]   instala a versão registrada de cada motor do documento do export (sha256 + Ed25519 como no ensure) e fixa o que estava fixado; `-` lê o documento da entrada padrão (engine-kit export | engine-kit import -); --dry-run mostra só o plano; documento inválido é recusado inteiro, um motor recusado não impede os outros (exit 1 se algum falhou); --de-pasta restaura sem rede, de uma pasta do fetch --de-export <documento> --com-assinaturas (sha256 e Ed25519 conferidos, descritor do manifest embarcado; motor atestado é recusado; com --dry-run o plano confere os arquivos)\n" +
+  "     engine-kit import <arquivo|-> [--de-pasta <espelho>] [--dry-run] [--permitir-rebaixar] [--registry-url <url>] [--json]   instala a versão registrada de cada motor do documento do export (sha256 + Ed25519 como no ensure) e fixa o que estava fixado; `-` lê o documento da entrada padrão (engine-kit export | engine-kit import -); --dry-run mostra só o plano; documento inválido é recusado inteiro, um motor recusado não impede os outros (exit 1 se algum falhou); --de-pasta restaura sem rede, de uma pasta do fetch --de-export <documento> --com-assinaturas (sha256 e Ed25519 conferidos, descritor do manifest embarcado; motor atestado precisa do <artefato>.sigstore.json na pasta; com --dry-run o plano confere os arquivos)\n" +
   "     engine-kit completion <bash|zsh|powershell>  imprime o script de completion do shell (verbos, flags e motores), sem rede e sem gravar nada; ex.: eval \"$(engine-kit completion bash)\"\n" +
   "     engine-kit mcp                               servidor MCP (stdio) que não instala nem fixa nada: engine_list, engine_history, engine_check, engine_path, engine_url, engine_trust, engine_doctor, engine_info, engine_versions, engine_export, engine_report e, com rede, engine_plan, engine_fetch_plan (o plano do fetch --dry-run) e engine_check com rede:true (atualizam só o cache do descritor); não atualiza o kit\n" +
   "     engine-kit doctor [--fix|--json|--verify] [--engine <motor>] [--local] [--registry-url <url>]   diagnostica os motores instalados (--fix instala o que falta e atualiza o que está velho)\n" +
@@ -111,14 +111,14 @@ const VERBS = ["ensure", "pin", "unpin", "fetch", "stop", "doctor", "list", "his
 const NOME_OPCIONAL = ["doctor", "list", "history", "trust", "export", "mcp", "lock"];
 const [cmd, name] = args;
 const nomeOpcional = name?.startsWith("-") ? undefined : name;
-const COM_VALOR = ["--formato", "--version", "--registry-url", "--dest", "--engine", "--de", "--de-arquivo", "--de-export", "--de-pasta", "--retry"];
+const COM_VALOR = ["--formato", "--version", "--registry-url", "--dest", "--engine", "--de", "--de-arquivo", "--de-export", "--de-pasta", "--retry", "--atestado"];
 const deManifesto = cmd === "ensure" && name === "--de";
 const instalados = (cmd === "ensure" || cmd === "pin" || cmd === "fetch") && name === "--instalados";
 const deExport = cmd === "fetch" && name === "--de-export";
 const todos = cmd === "unpin" && name === "--todos";
 const checkLock = cmd === "check" && args.includes("--lock");
 const FLAGS = {
-  ensure: ["--version", "--registry-url", "--register", "--unregister", "--json", "--de", "--dry-run", "--instalados", "--de-arquivo", "--retry", "--falhar-se-desatualizado"],
+  ensure: ["--version", "--registry-url", "--register", "--unregister", "--json", "--de", "--dry-run", "--instalados", "--de-arquivo", "--retry", "--falhar-se-desatualizado", "--atestado"],
   pin: ["--version", "--registry-url", "--json", "--retry", "--dry-run", "--instalados"],
   unpin: ["--todos", "--dry-run", "--json"],
   fetch: ["--version", "--registry-url", "--dest", "--json", "--retry", "--com-assinaturas", "--instalados", "--de-export", "--dry-run"],
@@ -204,7 +204,7 @@ const done = (verb, r, text) => {
 };
 const avisoCache = (r, nome = name) => {if (r.staleCache) console.log(`aviso: registry inacessível; ${nome} usou o descritor em cache vencido`);};
 const avisosDoPlano = (r) => {for (const w of r.warns ?? []) console.log(`aviso: ${w}`);};
-const semValor = ["--formato", "--dest", "--registry-url", "--engine", "--de", "--de-arquivo", "--de-export", "--de-pasta"].find((f) => args.includes(f) && (flag(f) ?? "-").startsWith("-"));
+const semValor = ["--formato", "--dest", "--registry-url", "--engine", "--de", "--de-arquivo", "--de-export", "--de-pasta", "--atestado"].find((f) => args.includes(f) && (flag(f) ?? "-").startsWith("-"));
 
 if (cmd === "--help" || cmd === "-h") console.log(USAGE); else if (VERBS.includes(cmd) && args.includes("--todos") && !(todos && args.slice(2).every((a) => ["--dry-run", "--json"].includes(a)))) {
   console.error(cmd === "unpin" ? "--todos não combina com nomes de motores nem com outras opções além de --dry-run e --json: engine-kit unpin --todos [--dry-run [--json]]" : "--todos só vale para `engine-kit unpin --todos` (com --dry-run, só o plano)");
@@ -232,6 +232,9 @@ if (cmd === "--help" || cmd === "-h") console.log(USAGE); else if (VERBS.include
   process.exitCode = 1;
 } else if (args.includes("--de-arquivo") && (motores.length !== 1 || deManifesto || instalados || ["--register", "--unregister"].some((f) => args.includes(f)))) {
   console.error("--de-arquivo vale para um motor só e não combina com --instalados, --de, --register nem --unregister: engine-kit ensure <motor> --de-arquivo <artefato.tgz> [--version <x.y.z>] [--registry-url <url>] [--json]");
+  process.exitCode = 1;
+} else if (args.includes("--atestado") && !args.includes("--de-arquivo")) {
+  console.error("--atestado só vale com --de-arquivo: engine-kit ensure <motor> --de-arquivo <artefato.tgz> [--atestado <bundle.json>]");
   process.exitCode = 1;
 } else if (lista && !lista.ok) {
   console.error(`FALHOU ${cmd} --instalados: ${lista.reason}`);
@@ -482,7 +485,7 @@ if (cmd === "--help" || cmd === "-h") console.log(USAGE); else if (VERBS.include
   } else {
     const autoUpdate = autoUpdateEnabled();
     const arquivo = flag("--de-arquivo"), pedido = {version: flag("--version"), registryUrl: flag("--registry-url"), autoUpdate, dryRun, log};
-    const r = arquivo ? await (dryRun ? planoDeArquivo(name, fetcherDeArquivo(arquivo), pedido) : ensureDeArquivo(name, arquivo, pedido)) : await ensureCommand(name, pedido);
+    const atestado = flag("--atestado"), r = arquivo ? await (dryRun ? planoDeArquivo(name, fetcherDeArquivo(arquivo, atestado), pedido) : ensureDeArquivo(name, arquivo, {...pedido, atestado})) : await ensureCommand(name, pedido);
     if (falharSeDesatualizado && r.plan !== "reusar") process.exitCode = 1;
     if (asJson) done("ensure", r);
     else if (r.ok && r.dryRun) {console.log(`PLANO ${name}: ${planoEm(r)}`); avisoCache(r); avisosDoPlano(r);}

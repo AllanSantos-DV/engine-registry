@@ -39,14 +39,14 @@ async function reservarPasta(name) {
  * Plano do `ensure` de um motor cujo artefato sai do disco. Depois do plano do `ensureCommand({dryRun})` (mesmas recusas), o `fetchCommand` confere sha256, assinatura Ed25519 e
  * versão do artefato na pasta de conferência do motor, com uma cópia do `trust.json` e um cache de extração próprios; tudo é apagado no fim, e a instalação, o histórico e o `trust.json` reais não mudam.
  * Caminho inexistente é recusado antes de qualquer plano, inclusive em `reusar`. Plano que não lê o arquivo (`reusar`, `manter`: a execução real também não o lê) volta com `conferido:false`, sem conferir nada.
- * Motor atestado é recusado como no `ensure --de-arquivo`. Nunca lança.
+ * Motor atestado precisa do bundle Sigstore em disco, como no `ensure --de-arquivo`. Nunca lança.
  * @param {string} name motor.
  * @param {Function} fetcher `fetcherDeArquivo` ou `fetcherDePasta`.
  * @param {object=} opts as do `ensureCommand`, menos `fetcher`.
  * @returns {Promise<{ok:true, dryRun:true, plan:string, conferido:boolean} | {ok:false, reason:string}>}
  */
 export async function planoDeArquivo(name, fetcher, opts = {}) {
-  const recusa = recusaOrigem(fetcher) ?? recusaAtestado(name, opts); if (recusa) return recusa;
+  const recusa = recusaOrigem(fetcher) ?? await recusaAtestado(name, opts, fetcher); if (recusa) return recusa;
   const plano = await ensureCommand(name, {...opts, fetcher, dryRun: true, autoUpdate: true, quarentena: false}); if (!plano.ok) return plano;
   if (!/^(instalar|atualizar)$/.test(plano.plan)) return {...plano, conferido: false};
   const antes = {ENGINE_KIT_HOME: process.env.ENGINE_KIT_HOME, LOCALAPPDATA: process.env.LOCALAPPDATA};

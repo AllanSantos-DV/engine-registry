@@ -12,7 +12,7 @@ import {accessSync, closeSync, createReadStream, existsSync, fstatSync, lstatSyn
 import {createHash, randomUUID} from "node:crypto";
 import {basename, dirname, join, resolve as absoluto} from "node:path";
 import {verifyAppRelease, findApp, appAssetUrls} from "./app-release.mjs";
-import {embarcado, pinFor} from "./ensure.mjs";
+import {embarcado, pinFor, comPolitica, ATESTADOS} from "./ensure.mjs";
 import {verifyRoot} from "./diagnose.mjs";
 export {verifyRoot};
 
@@ -79,22 +79,32 @@ export async function versaoDivergente(arquivo, engine) {
   return got === engine.version ? null : `${engine.name}: o artefato diz v${got ?? "? (versão ausente/ilegível)"} e o registry pede v${engine.version} → ABORT (arquivo removido)`;
 }
 
+/** O primeiro bundle da resposta da API que passa sozinho na conferência do `provision`: é o que o `--de-arquivo` vai reler. Lança se nenhum passa. */
+const bundleQueConfere = async (engine, arquivo, resposta, publicKey) => {
+  const digest = await digestDe(arquivo);
+  for (const a of JSON.parse(resposta).attestations) {
+    const so = async () => JSON.stringify({attestations: [a]});
+    if ((await verifyAuthenticity(engine, digest, {fetcher: so, trustedKeys: {[engine.name]: publicKey}, log: () => {}})).ok) return a.bundle;
+  }
+  throw new Error(`${engine.name}: nenhum atestado da resposta confere de novo, não gravo o bundle`);
+};
+
 /**
  * Confere os sidecars contra o artefato já gravado e os grava ao lado dele, `<arquivo>.sha256` e `<arquivo>.sig`; o `fetch` chama com o artefato ainda no staging, de onde tudo segue junto para o destino.
  * A conferência é a do `provision`: o sha256 do sidecar é o hash do artefato gravado e a assinatura Ed25519 confere, sobre esse hash, com a chave dada.
  * Falha apaga o que gravou. Nunca lança.
  * @param {string} arquivo artefato.
- * Motor atestado (o artefato já passou pelo atestado Sigstore e o `provision` não busca o .sig): `atestado:true` grava só o .sha256.
- * @param {{sha256:Buffer|string, sig?:Buffer|string, publicKey?:string, algorithm?:string, atestado?:boolean}} sidecars os bytes dos sidecars e a chave do manifest embarcado; `sig` e `publicKey` só são dispensados com `atestado`.
+ * Motor atestado (o artefato já passou pelo atestado Sigstore e o `provision` não busca o .sig): `atestado:true` grava o .sha256 e, com `bundle`, o `<arquivo>.sigstore.json`.
+ * @param {{sha256:Buffer|string, sig?:Buffer|string, publicKey?:string, algorithm?:string, atestado?:boolean, bundle?:object}} sidecars os bytes dos sidecars e a chave do manifest embarcado; `sig` e `publicKey` só são dispensados com `atestado`.
  * @returns {Promise<{ok:true, paths:string[]} | {ok:false, reason:string}>} `paths` = o .sha256 e, fora do `atestado`, o .sig gravados.
  */
-export async function salvarSidecars(arquivo, {sha256, sig, publicKey, algorithm = DEFAULT_ALGORITHM, atestado = false}) {
+export async function salvarSidecars(arquivo, {sha256, sig, publicKey, algorithm = DEFAULT_ALGORITHM, atestado = false, bundle}) {
   let digest;
   try {digest = await digestDe(arquivo);} catch (e) {return ko(`não consegui ler ${arquivo}: ${e.message}`);}
   const dito = String(sha256).trim().split(/\s+/)[0].toLowerCase();
   if (dito !== digest.toString("hex")) return ko(`sidecar .sha256 (${dito.slice(0, 12)}…) não é o hash do artefato gravado → ABORT`);
   if (!atestado) {const v = verifyDigest(digest, sig, publicKey, {algorithm}); if (!v.ok) {return v;}}
-  const gravar = [[`${arquivo}.sha256`, sha256], ...(atestado ? [] : [[`${arquivo}.sig`, sig]])];
+  const gravar = [[`${arquivo}.sha256`, sha256], ...(atestado ? [] : [[`${arquivo}.sig`, sig]]), ...(bundle ? [[`${arquivo}.sigstore.json`, JSON.stringify(bundle)]] : [])];
   try {for (const [p, bytes] of gravar) writeFileSync(p, bytes);}
   catch (e) {for (const [p] of gravar) dropFile(p); return ko(`não consegui gravar os sidecars: ${e.message}`);}
   return {ok: true, paths: gravar.map(([p]) => p)};
@@ -112,7 +122,7 @@ export async function salvarSidecars(arquivo, {sha256, sig, publicKey, algorithm
  * @param {Function=} opts.appGet download injetável do app (testes).
  * @param {boolean=} opts.soMotor recusa o que não é motor do manifest embarcado (o app que um documento do `export` citasse).
  * @param {boolean=} opts.dryRun só planeja: resolve o descritor como o fetch, repete as recusas do `fetchArtifact` (`fetchRefusal`, a pasta de destino que não se poderia criar, conferida sem criá-la, e as de autenticidade que se sabem sem baixar: `verifyAuthenticity` com `plano`; o atestado Sigstore só é conferido no fetch real, com o artefato baixado) e devolve `{ ok, dryRun, plan:"baixar", kind, version, files:{name, path, size}[] }` sem baixar o artefato nem criar a pasta de destino (consulta o registry e atualiza o cache do descritor); `size` só vem de `install.size` do descritor do motor, senão null.
- * @param {boolean=} opts.comAssinaturas só motor: grava também `<artefato>.sha256` e `<artefato>.sig`, os que foram conferidos (`salvarSidecars`); o motor atestado não tem .sig e grava só o .sha256, e os lista em `files` com `sidecar`.
+ * @param {boolean=} opts.comAssinaturas só motor: grava também `<artefato>.sha256` e `<artefato>.sig`, os que foram conferidos (`salvarSidecars`); o motor atestado não tem .sig e grava o .sha256 e o `<artefato>.sigstore.json` que conferiu, e os lista em `files` com `sidecar`.
  * @returns {Promise<{ok:true, kind:"engine"|"app", version:string, files:{path:string, signed?:boolean, sidecar?:string}[]} | {ok:false, reason:string}>}
  */
 export async function fetchCommand(name, {version, registryUrl, destDir = process.cwd(), bundled, manifest, fetcher, appGet, comAssinaturas = false, soMotor = false, dryRun = false, log = () => {}} = {}) {
@@ -131,15 +141,16 @@ export async function fetchCommand(name, {version, registryUrl, destDir = proces
     if (!r.ok) return ko(r.reason);
     const previa = fetchRefusal(r.engine, destDir); if (previa) return previa;
     if (dryRun) {const recusa = mkdirRefusal(destDir, r.engine, mkdirSemCriar); if (recusa) {return recusa;} let auth; try {auth = await verifyAuthenticity(r.engine, null, {plano: true, trustedKeys: {[name]: publicKey}});} catch (e) {auth = ko(`${name}: ${e.message}`);} if (!auth.ok) {return auth;} return {ok: true, dryRun: true, plan: "baixar", kind: "engine", version: r.engine.version, files: [{name: r.engine.assetName, path: join(destDir, r.engine.assetName), size: Number.isSafeInteger(r.engine.install.size) && r.engine.install.size >= 0 ? r.engine.install.size : null}], ...(r.engine.staleCache ? {staleCache: true} : {})};}
-    const vistos = {}, guarda = async (url, ...resto) => {const bytes = await (fetcher ?? fetchBuf)(url, ...resto); if (url === r.engine.checksumUrl || url === r.engine.signatureUrl) {vistos[url] = bytes;} return bytes;};
+    const vistos = {}, guarda = async (url, ...resto) => {const bytes = await (fetcher ?? fetchBuf)(url, ...resto); if (url === r.engine.checksumUrl || url === r.engine.signatureUrl) {vistos[url] = bytes;} if (ATESTADOS.test(url)) {vistos.atestados = bytes;} return bytes;};
     return emStage(destDir, `${name}: `, log, async (stage) => {
-      const f = await fetchArtifact(r.engine, {log, destDir: stage, trustedKeys: {[name]: publicKey}, ...(comAssinaturas ? {fetcher: guarda} : fetcher ? {fetcher} : {})});
+      const engine = comPolitica(r.engine, fetcher, pinned, registryUrl), f = await fetchArtifact(engine, {log, destDir: stage, trustedKeys: {[name]: publicKey}, ...(comAssinaturas ? {fetcher: guarda} : fetcher ? {fetcher} : {})});
       if (!f.ok) return f;
       const dif = await versaoDivergente(f.path, r.engine), files = [{path: f.path, signed: f.signed, ...(f.attested ? {attested: true} : {})}];
       if (dif) return ko(dif);
-      const s = comAssinaturas && await salvarSidecars(f.path, {sha256: vistos[r.engine.checksumUrl], sig: vistos[r.engine.signatureUrl], publicKey: r.engine.install?.publicKey ?? publicKey, algorithm: r.engine.install?.signatureAlgorithm, atestado: f.attested === true});
+      const bundle = comAssinaturas && f.attested ? await bundleQueConfere(engine, f.path, vistos.atestados, publicKey) : undefined;
+      const s = comAssinaturas && await salvarSidecars(f.path, {sha256: vistos[r.engine.checksumUrl], sig: vistos[r.engine.signatureUrl], publicKey: r.engine.install?.publicKey ?? publicKey, algorithm: r.engine.install?.signatureAlgorithm, atestado: f.attested === true, bundle});
       if (s && !s.ok) return ko(`${name}: ${s.reason}`);
-      return {ok: true, kind: "engine", version: f.version, files: files.concat(s ? s.paths.map((path) => ({path, sidecar: path.endsWith(".sig") ? "sig" : "sha256"})) : []), ...(r.engine.staleCache ? {staleCache: true} : {})};
+      return {ok: true, kind: "engine", version: f.version, files: files.concat(s ? s.paths.map((path) => ({path, sidecar: path.endsWith(".sig") ? "sig" : path.endsWith(".sigstore.json") ? "sigstore" : "sha256"})) : []), ...(r.engine.staleCache ? {staleCache: true} : {})};
     });
   }
 

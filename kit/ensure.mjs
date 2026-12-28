@@ -140,22 +140,40 @@ export const planoEm = (r) => {const plano = ({
   desligar: `desligaria o daemon vivo${r.pid ? ` (pid ${r.pid})` : ""}`, "nada-vivo": "nada vivo para desligar", soltar: `soltaria o pin v${r.was}`, "sem-pin": "nada a soltar: não está fixado",
 })[r.plan]; return plano && plano + (r.religaria ? "; derrubaria e religaria o daemon vivo" : "") + (r.conferido ? "; artefato local conferido (sha256, assinatura, versão)" : r.conferido === false ? "; o arquivo não seria lido" : "");};
 
+/** A consulta que o `provision` faz à API de atestados do GitHub. */
+export const ATESTADOS = /\/attestations\/sha256:[0-9a-f]+$/;
+
+/** A resposta da API montada do bundle em disco: a conferência do `provision` é a mesma, sem rede. */
+const respostaDaApi = (bundle) => {try {return Buffer.from(JSON.stringify({attestations: [{bundle: JSON.parse(readFileSync(bundle, "utf8"))}]}));} catch (e) {throw new Error(`${bundle}: ${e.message}`);}};
+
 /**
  * Fetcher de `ensureDeArquivo`: o artefato e os sidecars `<tgz>.sha256` e `<tgz>.sig` (os três assets da release) saem do disco,
  * em vez da rede. A conferência de sha256, assinatura e versão é a de sempre: sidecar ausente é ABORT, nunca instalação sem prova.
  * @param {string} tgz caminho do artefato.
- * @returns {Function} no formato `fetcher(url, timeoutMs, { stream })` do `provision`, com `origem: ["--de-arquivo", tgz]` para o `recusaOrigem`.
+ * @param {string=} atestado bundle Sigstore do motor atestado (default: `<tgz>.sigstore.json`).
+ * @returns {Function} no formato `fetcher(url, timeoutMs, { stream })` do `provision`, com `origem: ["--de-arquivo", tgz]` para o `recusaOrigem` e `bundleDe` para o `recusaAtestado`.
  */
-export const fetcherDeArquivo = (tgz) => Object.assign(async (url, _prazo, {stream} = {}) => {
-  const arquivo = /\.sha256$/.test(url) ? `${tgz}.sha256` : /\.sig$/.test(url) ? `${tgz}.sig` : tgz;
-  return stream ? createReadStream(arquivo) : readFileSync(arquivo);
-}, {origem: ["--de-arquivo", tgz]});
+export const fetcherDeArquivo = (tgz, atestado) => {
+  const bundle = atestado ?? `${tgz}.sigstore.json`;
+  return Object.assign(async (url, _prazo, {stream} = {}) => {
+    if (ATESTADOS.test(url)) return respostaDaApi(bundle);
+    const arquivo = /\.sha256$/.test(url) ? `${tgz}.sha256` : /\.sig$/.test(url) ? `${tgz}.sig` : tgz;
+    return stream ? createReadStream(arquivo) : readFileSync(arquivo);
+  }, {origem: ["--de-arquivo", tgz], bundleDe: () => bundle, atestado});
+};
 
 /**
  * Fetcher de `import --de-pasta`: o `fetcherDeArquivo` com o artefato achado em `pasta` pelo nome do asset na URL (a pasta do `fetch --com-assinaturas`).
- * @param {string} pasta espelho com os `.tgz`, os `.sha256` e os `.sig`.
+ * A consulta de atestados não traz o nome do asset: vale o do último download.
+ * @param {string} pasta espelho com os `.tgz`, os `.sha256`, os `.sig` e os `.sigstore.json`.
  */
-export const fetcherDePasta = (pasta) => Object.assign((url, ...resto) => fetcherDeArquivo(join(pasta, basename(url).replace(/\.(sha256|sig)$/, "")))(url, ...resto), {origem: ["--de-pasta", pasta]});
+export const fetcherDePasta = (pasta) => {
+  let artefato;
+  return Object.assign((url, ...resto) => {
+    if (!ATESTADOS.test(url)) artefato = join(pasta, basename(url).replace(/\.(sha256|sig)$/, ""));
+    return fetcherDeArquivo(artefato)(url, ...resto);
+  }, {origem: ["--de-pasta", pasta], bundleDe: (asset) => join(pasta, `${asset}.sigstore.json`)});
+};
 
 /**
  * Recusa o caminho de um fetcher de disco que não existe ou é do tipo errado (`--de-arquivo` pede arquivo, `--de-pasta` pede pasta), mesmo quando o plano é reusar. Confere só o tipo: o conteúdo de um motor reusado segue sem ser lido.
@@ -176,24 +194,35 @@ export const recusaOrigemNoHome = ({origem} = {}, {name, homeDir, assetName, ins
 export const logDeDisco = (log = () => {}, de) => (m) => log(m.replace(/baixando \S+/, `lendo ${de} (sem baixar)`));
 
 /**
- * Recusa do motor atestado (`install.attestation` no manifest embarcado, registry público) nas origens locais: o atestado Sigstore sai da API do GitHub pelo sha256 do artefato, não do arquivo.
- * @returns {{ok:false, reason:string}|null}
+ * Motor atestado (`install.attestation` no manifest embarcado, registry público) só instala de disco com o bundle Sigstore: o de `--atestado` ou o `<artefato>.sigstore.json` ao lado.
+ * Sem ele a recusa vem antes de qualquer plano; a conferência do bundle é a do `provision`.
+ * @param {string} name motor.
+ * @param {object} opts as do `ensureCommand`.
+ * @param {Function} fetcher `fetcherDeArquivo` ou `fetcherDePasta`.
+ * @returns {Promise<{ok:false, reason:string}|null>}
  */
-export const recusaAtestado = (name, {registryUrl, bundled} = {}) => {
-  const politica = !registryUrl && embarcado(bundled).local?.engines?.find((e) => e.name === name)?.install?.attestation;
-  return politica ? {ok: false, reason: `${name}: motor atestado não instala de arquivo: o atestado vem da API do GitHub (${politica.repositorio}), não do arquivo → rode ensure sem --de-arquivo`} : null;
+export const recusaAtestado = async (name, {version, registryUrl, bundled, manifest} = {}, {atestado, bundleDe}) => {
+  const local = embarcado(bundled).local, politica = !registryUrl && local?.engines?.find((e) => e.name === name)?.install?.attestation;
+  if (atestado && !politica) return {ok: false, reason: `${name}: --atestado não se aplica: o kit não exige atestado deste motor${registryUrl ? " com --registry-url" : ""}`};
+  if (atestado && !existsSync(atestado)) return {ok: false, reason: `--atestado: ${atestado} não existe`};
+  if (!politica) return null;
+  const {engine} = await resolve(name, {version, manifest: manifest ?? local});
+  return existsSync(bundleDe(engine?.assetName)) ? null : {ok: false, reason: `${name}: motor atestado não instala de arquivo: o atestado vem da API do GitHub (${politica.repositorio}), não do arquivo → rode ensure sem --de-arquivo`};
 };
+
+/** O descritor de um manifest injetado não é `publicRegistry`; do disco, a política de atestado embarcada vale assim mesmo. */
+export const comPolitica = (engine, {origem} = {}, embarcada, registryUrl) => origem && embarcada.install?.attestation && !registryUrl ? {...engine, publicRegistry: true} : engine;
 
 /**
  * `engine-kit ensure <motor> --de-arquivo <tgz>`: o `ensureCommand` com o artefato lido do disco. O arquivo foi pedido, então troca o motor instalado mesmo com a
- * atualização automática desligada. Mesmas opções do `ensureCommand`, menos `fetcher` e `autoUpdate`. Motor atestado (`install.attestation` no manifest embarcado, registry público) é recusado:
- * o atestado Sigstore sai da API do GitHub pelo sha256 do artefato, não do arquivo.
+ * atualização automática desligada. Mesmas opções do `ensureCommand`, menos `fetcher` e `autoUpdate`, mais `atestado`. Motor atestado instala com o bundle Sigstore
+ * em disco, conferido sem rede pela política do manifest embarcado (`recusaAtestado`).
  * @param {string} name motor.
- * @param {string} tgz artefato, com `<tgz>.sha256` e `<tgz>.sig` ao lado.
+ * @param {string} tgz artefato, com `<tgz>.sha256` e `<tgz>.sig` (ou, no motor atestado, `<tgz>.sigstore.json`) ao lado.
  */
-export const ensureDeArquivo = async (name, tgz, {log = () => {}, ...opts} = {}) => {
-  const fetcher = fetcherDeArquivo(tgz);
-  return recusaOrigem(fetcher) ?? recusaAtestado(name, opts) ?? ensureCommand(name, {...opts, autoUpdate: true, quarentena: false, fetcher, log: logDeDisco(log, tgz)});
+export const ensureDeArquivo = async (name, tgz, {atestado, log = () => {}, ...opts} = {}) => {
+  const fetcher = fetcherDeArquivo(tgz, atestado);
+  return recusaOrigem(fetcher) ?? await recusaAtestado(name, opts, fetcher) ?? ensureCommand(name, {...opts, autoUpdate: true, quarentena: false, fetcher, log: logDeDisco(log, tgz)});
 };
 
 /**
@@ -280,7 +309,7 @@ export async function ensureCommand(name, {version, registryUrl, bundled, manife
   }
 
   const rel = religador(engine, {log, ...(religarPrazoMs ? {prazoMs: religarPrazoMs} : {})});
-  const p = await provision(r.engine, {
+  const p = await provision(comPolitica(r.engine, fetcher, pinned, registryUrl), {
     log,
     trustedKeys: {[name]: publicKey},
     allowDowngrade: Boolean(version),

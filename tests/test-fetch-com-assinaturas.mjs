@@ -217,7 +217,7 @@ console.log("\n== chave rotacionada pelo registry ==");
   check("com a rotação assinada pela chave embarcada, o fetch --com-assinaturas confere os sidecars com a chave rotacionada", r.ok === true && JSON.stringify(lista(d)) === JSON.stringify(["sig-rot.tgz", "sig-rot.tgz.sha256", "sig-rot.tgz.sig"]), JSON.stringify([r, lista(d)]));
 }
 
-console.log("\n== motor atestado (política no manifest embarcado): sem .sig, o artefato conferido fica só com o .sha256 ==");
+console.log("\n== motor atestado (política no manifest embarcado): sem .sig, o artefato conferido fica com o .sha256 e o bundle ==");
 {
   const { ID, atestado, novaPki, sha256hex } = await import("./_sigstore-sintetico.mjs");
   const pki = novaPki();
@@ -235,13 +235,13 @@ console.log("\n== motor atestado (política no manifest embarcado): sem .sig, o 
   const d = pasta("att");
   const r = cli("fetch", "att-a", "--com-assinaturas", "--dest", d);
   check("exit 0 e o texto diz atestado conferido e sha256 conferido", r.status === 0 && /atestado Sigstore conferido/.test(r.stdout) && /sha256 conferido contra o artefato/.test(r.stdout), r.stdout + r.stderr);
-  check("o artefato conferido não é apagado e a pasta tem só ele e o .sha256 (não há .sig a gravar)", JSON.stringify(lista(d)) === JSON.stringify(["att-a.tgz", "att-a.tgz.sha256"]), lista(d).join(", ") + r.stderr);
-  check("os dois arquivos são byte a byte os da release", ler(join(d, "att-a.tgz")).equals(a.tgz) && ler(join(d, "att-a.tgz.sha256")).equals(a.sha256));
+  check("o artefato conferido não é apagado e a pasta tem só ele, o .sha256 e o bundle (não há .sig a gravar)", JSON.stringify(lista(d)) === JSON.stringify(["att-a.tgz", "att-a.tgz.sha256", "att-a.tgz.sigstore.json"]), lista(d).join(", ") + r.stderr);
+  check("o artefato e o .sha256 são byte a byte os da release", ler(join(d, "att-a.tgz")).equals(a.tgz) && ler(join(d, "att-a.tgz.sha256")).equals(a.sha256));
 
   const dj = pasta("att");
   const rj = cli("fetch", "att-a", "--com-assinaturas", "--json", "--dest", dj);
   const j = (() => { try { return JSON.parse(rj.stdout); } catch { return null; } })();
-  check("--json: BAIXADO com o artefato atestado e o sidecar sha256, sem entrada de .sig", rj.status === 0 && j?.state === "BAIXADO" && j.files?.length === 2 && j.files[0].attested === true && j.files[1].sidecar === "sha256" && basename(j.files[1].path) === "att-a.tgz.sha256", rj.stdout + rj.stderr);
+  check("--json: BAIXADO com o artefato atestado e os sidecars sha256 e sigstore, sem entrada de .sig", rj.status === 0 && j?.state === "BAIXADO" && j.files?.length === 3 && j.files[2].sidecar === "sigstore" && j.files[0].attested === true && j.files[1].sidecar === "sha256" && basename(j.files[1].path) === "att-a.tgz.sha256", rj.stdout + rj.stderr);
 }
 
 rmSync(RUN, { recursive: true, force: true });
