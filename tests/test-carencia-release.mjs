@@ -128,6 +128,7 @@ console.log("\n== MCP: engine_plan não consulta o GitHub ==");
   globalThis.fetch = semRegistry;
   const c = json(conf.result?.content?.[0]?.text);
   check("engine_check com rede compara com o registry sem consultar a data da release", github() === semData && c?.engines?.[0]?.registry === "1.1.0", JSON.stringify([c, consultas.slice(-3)]));
+  check("com a carência segurando a instalada, o engine_check não promete o ensure --de sem ressalva", /ensure --de instala, se a carência ou a quarentena deixar/.test(c?.engines?.[0]?.detail), c?.engines?.[0]?.detail);
   for (const n of ["mcp-velho", "mcp-recente"]) await ensure(n, { dryRun: true });
   const antes = consultas.length, v = await plano({ engine: "mcp-velho" }), r = await plano({ engine: "mcp-recente" });
   check("com a data em disco vencida o plano é atualizar, sem ir à rede", v?.plan === "atualizar" && consultas.length === antes, JSON.stringify([v, consultas.slice(antes)]));
