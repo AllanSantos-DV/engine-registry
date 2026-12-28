@@ -19,8 +19,12 @@ Os daemons falsos respondiam `/health` sem credencial. O teste da sonda listava 
 - `kit/diagnose.mjs` (`lifeOf`): 401 é `VIVO`. O `probeHealth` não muda, porque decide o reaproveitamento de daemon no `ensureEngine`.
 - O kit não envia o token de serviço do motor no `/health`.
 
-## Limite
+- `stop --dry-run` (verbo novo nesta versão) usava só o `urlCommand`, que não reconhece 401, e diria "nada vivo" para um motor que o `stop` desliga. Passa a consultar o `lifeOf`.
 
-Um listener alheio que responda 401 recebe o token de desligamento, como já recebia o que respondesse 200. O token só é enviado com o pid do anúncio vivo.
+## Limites
 
-Prova: `tests/test-shutdown-confirma-o-motor.mjs`, três casos de 401 vermelhos antes e verdes depois.
+- Um listener alheio que responda 401 recebe o pedido de desligamento com o token, como já recebia o que respondesse 200. O token só é enviado com o pid do anúncio vivo. A 0.2.22 o enviava a qualquer listener.
+- `discover` (cliente), `url` e `engine_url` continuam reconhecendo só 200 e 503: quem usa o daemon não o adota sem o health aberto.
+- Um daemon religável que respondesse 401 seria desligado e o que sobe não seria reconhecido, igual à 0.2.22. Nenhum motor religável do registry pede autenticação no health; o README passa a dizer o requisito.
+
+Prova: `tests/test-shutdown-confirma-o-motor.mjs` (três casos de 401) e `tests/test-dry-run-stop-unpin-trust.mjs` (o plano do daemon protegido), vermelhos antes e verdes depois.

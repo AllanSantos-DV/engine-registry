@@ -13,7 +13,7 @@ import {readFileSync, existsSync, createReadStream, statSync, realpathSync} from
 import {resolve, fill, target, expandHome, platformReason, DEFAULT_REGISTRY_URL} from "./resolve.mjs"; export {platformReason};
 import {provision, installedVersion, satisfiesPin, atestadoDe, fetchBuf} from "./provision.mjs";
 import {shutdown, stopEngine, readRuntime, readFreshRuntime} from "./lifecycle.mjs"; import {pinOf, setPin, rollbackReason} from "./trust.mjs";
-export {firstContactKeys} from "./trust.mjs"; import {pointerOf, quarantineOf, quarantineWarn, alive, foraDoManifest} from "./diagnose.mjs";
+export {firstContactKeys} from "./trust.mjs"; import {pointerOf, quarantineOf, quarantineWarn, alive, foraDoManifest, lifeOf} from "./diagnose.mjs";
 import {checkCommand, historyCommand, urlCommand, satisfiesRange} from "./inspect.mjs"; import {religador, vivoParaReligar, aposReligar} from "./religar.mjs";
 import {horasDeCarencia, motivoDeCarencia} from "./carencia.mjs";
 import {registrarArtefato} from "./artefatos.mjs";
@@ -452,7 +452,7 @@ export async function rollbackCommand(name, {bundled, ...opts} = {}) {
  * `engine-kit stop <motor>`: desliga o motor pelo `shutdownPath` que o registry declara, o mesmo pedido que o kit faz antes
  * de trocar a instalação. Motor sem `shutdownPath` é recusado com o motivo: o kit não adivinha como desligar. Nunca lança.
  * Com `dryRun` resolve o descritor como o stop de verdade e só diz o que faria, sem chamar o shutdown nem levar o token: `{ ok:true, dryRun:true, plan, kind, pid?, version? }`
- * com `plan` = desligar (daemon vivo, pelo mesmo critério do `shutdown` mais o `/health` do `urlCommand`) ou nada-vivo; as recusas são as mesmas.
+ * com `plan` = desligar (daemon vivo, pelo mesmo critério do `shutdown` mais o `/health`: 200, 503 ou 401) ou nada-vivo; as recusas são as mesmas.
  * @returns {Promise<{ok:true, stopped:boolean} | {ok:false, reason:string}>} `stopped:false` = nada vivo para desligar.
  */
 export async function stopCommand(name, {registryUrl, bundled, manifest, dryRun = false, log = () => {}} = {}) {
@@ -462,6 +462,6 @@ export async function stopCommand(name, {registryUrl, bundled, manifest, dryRun 
   const r = await resolve(name, {registryUrl, refresh: true, ...(manifest ? {manifest} : {})}); if (!r.ok) return r;
   const resolvido = {manifest: {engines: [r.engine]}}; if (!r.engine.runtime?.shutdownPath) return stopEngine(name, resolvido);
   const rt = readRuntime(r.engine);
-  const u = rt?.port && (rt.pid ? alive(rt.pid) : readFreshRuntime(r.engine)) ? await urlCommand(name, resolvido) : {ok: false};
-  return {ok: true, dryRun: true, plan: u.ok ? "desligar" : "nada-vivo", kind: r.engine.kind, ...(u.ok ? {...(u.pid ? {pid: u.pid} : {}), ...(u.version ? {version: u.version} : {})} : {}), ...(r.engine.staleCache ? {staleCache: true} : {})};
+  const vivo = rt?.port && (rt.pid ? alive(rt.pid) : readFreshRuntime(r.engine)), u = vivo ? await urlCommand(name, resolvido) : {}; const p = u.ok ? u : vivo && (await lifeOf(r.engine)).state === "VIVO" ? rt : null;
+  return {ok: true, dryRun: true, plan: p ? "desligar" : "nada-vivo", kind: r.engine.kind, ...(p?.pid && {pid: p.pid}), ...(p?.version && {version: p.version}), ...(r.engine.staleCache ? {staleCache: true} : {})};
 }

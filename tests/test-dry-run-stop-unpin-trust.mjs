@@ -38,15 +38,15 @@ const lido = (f) => (existsSync(f) ? readFileSync(f, "utf8") : null);
 
 const { shutdownPath: _semDesligar, ...RUNTIME_SEM_SHUTDOWN } = RUNTIME;
 const reg = registry(
-  { "s-vivo": "1.0.0", "s-parado": "1.0.0", "s-orfao": "1.0.0", "s-cli": "1.0.0", "s-sem-shutdown": "1.0.0", "u-a": "1.0.0", "u-b": "1.0.0", "u-livre": "1.0.0", "u-x": "1.0.0", "u-y": "1.0.0" },
-  { extra: { "s-vivo": { kind: "daemon", runtime: RUNTIME }, "s-parado": { kind: "daemon", runtime: RUNTIME }, "s-orfao": { kind: "daemon", runtime: RUNTIME }, "s-sem-shutdown": { kind: "daemon", runtime: RUNTIME_SEM_SHUTDOWN } } },
+  { "s-vivo": "1.0.0", "s-parado": "1.0.0", "s-orfao": "1.0.0", "s-cli": "1.0.0", "s-sem-shutdown": "1.0.0", "s-protegido": "1.0.0", "u-a": "1.0.0", "u-b": "1.0.0", "u-livre": "1.0.0", "u-x": "1.0.0", "u-y": "1.0.0" },
+  { extra: { "s-vivo": { kind: "daemon", runtime: RUNTIME }, "s-parado": { kind: "daemon", runtime: RUNTIME }, "s-orfao": { kind: "daemon", runtime: RUNTIME }, "s-sem-shutdown": { kind: "daemon", runtime: RUNTIME_SEM_SHUTDOWN }, "s-protegido": { kind: "daemon", runtime: RUNTIME } } },
 );
 {
   const x = reg.manifest.engines.find((e) => e.name === "u-x"), y = reg.manifest.engines.find((e) => e.name === "u-y");
   y.home = x.home; y.install.entry = x.install.entry;
 }
 const opts = { bundled: reg.manifest, manifest: reg.manifest };
-for (const n of ["s-vivo", "s-parado", "s-orfao", "s-cli", "s-sem-shutdown"]) { preinstalar(n, "1.0.0"); }
+for (const n of ["s-vivo", "s-parado", "s-orfao", "s-cli", "s-sem-shutdown", "s-protegido"]) { preinstalar(n, "1.0.0"); }
 writeFileSync(join(homeOf("s-vivo"), "bin", "s-vivo.mjs"), SOBE);
 
 const sobeDaemon = async (nome) => {
@@ -74,6 +74,13 @@ console.log("== stop --dry-run ==");
   check("sem a flag o stop continua desligando de verdade", real.ok === true && real.stopped === true && real.dryRun === undefined && !vivoPid(d.pid), JSON.stringify(real));
   const depois = await stopCommand("s-vivo", { ...opts, dryRun: true });
   check("depois de desligado o plano diz que não há nada vivo (anúncio com pid morto)", depois.ok === true && depois.plan === "nada-vivo" && planoEm(depois) === "nada vivo para desligar", JSON.stringify(depois));
+
+  writeFileSync(join(homeOf("s-protegido"), "bin", "s-protegido.mjs"), SOBE.replace("res.writeHead(200).end('ok'); return; }", "res.writeHead(401).end(); return; }"));
+  const p = await sobeDaemon("s-protegido");
+  const protegido = await stopCommand("s-protegido", { ...opts, dryRun: true });
+  check("daemon com o /health protegido (401): o plano é desligar, com o pid, como o stop de verdade faz", protegido.ok === true && protegido.plan === "desligar" && protegido.pid === p.pid, JSON.stringify(protegido));
+  const derrubado = await stopCommand("s-protegido", opts);
+  check("e o stop de verdade desliga o daemon protegido", derrubado.ok === true && derrubado.stopped === true, JSON.stringify(derrubado));
 
   const parado = await stopCommand("s-parado", { ...opts, dryRun: true });
   check("motor parado (sem anúncio): nada vivo para desligar", parado.ok === true && parado.dryRun === true && parado.plan === "nada-vivo", JSON.stringify(parado));
