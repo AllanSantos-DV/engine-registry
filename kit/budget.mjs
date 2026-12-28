@@ -234,10 +234,10 @@ const BUDGETS = {
 //   2026-12-27 runtime 54806 → 54950: `cmpVer` ordena pré-release antes da versão final e ignora build metadata; a ordem textual tratava `2.0.0-rc.1` como maior que `2.0.0`, o que recusava a final como rollback e a deixava passar em `--faixa` (medido 54943).
 //   2026-12-27 tooling 210100 → 211350: `lock` confere contra o artefato assinado a instalação sem registro de hashes, `fetch <app>` e `verify-release --app` recusam asset cujo nome sai da pasta, a linha de log da busca não leva caractere de controle `check --lock` roda antes do self-update, o `reason` devolvido pela busca também sai sem caractere de controle e a recusa do `lock` por divergência diz como reinstalar (medido 211277).
 //   2026-12-28 tooling 211350 → 211815: o `check --rede` deixa de prometer que o `ensure --de` instala quando a carência ou a quarentena seguram a instalada, como o auto-update desligado, o updater próprio e a versão instalada mais nova; a ajuda do `mcp` nomeia as tools que usam a rede (medido 211814).
-//   2026-12-28 tooling 211815 → 211910: o `doctor` deixa de dizer TRAVADO para o motor que responde 401 no `/health` por exigir autenticação, e o `stop --dry-run` passa a dizer que o desligaria, como o `stop` faz (medido 211909).
-  runtime: { codeBytes: 54950, baseline: 24519, loc: 900 },
+//   2026-12-28 runtime 54950 → 54998: o `shutdown` ganha o modo que decide e para antes do POST, para o `stop --dry-run` prever o que o `stop` faz, e a sonda aceita o 401 de motor que exige autenticação no health (medido 54996).
+  runtime: { codeBytes: 54998, baseline: 24519, loc: 900 },
   client: { codeBytes: 10700, baseline: 8500, loc: 230 },
-  tooling: { codeBytes: 211910, baseline: 16420, loc: 1050 },
+  tooling: { codeBytes: 211815, baseline: 16420, loc: 1050 },
   adapter: { codeBytes: 7800, baseline: 1859, loc: 150 },
 };
 

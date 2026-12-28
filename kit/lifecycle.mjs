@@ -74,9 +74,11 @@ const NADA = {ok: true, stopped: false};
  * Antes do POST o `healthPath` da porta do anúncio é sondado: HTTP diferente de 200, 503 (o contrato de `probeHealth`) e 401 (motor que exige autenticação no `healthPath`) recusa com a razão e o token não é enviado.
  * Sem resposta no prazo de 2 s (motor TRAVADO) ou com a conexão recusada o pedido segue com o token, e o POST falha visível se ninguém atende.
  *
+ * Com `dryRun` decide igual e para antes do POST: `stopped:true` diz que pediria o desligamento.
+ *
  * @returns {Promise<{ok:true, stopped:boolean} | {ok:false, reason:string}>} nunca lança.
  */
-export async function shutdown(engine, {log = () => {}, timeoutMs = 90000, waitBusyMs = 120000, semRelaunch = false} = {}){const declared = engine.runtime?.shutdownPath; if (!declared) return NADA; const bad = descritorRecusado(engine, true); if (bad) return bad; const path = semRelaunch ? declared.replace(/([?&])relaunch=1&?/, "$1").replace(/[?&]$/, "") : declared;
+export async function shutdown(engine, {log = () => {}, timeoutMs = 90000, waitBusyMs = 120000, semRelaunch = false, dryRun} = {}){const declared = engine.runtime?.shutdownPath; if (!declared) return NADA; const bad = descritorRecusado(engine, true); if (bad) return bad; const path = semRelaunch ? declared.replace(/([?&])relaunch=1&?/, "$1").replace(/[?&]$/, "") : declared;
 
   // Runtime SEM gate de frescor: um motor que só escreve o arquivo no boot (caso do mcp-gateway)
   // seria considerado "morto" aqui e o shutdown viraria no-op — e aí o swap de arquivos falharia
@@ -86,6 +88,7 @@ const rt = readRuntime(engine);
 if (!rt?.port || (rt.pid ? await waitExit(rt.pid, 0) : !readFreshRuntime(engine))) return NADA; const {shutdownTokenField: field, shutdownTokenHeader: header} = engine.runtime, headers = field && header && rt[field] ? {[header]: rt[field]} : {};
 const health = engine.runtime.healthPath ?? "/health", visto = await local(rt.port, health, 2000).then((r) => r.status, () => 0); if (![0, 200, 401, 503].includes(visto)) return refuse(engine, `a porta ${rt.port} do anúncio respondeu HTTP ${visto} em ${health}: não confirmei que é o motor e não enviei o token`);
 
+if(dryRun)return{ok:true,stopped:true};
 try {const res = await local(rt.port, path, timeoutMs, {method: "POST", headers});
     // 202 = aceito, mas o motor está ocupado e só fecha quando o trabalho em curso acabar (vxk com build rodando);
     // 503 = já está fechando. Nos dois o swap só é seguro depois que o processo sair.

@@ -2,7 +2,7 @@
 //
 // O que precisa ser verdade:
 //   • stop: resolve o descritor como o stop de verdade, recusa pelas mesmas razões (kind=cli, sem shutdownPath, motor fora do manifest) e diz `desligaria`
-//     quando há daemon vivo ou `nada vivo para desligar`; nunca chama o shutdown, nunca leva o token e não bate na porta de runtime órfão;
+//     quando há daemon vivo ou `nada vivo para desligar`; nunca pede o desligamento, nunca envia o token e não bate na porta de runtime órfão;
 //   • unpin: lista quem seria solto e de qual versão (`was`), com os mesmos avisos do unpin de verdade, sem gravar o trust.json;
 //   • trust --restaurar: valida a cópia .bak como o verbo de verdade (mesmas recusas), diz que motores restauraria e que arquivo trocaria, sem gravar;
 //   • no CLI o plano sai em texto (PLANO <motor>: ...) e em --json; as combinações inválidas são recusadas em voz alta e o verbo sem a flag segue igual;
@@ -38,15 +38,15 @@ const lido = (f) => (existsSync(f) ? readFileSync(f, "utf8") : null);
 
 const { shutdownPath: _semDesligar, ...RUNTIME_SEM_SHUTDOWN } = RUNTIME;
 const reg = registry(
-  { "s-vivo": "1.0.0", "s-parado": "1.0.0", "s-orfao": "1.0.0", "s-cli": "1.0.0", "s-sem-shutdown": "1.0.0", "s-protegido": "1.0.0", "u-a": "1.0.0", "u-b": "1.0.0", "u-livre": "1.0.0", "u-x": "1.0.0", "u-y": "1.0.0" },
-  { extra: { "s-vivo": { kind: "daemon", runtime: RUNTIME }, "s-parado": { kind: "daemon", runtime: RUNTIME }, "s-orfao": { kind: "daemon", runtime: RUNTIME }, "s-sem-shutdown": { kind: "daemon", runtime: RUNTIME_SEM_SHUTDOWN }, "s-protegido": { kind: "daemon", runtime: RUNTIME } } },
+  { "s-vivo": "1.0.0", "s-parado": "1.0.0", "s-orfao": "1.0.0", "s-cli": "1.0.0", "s-sem-shutdown": "1.0.0", "s-protegido": "1.0.0", "s-travado": "1.0.0", "u-a": "1.0.0", "u-b": "1.0.0", "u-livre": "1.0.0", "u-x": "1.0.0", "u-y": "1.0.0" },
+  { extra: { "s-vivo": { kind: "daemon", runtime: RUNTIME }, "s-parado": { kind: "daemon", runtime: RUNTIME }, "s-orfao": { kind: "daemon", runtime: RUNTIME }, "s-sem-shutdown": { kind: "daemon", runtime: RUNTIME_SEM_SHUTDOWN }, "s-protegido": { kind: "daemon", runtime: RUNTIME }, "s-travado": { kind: "daemon", runtime: RUNTIME } } },
 );
 {
   const x = reg.manifest.engines.find((e) => e.name === "u-x"), y = reg.manifest.engines.find((e) => e.name === "u-y");
   y.home = x.home; y.install.entry = x.install.entry;
 }
 const opts = { bundled: reg.manifest, manifest: reg.manifest };
-for (const n of ["s-vivo", "s-parado", "s-orfao", "s-cli", "s-sem-shutdown", "s-protegido"]) { preinstalar(n, "1.0.0"); }
+for (const n of ["s-vivo", "s-parado", "s-orfao", "s-cli", "s-sem-shutdown", "s-protegido", "s-travado"]) { preinstalar(n, "1.0.0"); }
 writeFileSync(join(homeOf("s-vivo"), "bin", "s-vivo.mjs"), SOBE);
 
 const sobeDaemon = async (nome) => {
@@ -82,6 +82,13 @@ console.log("== stop --dry-run ==");
   const derrubado = await stopCommand("s-protegido", opts);
   check("e o stop de verdade desliga o daemon protegido", derrubado.ok === true && derrubado.stopped === true, JSON.stringify(derrubado));
 
+  writeFileSync(join(homeOf("s-travado"), "bin", "s-travado.mjs"), SOBE.replace("res.writeHead(200).end('ok'); return; }", "return; }"));
+  const t = await sobeDaemon("s-travado");
+  const travado = await stopCommand("s-travado", { ...opts, dryRun: true });
+  check("daemon travado (/health sem resposta): o plano é desligar e o processo segue", travado.plan === "desligar" && travado.pid === t.pid && vivoPid(t.pid), JSON.stringify(travado));
+  const derrubadoTravado = await stopCommand("s-travado", opts);
+  check("e o stop de verdade desliga o daemon travado", derrubadoTravado.ok === true && derrubadoTravado.stopped === true, JSON.stringify(derrubadoTravado));
+
   const parado = await stopCommand("s-parado", { ...opts, dryRun: true });
   check("motor parado (sem anúncio): nada vivo para desligar", parado.ok === true && parado.dryRun === true && parado.plan === "nada-vivo", JSON.stringify(parado));
 
@@ -95,6 +102,16 @@ console.log("== stop --dry-run ==");
   const orfao = await stopCommand("s-orfao", { ...opts, dryRun: true });
   alheio.close();
   check("anúncio órfão (pid morto): nada vivo e nenhuma chamada à porta que pode ser de outro processo", orfao.ok === true && orfao.plan === "nada-vivo" && pedidos === 0, `${JSON.stringify(orfao)} pedidos=${pedidos}`);
+
+  let posts = 0;
+  const estranho = createServer((q, res) => { if (q.method === "POST") posts++; res.writeHead(404).end(); });
+  await new Promise((r) => estranho.listen(0, "127.0.0.1", r));
+  writeFileSync(join(homeOf("s-orfao"), "run", "daemon.json"), JSON.stringify({ port: estranho.address().port, pid: process.pid, shutdownToken: "segredo" }));
+  const secoAlheio = await stopCommand("s-orfao", { ...opts, dryRun: true });
+  const realAlheio = await stopCommand("s-orfao", opts);
+  estranho.close();
+  rmSync(join(homeOf("s-orfao"), "run", "daemon.json"));
+  check("outro listener na porta (404): o plano recusa com a razão do stop de verdade, sem POST", secoAlheio.ok === false && secoAlheio.reason === realAlheio.reason && /HTTP 404/.test(secoAlheio.reason) && posts === 0, `${JSON.stringify(secoAlheio)} | ${JSON.stringify(realAlheio)} posts=${posts}`);
 
   for (const [nome, re] of [["s-cli", /não declara shutdownPath/], ["s-sem-shutdown", /não declara shutdownPath/], ["nao-existe", /não está no manifest/]]) {
     const seco = await stopCommand(nome, { ...opts, dryRun: true });
