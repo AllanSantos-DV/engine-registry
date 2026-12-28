@@ -52,6 +52,7 @@ import {pinOf, readTrust} from "./trust.mjs";
 const USAGE = "uso: engine-kit ensure <motor> [--version <x.y.z>] [--registry-url <url>]\n" +
   "     engine-kit update <motor> [--check] [--json]   pede ao updater do daemon vivo (motor com runtime.updatePath) que se atualize; --check só compara as versões\n" +
   "     engine-kit ensure <motor> --dry-run [--version <x.y.z>] [--registry-url <url>] [--json] [--falhar-se-desatualizado]   diz o que o ensure faria (instalaria, atualizaria, reusaria, manteria) sem baixar o artefato nem criar a pasta; vale também com vários motores e com --de; --falhar-se-desatualizado (não vale com --de) sai com 1 se algum motor teria plano diferente de reusar\n" +
+  "     engine-kit ensure <motor> --faixa <faixa> [--dry-run] [--json]   instala a versão do registry só se ela satisfaz a faixa (a mesma do check: >=, >, <=, <, = ou ^ de x.y.z); fora dela, mantém a instalada que satisfaz e avisa; sem nenhuma das duas, recusa (--version x.y.z escolhe); não combina com --version, --de nem --instalados\n" +
   "     engine-kit ensure <motor> --de-arquivo <artefato.tgz> [--version <x.y.z>] [--registry-url <url>] [--atestado <bundle.json>] [--json]   instala do artefato local (com <artefato>.sha256 e <artefato>.sig ao lado, os três assets da release), sem baixá-lo; sha256, Ed25519 e versão continuam obrigatórios; troca o motor instalado mesmo com a atualização automática desligada; o motor atestado usa o bundle Sigstore de --atestado (default <artefato>.sigstore.json) no lugar do .sig, conferido sem rede\n" +
   "     engine-kit ensure <motor> --de-arquivo <artefato.tgz> --dry-run [--json]   o plano do ensure conferindo o artefato local (sha256, Ed25519, versão) na pasta de conferência do cache do kit, apagada no fim; não troca a instalação, não religa daemon nem grava o trust.json; motor atestado sem bundle Sigstore é recusado\n" +
   "     engine-kit ensure --instalados [--dry-run] [--registry-url <url>] [--json] [--falhar-se-desatualizado]   atualiza, numa chamada, os motores instalados aqui (pin respeitado; self-managed e motor de outra plataforma ficam de fora); sem nomes, sem --version; com --dry-run, --falhar-se-desatualizado sai com 1 se algum teria plano diferente de reusar\n" +
@@ -111,14 +112,14 @@ const VERBS = ["ensure", "pin", "unpin", "fetch", "stop", "doctor", "list", "his
 const NOME_OPCIONAL = ["doctor", "list", "history", "trust", "export", "mcp", "lock"];
 const [cmd, name] = args;
 const nomeOpcional = name?.startsWith("-") ? undefined : name;
-const COM_VALOR = ["--formato", "--version", "--registry-url", "--dest", "--engine", "--de", "--de-arquivo", "--de-export", "--de-pasta", "--retry", "--atestado"];
+const COM_VALOR = ["--formato", "--version", "--registry-url", "--dest", "--engine", "--de", "--de-arquivo", "--de-export", "--de-pasta", "--retry", "--atestado", "--faixa"];
 const deManifesto = cmd === "ensure" && name === "--de";
 const instalados = (cmd === "ensure" || cmd === "pin" || cmd === "fetch") && name === "--instalados";
 const deExport = cmd === "fetch" && name === "--de-export";
 const todos = cmd === "unpin" && name === "--todos";
 const checkLock = cmd === "check" && args.includes("--lock");
 const FLAGS = {
-  ensure: ["--version", "--registry-url", "--register", "--unregister", "--json", "--de", "--dry-run", "--instalados", "--de-arquivo", "--retry", "--falhar-se-desatualizado", "--atestado"],
+  ensure: ["--version", "--registry-url", "--register", "--unregister", "--json", "--de", "--dry-run", "--instalados", "--de-arquivo", "--retry", "--falhar-se-desatualizado", "--atestado", "--faixa"],
   pin: ["--version", "--registry-url", "--json", "--retry", "--dry-run", "--instalados"],
   unpin: ["--todos", "--dry-run", "--json"],
   fetch: ["--version", "--registry-url", "--dest", "--json", "--retry", "--com-assinaturas", "--instalados", "--de-export", "--dry-run"],
@@ -204,7 +205,7 @@ const done = (verb, r, text) => {
 };
 const avisoCache = (r, nome = name) => {if (r.staleCache) console.log(`aviso: registry inacessível; ${nome} usou o descritor em cache vencido`);};
 const avisosDoPlano = (r) => {for (const w of r.warns ?? []) console.log(`aviso: ${w}`);};
-const semValor = ["--formato", "--dest", "--registry-url", "--engine", "--de", "--de-arquivo", "--de-export", "--de-pasta", "--atestado"].find((f) => args.includes(f) && (flag(f) ?? "-").startsWith("-"));
+const semValor = ["--formato", "--dest", "--registry-url", "--engine", "--de", "--de-arquivo", "--de-export", "--de-pasta", "--atestado", "--faixa"].find((f) => args.includes(f) && (flag(f) ?? "-").startsWith("-"));
 
 if (cmd === "--help" || cmd === "-h") console.log(USAGE); else if (VERBS.includes(cmd) && args.includes("--todos") && !(todos && args.slice(2).every((a) => ["--dry-run", "--json"].includes(a)))) {
   console.error(cmd === "unpin" ? "--todos não combina com nomes de motores nem com outras opções além de --dry-run e --json: engine-kit unpin --todos [--dry-run [--json]]" : "--todos só vale para `engine-kit unpin --todos` (com --dry-run, só o plano)");
@@ -235,6 +236,9 @@ if (cmd === "--help" || cmd === "-h") console.log(USAGE); else if (VERBS.include
   process.exitCode = 1;
 } else if (args.includes("--atestado") && !args.includes("--de-arquivo")) {
   console.error("--atestado só vale com --de-arquivo: engine-kit ensure <motor> --de-arquivo <artefato.tgz> [--atestado <bundle.json>]");
+  process.exitCode = 1;
+} else if (args.includes("--faixa") && (motores.length !== 1 || deManifesto || instalados || args.includes("--version"))) {
+  console.error("--faixa vale para um motor só e não combina com --version, --de nem --instalados: engine-kit ensure <motor> --faixa <faixa> [--dry-run] [--json]");
   process.exitCode = 1;
 } else if (lista && !lista.ok) {
   console.error(`FALHOU ${cmd} --instalados: ${lista.reason}`);
@@ -484,7 +488,7 @@ if (cmd === "--help" || cmd === "-h") console.log(USAGE); else if (VERBS.include
     if (rs.some(([, r]) => !r.ok || (falharSeDesatualizado && r.plan !== "reusar"))) process.exitCode = 1;
   } else {
     const autoUpdate = autoUpdateEnabled();
-    const arquivo = flag("--de-arquivo"), pedido = {version: flag("--version"), registryUrl: flag("--registry-url"), autoUpdate, dryRun, log};
+    const arquivo = flag("--de-arquivo"), pedido = {version: flag("--version"), registryUrl: flag("--registry-url"), autoUpdate, dryRun, faixa: flag("--faixa"), log};
     const atestado = flag("--atestado"), r = arquivo ? await (dryRun ? planoDeArquivo(name, fetcherDeArquivo(arquivo, atestado), pedido) : ensureDeArquivo(name, arquivo, {...pedido, atestado})) : await ensureCommand(name, pedido);
     if (falharSeDesatualizado && r.plan !== "reusar") process.exitCode = 1;
     if (asJson) done("ensure", r);

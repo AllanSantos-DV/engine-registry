@@ -14,7 +14,7 @@ import {resolve, fill, target, expandHome, platformReason, DEFAULT_REGISTRY_URL}
 import {provision, installedVersion, satisfiesPin, atestadoDe, fetchBuf} from "./provision.mjs";
 import {shutdown, stopEngine, readRuntime, readFreshRuntime} from "./lifecycle.mjs"; import {pinOf, setPin, rollbackReason} from "./trust.mjs";
 export {firstContactKeys} from "./trust.mjs"; import {pointerOf, quarantineOf, quarantineWarn, alive, foraDoManifest} from "./diagnose.mjs";
-import {checkCommand, historyCommand, urlCommand} from "./inspect.mjs"; import {religador, vivoParaReligar, aposReligar} from "./religar.mjs";
+import {checkCommand, historyCommand, urlCommand, satisfiesRange} from "./inspect.mjs"; import {religador, vivoParaReligar, aposReligar} from "./religar.mjs";
 import {horasDeCarencia, motivoDeCarencia} from "./carencia.mjs";
 
 const BUNDLED_MANIFEST = new URL("../manifest.json", import.meta.url);
@@ -134,7 +134,7 @@ export const avisoDeVersao = ({available, updater, reason}) => `v${available} di
 
 /** O que o kit faria, em texto, a partir do retorno de `ensure`, `pin`, `rollback`, `stop` ou `unpin` com `dryRun:true`. */
 export const planoEm = (r) => {const plano = ({
-  instalar: `instalaria v${r.version}`, atualizar: `atualizaria v${r.installed} → v${r.version}`, reusar: `reusaria v${r.version}, já em dia`, manter: r.quarantined ? `manteria v${r.version} (v${r.quarantined.version} em quarentena)` : `manteria v${r.version} (${avisoDeVersao(r)})`,
+  instalar: `instalaria v${r.version}`, atualizar: `atualizaria v${r.installed} → v${r.version}`, reusar: `reusaria v${r.version}, já em dia`, manter: r.quarantined ? `manteria v${r.version} (v${r.quarantined.version} em quarentena)` : r.foraDaFaixa ? `manteria v${r.version} (v${r.foraDaFaixa.version} fora da faixa ${r.foraDaFaixa.faixa})` : `manteria v${r.version} (${avisoDeVersao(r)})`,
   fixar: `fixaria v${r.version} (já instalada)`, "instalar-e-fixar": `instalaria v${r.version} e fixaria`, "trocar-e-fixar": `trocaria v${r.installed} → v${r.version} e fixaria`, reverter: `reverteria v${r.installed} → v${r.version} e fixaria`,
   baixar: `baixaria v${r.version}: ${(r.files ?? []).map((f) => `${f.name} (${f.size === null ? "tamanho não informado" : `${f.size} bytes`}) em ${f.path}`).join("; ")}; nada é baixado nem gravado`,
   desligar: `desligaria o daemon vivo${r.pid ? ` (pid ${r.pid})` : ""}`, "nada-vivo": "nada vivo para desligar", soltar: `soltaria o pin v${r.was}`, "sem-pin": "nada a soltar: não está fixado",
@@ -249,6 +249,8 @@ export function instaladosAtualizaveis(opts) {
  * @param {string} name motor no registry.
  * @param {object} opts
  * @param {string=} opts.version versão EXATA (default: a do registry): uma instalada diferente, maior ou menor, é trocada por ela.
+ * @param {string=} opts.faixa faixa de versão (`satisfiesRange`), sem `version`: a do registry só entra se a satisfaz; fora dela, a instalada que satisfaz fica (`foraDaFaixa`, `warns`)
+ *        e, sem nenhuma das duas, recusa. A instalada fora da faixa é trocada pela do registry, salvo anti-rollback ou motivo para a instalada ficar (recusa).
  * @param {string=} opts.registryUrl manifest remoto (default: registry público).
  * @param {object=} opts.bundled manifest embarcado (default: o deste pacote; testes injetam).
  * @param {object=} opts.manifest manifest do registry já carregado (testes; pula rede e cache).
@@ -266,7 +268,8 @@ export function instaladosAtualizaveis(opts) {
  *          previous?:string, available?:string, pinned?:string, quarantined?:{version:string}} | {ok:false, reason:string}>} `previous` = versão
  *          substituída; `pinned` = versão em que o motor está fixado; `quarantined` = versão oferecida que não subiu aqui e ficou de lado.
  */
-export async function ensureCommand(name, {version, registryUrl, bundled, manifest, fetcher, autoUpdate = true, dryRun = false, fixar = false, quarentena = true, religarPrazoMs, log = () => {}} = {}) {
+export async function ensureCommand(name, {version, faixa, registryUrl, bundled, manifest, fetcher, autoUpdate = true, dryRun = false, fixar = false, quarentena = true, religarPrazoMs, log = () => {}} = {}) {
+  if (faixa !== undefined) try {if (version) return {ok: false, reason: "--faixa não combina com --version"}; satisfiesRange("0.0.0", faixa);} catch (e) {return {ok: false, reason: `--faixa: ${e.message}`};}
   const {local, reason} = embarcado(bundled); if (!local) return {ok: false, reason};
 
   const pinned = (local.engines ?? []).find((e) => e.name === name); if (!pinned) return {ok: false, reason: semMotor(local, name, "ensure")};
@@ -280,12 +283,18 @@ export async function ensureCommand(name, {version, registryUrl, bundled, manife
   if (!r.ok) return {ok: false, reason: r.reason};
 
   const engine = r.engine, noHome = recusaOrigemNoHome(fetcher, engine); if (noHome) return noHome; const previous = installedOf(engine);
-  const quarantined = quarentena && !version && !pin ? quarantineOf(name, engine.version, previous) : undefined;
-  const parada = (!autoUpdate || engine.runtime?.updatePath || quarantined) && !version && !pin && previous && !satisfiesPin(previous, engine.version);
-  const carencia = automatico && !pin && !parada ? await motivoDeCarencia(name, engine, previous, {log}) : undefined, manter = parada || Boolean(carencia);
+  const cabe = faixa === undefined || satisfiesRange(engine.version, faixa), sai = faixa !== undefined && Boolean(previous) && !satisfiesRange(previous, faixa);
+  const oferecida = `v${engine.version} ${pin ? "fixada" : "do registry"}`;
+  if (!cabe && (!previous || sai)) return {ok: false, reason: `${name}: ${oferecida} não satisfaz a faixa ${faixa}${sai ? ` (nem a instalada v${previous})` : ""} → engine-kit ${pin ? "pin" : "ensure"} ${name} --version x.y.z escolhe a versão`};
+  const mantida = !cabe && {foraDaFaixa: {version: engine.version, faixa}, warns: [`${oferecida} não satisfaz a faixa ${faixa}: mantida a v${previous} instalada`], ...(pin ? {pinned: pin} : {})};
+  const quarantined = cabe && quarentena && !version && !pin ? quarantineOf(name, engine.version, previous) : undefined;
+  const parada = (!autoUpdate || engine.runtime?.updatePath || quarantined) && !version && !pin && previous && (sai || !satisfiesPin(previous, engine.version));
+  const carencia = cabe && automatico && !pin && !parada ? await motivoDeCarencia(name, engine, previous, {log}) : undefined, manter = !cabe || parada || Boolean(carencia);
   const porQueFica = () => carencia ? {available: engine.version, reason: carencia} : ficou(engine);
+  if (sai && manter) return {ok: false, reason: `${name}: a instalada v${previous} não satisfaz a faixa ${faixa} e fica (${quarantined ? quarantineWarn(quarantined.version) : avisoDeVersao(porQueFica())}) → engine-kit ensure ${name} --version ${engine.version} troca`};
+  const volta = sai && !pin && rollbackReason(name, engine.version); if (volta) return {ok: false, reason: volta};
   if (dryRun) {
-    const serve = previous && (version || pin ? previous === engine.version : engine.runtime?.updatePath || satisfiesPin(previous, engine.version));
+    const serve = previous && !sai && (version || pin ? previous === engine.version : engine.runtime?.updatePath || satisfiesPin(previous, engine.version));
     const religaria = !manter && !serve && previous && await vivoParaReligar(engine);
     if (engine.status === "pending-release" && !serve && !manter) return {ok: false, reason: `${name}: ainda não publicou release (status: pending-release)`};
     if (engine.status === "self-managed" && !serve && !manter) return {ok: false, reason: instaladorProprio(engine, `${name}: ${AUTO_GERIDO}`)};
@@ -293,16 +302,17 @@ export async function ensureCommand(name, {version, registryUrl, bundled, manife
     return {
       ok: true, dryRun: true, plan: manter ? "manter" : serve ? "reusar" : previous ? "atualizar" : "instalar", kind: engine.kind,
       version: manter || serve ? previous : engine.version,
-      ...(previous ? {installed: previous} : {}), ...(manter && !quarantined ? porQueFica() : {}), ...(pin ? {pinned: pin} : {}), ...(engine.staleCache ? {staleCache: true} : {}),
+      ...(previous ? {installed: previous} : {}), ...(manter && !quarantined && cabe ? porQueFica() : {}), ...mantida, ...(pin ? {pinned: pin} : {}), ...(engine.staleCache ? {staleCache: true} : {}),
       ...(religaria ? {religaria: true} : {}),
       ...(quarantined ? {quarantined, warns: [quarantineWarn(quarantined.version)]} : {}),
     };
   }
   if (manter) {
     if (quarantined) log(`aviso: ${name}: ${quarantineWarn(quarantined.version)}`);
+    if (mantida) log(`aviso: ${name}: ${mantida.warns[0]}`);
     return {
       ok: true, entryPath: join(engine.homeDir, engine.install.entry), version: previous, kind: engine.kind, reused: true,
-      ...(quarantined ? {quarantined, warns: [quarantineWarn(quarantined.version)]} : porQueFica()),
+      ...(quarantined ? {quarantined, warns: [quarantineWarn(quarantined.version)]} : mantida || porQueFica()),
       ...(engine.staleCache ? {staleCache: true} : {}),
       ...(engine.kind === "cli" ? {pointer: pointerOf(engine)} : {}),
     };
@@ -313,7 +323,7 @@ export async function ensureCommand(name, {version, registryUrl, bundled, manife
     log,
     trustedKeys: {[name]: publicKey},
     allowDowngrade: Boolean(version),
-    exact: Boolean(pin || version),
+    exact: Boolean(pin || version || sai),
     ...(fetcher ? {fetcher} : {}),
     onBeforeReplace: rel.antes,
   });
