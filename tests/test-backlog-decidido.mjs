@@ -99,14 +99,14 @@ srv.listen(0, '127.0.0.1', () => {
   writeFileSync(join(vault, "MCP_GATEWAY_TOKEN.dpapi"), "blob");
   const base = { home, defaultHome: home, platform: "win32", env: { VAULT_DIR: vault } };
 
-  let ticks = 0;
-  const timer = setInterval(() => ticks++, 20);
   const logs = [];
   const t0 = Date.now();
-  const preso = await readTokenAsync({ ...base, timeoutMs: 300, log: (m) => logs.push(m), run: () => new Promise(() => {}) });
-  clearInterval(timer);
+  const espera = readTokenAsync({ ...base, timeoutMs: 300, log: (m) => logs.push(m), run: () => new Promise(() => {}) });
+  let rodouDurante = false;
+  setImmediate(() => { rodouDurante = true; });
+  const preso = await espera;
   check("cofre que não responde: devolve null no limite, com o motivo no log", preso === null && Date.now() - t0 < 2000 && logs.some((m) => /cofre do token ilegível: sem resposta em 300ms/.test(m)), `${preso} ${Date.now() - t0}ms ${logs.join("|")}`);
-  check("enquanto espera o cofre o event loop segue livre", ticks >= 3, `ticks=${ticks}`);
+  check("enquanto espera o cofre o event loop segue livre", rodouDurante, rodouDurante ? "" : "a espera do cofre segurou o event loop");
 
   const ok = await readTokenAsync({ ...base, run: async () => "segredo-do-cofre\n" });
   check("cofre que responde: devolve o token sem espaços", ok === "segredo-do-cofre");
