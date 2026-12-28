@@ -5,6 +5,7 @@
 //   • o sha256 do artefato é o que o `ensure` conferiu na instalação (sem rede); sem esse registro, o artefato é baixado e conferido
 //     por assinatura E versão: uma release antiga assinada no endereço da nova é recusada, sem gravar o lock;
 //   • `check --lock` não usa rede e sai com 1 nomeando cada diferença.
+import "./_tmp.mjs";
 import "./_casa-isolada.mjs";
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";

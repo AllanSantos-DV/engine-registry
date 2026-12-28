@@ -5,6 +5,7 @@
 //   • os arquivos vêm do registro da extração (`.engine-kit-files.json`) ou, sem ele, são calculados do disco, e o documento diz qual;
 //   • registro corrompido é recusado, nunca trocado em silêncio pelo cálculo do disco;
 //   • sem `--formato` o export é o de sempre; formato desconhecido é recusado.
+import "./_tmp.mjs";
 import "./_casa-isolada.mjs";
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";

@@ -8,6 +8,7 @@
 // Hermético: casa isolada, registry e downloads de memória, API do GitHub falsa (globalThis.fetch), o CLI roda numa cópia do kit sem rede.
 //
 //   node tests/test-carencia-release.mjs
+import "./_tmp.mjs";
 import "./_casa-isolada.mjs";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

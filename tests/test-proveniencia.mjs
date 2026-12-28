@@ -8,6 +8,7 @@
 // Hermético: casa isolada, registry do npm falso (globalThis.fetch), bundle real de tests/fixtures/sigstore.
 //
 //   node tests/test-proveniencia.mjs
+import "./_tmp.mjs";
 import "./_casa-isolada.mjs";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
