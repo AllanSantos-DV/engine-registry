@@ -29,6 +29,8 @@
 //   npx engine-kit export [arquivo]                  # os motores instalados aqui (nome, versão, pin) num documento JSON, sem chave nem caminho
 //   npx engine-kit import <arquivo|-> [--dry-run] [--de-pasta <espelho>]    # instala a versão registrada de cada motor do documento (sha256 + Ed25519) e refixa o que estava fixado; `-` lê a entrada padrão
 //   npx engine-kit export [arquivo] --formato cyclonedx  # inventário CycloneDX 1.6 dos motores instalados e dos arquivos deles
+//   npx engine-kit lock [motor...]                    # grava engine-kit.lock.json na pasta atual: versão, sha256 do artefato assinado e dos arquivos instalados
+//   npx engine-kit check --lock [arquivo] [--json]    # confere o instalado contra o lock, sem rede; exit 1 nomeia cada diferença
 //   npx engine-kit completion <bash|zsh|powershell>  # imprime o script de completion do shell, sem rede e sem gravar nada
 //   npx engine-kit mcp                               # servidor MCP (stdio) só de leitura sobre os verbos acima
 //
@@ -40,6 +42,7 @@ import {planoDeArquivo} from "./de-arquivo.mjs";
 import {registerNeuralLink, unregisterNeuralLink} from "./register.mjs";
 import {fetchCommand} from "./fetch.mjs";
 import {exportCommand, importCommand, lerDocumento} from "./export-import.mjs";
+import {lockCommand, checkLockCommand} from "./lock.mjs";
 import {historyCommand, checkCommand, urlCommand, updateCommand, reportCommand, trustCommand, trustRestoreCommand, pathCommand, infoCommand, versionsCommand, logCommand} from "./inspect.mjs";
 import {completionScript, SHELLS} from "./completion.mjs";
 import {selfUpdate, autoUpdateEnabled} from "./update.mjs";
@@ -75,6 +78,8 @@ const USAGE = "uso: engine-kit ensure <motor> [--version <x.y.z>] [--registry-ur
   "     engine-kit list [--json] [--apps]            motores do pacote, a plataforma de cada um e a versão instalada (sem rede); --apps acrescenta os apps de manifest.apps, com a plataforma e o pin de cada um; no --json cada motor traz também o pin e, em quarentena, `quarantined` (as versões); o texto marca o motor em quarentena\n" +
   "     engine-kit history [motor] [--json]          trocas de versão gravadas nesta máquina (de → para e a origem: ensure, auto-update, version, rollback, falha)\n" +
   "     engine-kit check <manifesto-do-plugin.json>... [--rede] [--registry-url <url>] [--json]   confere o bloco engines de um ou mais manifestos (faixas >=, >, <=, <, =, ^x.y.z) contra o instalado; exit 1 se algum não satisfaz; com vários, --json devolve { ok, manifests }; --rede diz, para o que falta ou está fora da faixa, se a versão publicada satisfaz\n" +
+  "     engine-kit lock [motor...]                   grava engine-kit.lock.json na pasta atual com, por motor instalado (sem nomes, todos), a versão, o sha256 do artefato da release (conferido pelo .sig contra a chave do manifest embarcado; usa a rede) e o sha256 dos arquivos instalados; um motor que não confere recusa o lock inteiro\n" +
+  "     engine-kit check --lock [arquivo] [--json]   confere versão e arquivos instalados contra o lock (default engine-kit.lock.json), sem rede; exit 1 nomeia cada diferença; não reconfere o sha256 do artefato\n" +
   "     engine-kit ensure --de <manifesto-do-plugin.json>... [--registry-url <url>] [--json]   instala ou atualiza cada motor que o check reprova (ausente, fora da faixa) e reconfere; self-managed é pulado; faixa inválida aborta antes de instalar; exit 1 se algum não satisfaz no fim\n" +
   "     engine-kit rollback <motor> [--registry-url <url>] [--json]   volta à versão anterior à última troca do history (sha256 + Ed25519) e fixa nela; recusa primeira instalação e motor self-managed\n" +
   "     engine-kit rollback <motor> --dry-run [--registry-url <url>] [--json]   diz de qual versão para qual voltaria e que fixaria nela, sem trocar a versão nem gravar o pin; as mesmas recusas\n" +
@@ -100,8 +105,8 @@ const USAGE = "uso: engine-kit ensure <motor> [--version <x.y.z>] [--registry-ur
 
 const args = process.argv.slice(2);
 const flag = (n) => {const i = args.indexOf(n); return i === -1 ? undefined : args[i + 1];};
-const VERBS = ["ensure", "pin", "unpin", "fetch", "stop", "doctor", "list", "history", "check", "url", "rollback", "trust", "path", "update", "info", "export", "import", "completion", "mcp", "versions", "log"];
-const NOME_OPCIONAL = ["doctor", "list", "history", "trust", "export", "mcp"];
+const VERBS = ["ensure", "pin", "unpin", "fetch", "stop", "doctor", "list", "history", "check", "url", "rollback", "trust", "path", "update", "info", "export", "import", "completion", "mcp", "versions", "log", "lock"];
+const NOME_OPCIONAL = ["doctor", "list", "history", "trust", "export", "mcp", "lock"];
 const [cmd, name] = args;
 const nomeOpcional = name?.startsWith("-") ? undefined : name;
 const COM_VALOR = ["--formato", "--version", "--registry-url", "--dest", "--engine", "--de", "--de-arquivo", "--de-export", "--de-pasta", "--retry"];
@@ -109,6 +114,7 @@ const deManifesto = cmd === "ensure" && name === "--de";
 const instalados = (cmd === "ensure" || cmd === "pin" || cmd === "fetch") && name === "--instalados";
 const deExport = cmd === "fetch" && name === "--de-export";
 const todos = cmd === "unpin" && name === "--todos";
+const checkLock = cmd === "check" && args.includes("--lock");
 const FLAGS = {
   ensure: ["--version", "--registry-url", "--register", "--unregister", "--json", "--de", "--dry-run", "--instalados", "--de-arquivo", "--retry", "--falhar-se-desatualizado"],
   pin: ["--version", "--registry-url", "--json", "--retry", "--dry-run", "--instalados"],
@@ -118,7 +124,8 @@ const FLAGS = {
   doctor: ["--fix", "--json", "--verify", "--report", "--engine", "--local", "--registry-url", "--dry-run", "--exit-por-erro"],
   list: ["--json", "--apps", "--registry", "--registry-url"],
   history: ["--json"],
-  check: ["--json", "--rede", "--registry-url", "--retry"],
+  check: ["--json", "--rede", "--registry-url", "--retry", "--lock"],
+  lock: [],
   url: ["--json"],
   log: ["--json"],
   rollback: ["--registry-url", "--json", "--retry", "--dry-run"],
@@ -136,11 +143,12 @@ const FLAGS = {
 const sobra = () => {
   const aceitas = FLAGS[cmd] ?? [];
   for (let i = deManifesto || instalados || deExport || (NOME_OPCIONAL.includes(cmd) && !(["history", "trust", "export"].includes(cmd) && nomeOpcional)) ? 1 : 2; i < args.length; i++) {
-    if (!args[i].startsWith("-")) {if (cmd === "check" || cmd === "ensure" || cmd === "pin" || deManifesto || (cmd === "fetch" && (args.includes("--com-assinaturas") || instalados || deExport))) continue; return `argumento inesperado: ${args[i]}`;}
+    if (!args[i].startsWith("-")) {if (cmd === "check" || cmd === "lock" || cmd === "ensure" || cmd === "pin" || deManifesto || (cmd === "fetch" && (args.includes("--com-assinaturas") || instalados || deExport))) continue; return `argumento inesperado: ${args[i]}`;}
     if (!aceitas.includes(args[i]) && /^--(un)?register$/.test(args[i])) return "--register e --unregister só valem para `engine-kit ensure neural-link`";
     if (!aceitas.includes(args[i])) return `${args[i]} não vale para \`${cmd}\``;
     if (COM_VALOR.includes(args[i])) i++;
   }
+  if (checkLock && (posicionais().length > 1 || ["--rede", "--registry-url", "--retry"].some((f) => args.includes(f)))) return "--lock confere um lock só, sem rede: engine-kit check --lock [arquivo] [--json]";
   if (cmd === "list" && args.includes("--registry-url") && !args.includes("--registry")) return "--registry-url só vale com --registry: engine-kit list --registry [--registry-url <url>]";
   if (args.includes("--report") && (args.includes("--json") || args.includes("--fix"))) return "--report não combina com --json nem com --fix: o relatório é texto e só lê";
   if (args.includes("--json") && args.includes("--fix") && !dryRun) return JSON_FIX_SEM_DRY_RUN;
@@ -198,7 +206,7 @@ const semValor = ["--formato", "--dest", "--registry-url", "--engine", "--de", "
 if (cmd === "--help" || cmd === "-h") console.log(USAGE); else if (VERBS.includes(cmd) && args.includes("--todos") && !(todos && args.slice(2).every((a) => ["--dry-run", "--json"].includes(a)))) {
   console.error(cmd === "unpin" ? "--todos não combina com nomes de motores nem com outras opções além de --dry-run e --json: engine-kit unpin --todos [--dry-run [--json]]" : "--todos só vale para `engine-kit unpin --todos` (com --dry-run, só o plano)");
   process.exitCode = 1;
-} else if (!VERBS.includes(cmd) || (!NOME_OPCIONAL.includes(cmd) && !deManifesto && !instalados && !deExport && !todos && (!name || (name.startsWith("-") && !(cmd === "import" && name === "-"))))) {
+} else if (!VERBS.includes(cmd) || (!NOME_OPCIONAL.includes(cmd) && !deManifesto && !instalados && !deExport && !todos && !checkLock && (!name || (name.startsWith("-") && !(cmd === "import" && name === "-"))))) {
   console.error(cmd && !VERBS.includes(cmd) ? `comando desconhecido: ${cmd}\n${USAGE}` : USAGE);
   process.exitCode = 1;
 } else if (semValor) {
@@ -304,6 +312,16 @@ if (cmd === "--help" || cmd === "-h") console.log(USAGE); else if (VERBS.include
     if (asJson) console.log(JSON.stringify(r, null, 2));
     else if (!r.ok) console.error(`FALHOU url ${name}: ${r.reason}`);
     else console.log(`url: ${r.url}\nversão: ${r.version ?? "?"}\npid: ${r.pid ?? "?"}`);
+    if (!r.ok) process.exitCode = 1;
+  } else if (cmd === "lock") {
+    const r = await lockCommand(posicionais());
+    if (!r.ok) {console.error(`FALHOU lock: ${r.reason}`); process.exitCode = 1;}
+    else {for (const e of r.engines) console.log(`  ${e.name}  v${e.version}`); console.log(`OK ${r.engines.length} motor(es) travado(s) em ${r.file}`);}
+  } else if (checkLock) {
+    const r = checkLockCommand(posicionais()[0]);
+    if (asJson) console.log(JSON.stringify(r, null, 2));
+    else if (!r.engines) console.error(`FALHOU check --lock: ${r.reason}`);
+    else for (const e of r.engines) console.log(`${e.differences.length ? "  !!  " : "  OK  "} ${e.name}  v${e.version}${e.differences.length ? `: ${e.differences.join("; ")}` : ""}`);
     if (!r.ok) process.exitCode = 1;
   } else if (cmd === "check" || deManifesto) {
     const files = deManifesto ? [flag("--de"), ...posicionais()] : posicionais();
