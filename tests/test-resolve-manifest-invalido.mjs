@@ -63,7 +63,7 @@ for (const [rotulo, texto] of [...INVALIDOS, ["texto no lugar do manifest", '"x"
   check(`${rotulo}: o resolve devolve ok:false e não lança`, erro === undefined && r?.ok === false, erro ?? JSON.stringify(r).slice(0, 200));
 }
 const torto = await tenta({ manifest: { engines: [{ name: "motor-x", version: "1.0.0", runtime: 7, install: "x" }] } });
-check("motor do nome pedido com campos tortos: o resolve recusa e não lança", torto.lancou === undefined && torto.r?.ok === false, torto.lancou ?? JSON.stringify(torto.r).slice(0, 200));
+check("motor do nome pedido sem home e com campos tortos: o resolve recusa pelo home e não lança", torto.lancou === undefined && torto.r?.ok === false && /não fica dentro de/.test(torto.r.reason), torto.lancou ?? JSON.stringify(torto.r).slice(0, 200));
 
 server.close();
 console.log(`\n== ${failures === 0 ? "TUDO VERDE" : `${failures} FALHA(S)`} ==`);

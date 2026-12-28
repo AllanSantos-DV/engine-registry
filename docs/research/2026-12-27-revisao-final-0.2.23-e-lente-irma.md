@@ -73,3 +73,12 @@ Nenhum achado crítico. Disposição dos nove:
 | 6 | Manifest do chamador sem teste com o nome certo e campos tortos | Não lança (conferido); caso acrescentado a `test-resolve-manifest-invalido`. |
 | 7 | Volta com versão anterior ilegível restaura a identidade de atestado anterior | Recusado: o `bin` restaurado é o anterior, então a identidade anterior é a que vale. |
 | 8 | `engine-kit update` com o daemon parado | Recusado: a resposta já diz para rodar `engine-kit ensure`. |
+
+## Revisão independente de cd11f80..d4a0b32 (haiku, sem o pedido)
+
+| # | Achado | Disposição |
+|---|---|---|
+| 1 | A conferência antes do SIGTERM ainda exigia `ok`/`degraded`: gateway em `starting` que recusa o drain não era sinalizado | Corrigido: nas duas conferências vale a identidade. `test-gateway-drain` falhava antes. |
+| 2 | `port` que não é número inteiro poderia montar outro destino para o token | Recusado: o `fetch` rejeita URL com credenciais, então o host não muda (conferido no Node 24); o resto só alcança porta local e exige gravar o `runtime.json`, onde já se lê o que o dono lê. |
+| 3 | O pid do `runtime.json` não é amarrado ao processo que responde na porta (anterior a este trecho) | Aceito: exige anúncio velho com pid reaproveitado e outro gateway na mesma porta; o `/health` sem token não diz o pid. |
+| 4 | O caso dos campos tortos não conferia a razão da recusa | Corrigido: o nome e a conferência dizem que a recusa é pelo `home`. |

@@ -145,6 +145,15 @@ console.log("== onBeforeReplace do mcp-gateway: drenar antes de sinalizar ==\n")
 }
 
 {
+  const g = await subir("iniciando", { comToken: false, callMs: 8000 });
+  const logs = [];
+  await onBeforeReplace({ home: g.home, drainMs: 1500, log: (m) => logs.push(m) });
+  const saiu = await Promise.race([g.exitCode, sleep(3000).then(() => "vivo")]);
+  if (saiu === "vivo") { g.proc.kill(); await g.exitCode; }
+  check("gateway em 'starting' que recusa o drain: cai no sinal como os outros", saiu !== "vivo" && logs.some((m) => m.includes("HTTP 401")), `saída ${saiu} | ${logs.join(" | ")}`);
+}
+
+{
   const g = await subir("drena", { pasta: "sem-porta" });
   const anuncio = join(g.home, "runtime.json");
   const { pid, port } = JSON.parse(readFileSync(anuncio, "utf8"));

@@ -130,7 +130,7 @@ const runPowershell = (cmd, args, opts) => new Promise((ok, no) => {
  * Handshake do gateway: confirma que quem atende na porta é MESMO este motor e já está
  * servindo. `degraded` é ACEITO — significa que o gateway está de pé e atendendo, com um
  * ou mais backends em reconexão; `starting` não serve (ainda conectando pela primeira vez).
- * Com `qualquerEstado` só a identidade é conferida: antes da troca, um gateway que não serve também é drenado.
+ * Com `qualquerEstado` só a identidade é conferida: antes da troca, um gateway que não serve também é drenado e sinalizado.
  */
 async function healthCheck(_runtime, port = configuredPort(), qualquerEstado) {
   try {
@@ -154,9 +154,9 @@ export async function onBeforeReplace({ home = resolveHome(), drainMs = 60000, r
   let rt;
   try { rt = JSON.parse(readFileSync(join(home, "runtime.json"), "utf8")); } catch { return; }
   if (!rt?.pid) { return; }
-  const outro = async (qualquerEstado) => !(await healthCheck(null, rt.port ?? 0, qualquerEstado)) && (log("mcp-gateway: a porta do runtime.json não responde como o gateway: o pid não será sinalizado"), true);
+  const outro = async () => !(await healthCheck(null, rt.port ?? 0, true)) && (log("mcp-gateway: a porta do runtime.json não responde como o gateway: o pid não será sinalizado"), true);
   const token = await readTokenAsync({ home, log });
-  if (await outro(true)) { return; }
+  if (await outro()) { return; }
   try {
     const res = await fetch(`http://127.0.0.1:${rt.port}/admin/drain`, {
       method: "POST",
