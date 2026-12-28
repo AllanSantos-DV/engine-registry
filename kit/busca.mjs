@@ -97,7 +97,7 @@ export function anuncio(recurso, proximoPasso, {log = console.error, avisar = no
 export async function buscarVisivel(url, {recurso, proximoPasso, emUso = false, imutavel = false, soDisco = false, validar = (t) => t, tentativas = 3, prazoMs = 10_000, pausaMs = 500, log = console.error, avisar = notificar, buscar = fetch}) {
   const copia = copiaDe(url), guardado = ler(copia, validar);
   if (imutavel && guardado) return {ok: true, dados: guardado.dados, origem: "disco"};
-  if (soDisco) return {ok: false, estado: "degradado", reason: `${recurso}: não consultado nesta execução sem rede`};
+  if (soDisco) return {ok: false, estado: "degradado", reason: `${recurso}: não consultado nesta execução`};
 
   const dizer = anuncio(recurso, proximoPasso, {log, avisar});
   const onde = new URL(url).host;

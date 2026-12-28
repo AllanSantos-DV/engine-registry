@@ -61,7 +61,7 @@ export async function checkCommand(file, {manifest, rede, registryUrl} = {}) {
   try {block = JSON.parse(readFileSync(file, "utf8"))?.engines;}
   catch (e) {return {ok: false, reason: `não consegui ler ${file}: ${e.message}`};}
   if (!block || typeof block !== "object" || Array.isArray(block)) {return {ok: false, reason: `${file}: sem bloco "engines" (esperado { "<motor>": "<faixa>" }, ex.: { "embed-house": ">=1.0.0" })`};}
-  const diag = await diagnoseEngines({local: !rede, manifest, registryUrl});
+  const diag = await diagnoseEngines({local: !rede, soDisco: true, manifest, registryUrl});
   if (!diag.ok) {return {ok: false, reason: diag.reason};}
   const engines = Object.entries(block).map(([name, range]) => {
     const row = diag.rows.find((r) => r.name === name);
