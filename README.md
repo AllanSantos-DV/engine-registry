@@ -194,7 +194,7 @@ nunca com instalação em curso (`provision.lock` recente ou com o processo dono
 Se o `home`, o `extractTo` ou o `runtime.runtimeFile` que o registry declara para um motor do manifest embarcado difere do embarcado, o descritor é recusado: o motor aparece em `ERRO` com o valor declarado e o embarcado, o `--fix` sai com exit 1 e nada é instalado nem apagado. A pasta de instalação (e a da entrada) nunca é tratada como sobra, mesmo que o nome dela case com o de uma.
 
 **Vida do daemon.** A linha `vida:` confere o anúncio do motor (`runtime.json`) com o motor de verdade. `VIVO` só quando o pid existe **e** o `healthPath` do registry responde (200 ou 503, como o `discover`
-de `kit/client.mjs`). Pid que existe com o `/health` mudo é `TRAVADO`, com a causa (status HTTP, `ECONNREFUSED` ou o prazo de 2 s). `PID-VIVO`: o anúncio não traz porta válida e o `/health` não pôde ser conferido.
+de `kit/client.mjs`; ou 401, de motor que só responde o health a quem se autentica). Pid que existe com o `/health` mudo é `TRAVADO`, com a causa (status HTTP, `ECONNREFUSED` ou o prazo de 2 s). `PID-VIVO`: o anúncio não traz porta válida e o `/health` não pôde ser conferido.
 `ÓRFÃO` (o pid não existe; a porta nem é consultada), `PARADO` e `SEM-DECLARAÇÃO` completam os estados. Dois avisos acompanham a linha e nunca mudam o estado: versão anunciada diferente da instalada (o daemon
 roda outra versão que a do disco) e heartbeat atrasado (runtime mais velho que 3 × `heartbeatMs`; o mcp-gateway só escreve o runtime no boot e fica fora dessa conta). Nenhum estado de vida muda o exit code do doctor.
 No `--json` a vida é `life: { state, detail, warns }`.

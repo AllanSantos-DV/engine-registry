@@ -28,7 +28,7 @@ export async function probeHealth(url, path = "/health", timeoutMs = 2000) {
  * Vida do motor: o arquivo de runtime que ele declara (pid, porta, idade do heartbeat) conferido com o `/health` do daemon e com a versão instalada.
  * Estados: SEM-DECLARAÇÃO (o registry não declara arquivo de runtime), PARADO (sem runtime), ÓRFÃO (o pid não existe mais),
  * TRAVADO (pid existe, mas o `/health` não responde), PID-VIVO (pid existe, mas o anúncio não traz porta válida: `/health` não conferido),
- * VIVO (pid existe e o `/health` responde). `warns` (idade do heartbeat, versão anunciada ≠ instalada) nunca mudam o estado.
+ * VIVO (pid existe e o `/health` responde, inclusive com 401, de quem exige autenticação). `warns` (idade do heartbeat, versão anunciada ≠ instalada) nunca mudam o estado.
  * @param {object} engine
  * @param {{now?:number, timeoutMs?:number}=} opts `timeoutMs` é o prazo do `/health`.
  * @returns {Promise<{state:string, detail:string, warns:string[]}>}
@@ -55,7 +55,7 @@ export async function lifeOf(engine, {now = Date.now(), timeoutMs} = {}) {
   const semUrl = data.url || (port > 0 && port < 65536 && Number.isInteger(port)) ? null : port === undefined ? "o anúncio não traz porta nem url" : `porta inválida ${JSON.stringify(port)} no anúncio`;
   if (semUrl) {return {state: "PID-VIVO", detail: `${where}; /health não conferido: ${semUrl}`, warns};}
   const path = rt.healthPath ?? "/health", h = await probeHealth(url, path, timeoutMs);
-  return h.ok ? {state: "VIVO", detail: where, warns} : {state: "TRAVADO", detail: `${where}; o pid existe, mas ${path} em ${url} não responde (${h.reason})`, warns};
+  return h.ok || h.reason === "HTTP 401" ? {state: "VIVO", detail: where, warns} : {state: "TRAVADO", detail: `${where}; o pid existe, mas ${path} em ${url} não responde (${h.reason})`, warns};
 }
 
 /**

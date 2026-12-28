@@ -71,7 +71,7 @@ const NADA = {ok: true, stopped: false};
  * runtime.json, no cabeçalho declarado. Sem declaração, sem token (e não se inventa um: seria um
  * endpoint de desligar aberto no loopback).
  *
- * Antes do POST o `healthPath` da porta do anúncio é sondado: HTTP diferente de 200 e 503 (o contrato de `probeHealth`) recusa com a razão e o token não é enviado.
+ * Antes do POST o `healthPath` da porta do anúncio é sondado: HTTP diferente de 200, 503 (o contrato de `probeHealth`) e 401 (motor que exige autenticação no `healthPath`) recusa com a razão e o token não é enviado.
  * Sem resposta no prazo de 2 s (motor TRAVADO) ou com a conexão recusada o pedido segue com o token, e o POST falha visível se ninguém atende.
  *
  * @returns {Promise<{ok:true, stopped:boolean} | {ok:false, reason:string}>} nunca lança.
@@ -84,7 +84,7 @@ export async function shutdown(engine, {log = () => {}, timeoutMs = 90000, waitB
 const rt = readRuntime(engine);
   // Sem porta, ou com pid morto, não há o que derrubar: o token não deve ir a uma porta que pode ser de outro processo.
 if (!rt?.port || (rt.pid ? await waitExit(rt.pid, 0) : !readFreshRuntime(engine))) return NADA; const {shutdownTokenField: field, shutdownTokenHeader: header} = engine.runtime, headers = field && header && rt[field] ? {[header]: rt[field]} : {};
-const health = engine.runtime.healthPath ?? "/health", visto = await local(rt.port, health, 2000).then((r) => r.status, () => 0); if (![0, 200, 503].includes(visto)) return refuse(engine, `a porta ${rt.port} do anúncio respondeu HTTP ${visto} em ${health}: não confirmei que é o motor e não enviei o token`);
+const health = engine.runtime.healthPath ?? "/health", visto = await local(rt.port, health, 2000).then((r) => r.status, () => 0); if (![0, 200, 401, 503].includes(visto)) return refuse(engine, `a porta ${rt.port} do anúncio respondeu HTTP ${visto} em ${health}: não confirmei que é o motor e não enviei o token`);
 
 try {const res = await local(rt.port, path, timeoutMs, {method: "POST", headers});
     // 202 = aceito, mas o motor está ocupado e só fecha quando o trabalho em curso acabar (vxk com build rodando);
