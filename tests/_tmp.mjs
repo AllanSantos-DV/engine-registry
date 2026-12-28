@@ -25,6 +25,8 @@ for (const nome of readdirSync(mae)) {
 }
 mkdirSync(rodada, { recursive: true });
 process.env.TEMP = process.env.TMP = process.env.TMPDIR = rodada;
+// O gitconfig global da máquina traz hooks que rodariam em cada commit dos testes, mudando o tempo e o resultado.
+process.env.GIT_CONFIG_GLOBAL = join(rodada, "gitconfig");
 // Um teste que precisa da atualização desligada a liga sozinho; o shell de quem roda não decide.
 delete process.env.ENGINE_KIT_NO_AUTO_UPDATE;
 
