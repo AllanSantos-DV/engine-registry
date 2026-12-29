@@ -307,7 +307,7 @@
     },
     {
       "name": "casa-de-embeddings",
-      "version": "0.3.16",
+      "version": "0.3.18",
       "kind": "cli",
       "summary": "Casa local de embeddings: um daemon por máquina que serve /embed, /similarity e /rerank, dono do modelo e da identidade do espaço vetorial (space_id). Nenhum produto carrega o próprio modelo.",
       "pagesPendente": "a casa ainda não tem página de produto própria; a página nasce do repositório da casa, e a release assinada já está publicada",
@@ -327,7 +327,7 @@
       "platforms": [
         "win32-x64"
       ],
-      "notes": "kind=cli: o kit entrega o executável e desliga a casa antes de trocar a instalação; quem a sobe é o cliente compartilhado (kit/client.mjs, ensureCasa), que espera o anúncio run/daemon.json. O anúncio traz url, port, pid, version e shutdownToken.",
+      "notes": "kind=cli: o kit entrega o executável e desliga a casa antes de trocar a instalação; quem a sobe é o cliente compartilhado (kit/client.mjs, ensureCasa), que espera o anúncio run/daemon.json. O anúncio traz url, port, pid, version e shutdownToken. Linux: a mesma release leva o wheel e o sdist assinados (docs/LINUX.md da casa); o kit não os instala.",
       "runtime": {
         "transport": "http",
         "runtimeFile": "run/daemon.json",
