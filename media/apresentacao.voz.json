@@ -1,0 +1,50 @@
+{
+  "origem": "vox-engine",
+  "voz": "vits-piper-pt_BR-faber-medium",
+  "motor": "0.34.0",
+  "padraoDoMotor": "vits-piper-pt_BR-faber-medium",
+  "pedidaPeloDono": false,
+  "formato": "opus",
+  "velocidade": 1,
+  "sincronia": {
+    "limiteMs": 120,
+    "maxMs": 50,
+    "cenas": [
+      {
+        "id": 4,
+        "derivasMs": [
+          -18,
+          -20,
+          -19,
+          6
+        ],
+        "maxMs": 20,
+        "ok": true
+      },
+      {
+        "id": 5,
+        "derivasMs": [
+          -50,
+          -20,
+          -20,
+          -20
+        ],
+        "maxMs": 50,
+        "ok": true
+      },
+      {
+        "id": 6,
+        "derivasMs": [
+          -40,
+          -20
+        ],
+        "maxMs": 40,
+        "ok": true
+      }
+    ]
+  },
+  "falas": 8,
+  "audioSeg": 91.39,
+  "videoSeg": 103.2,
+  "geradoEm": "2026-12-27T12:33:15.261Z"
+}

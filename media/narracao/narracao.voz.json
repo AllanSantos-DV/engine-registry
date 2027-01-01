@@ -1,0 +1,11 @@
+{
+  "origem": "vox-engine",
+  "voz": "vits-piper-pt_BR-faber-medium",
+  "motor": "0.33.8",
+  "padraoDoMotor": "vits-piper-pt_BR-faber-medium",
+  "pedidaPeloDono": false,
+  "formato": "mp3 32 kbps mono",
+  "falas": 25,
+  "audioSeg": 126.56,
+  "geradoEm": "2026-12-16T23:00:39.265Z"
+}

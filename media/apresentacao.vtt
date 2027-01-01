@@ -1,0 +1,133 @@
+WEBVTT
+
+1
+00:00:00.550 --> 00:00:02.858
+Esta é a casa dos motores locais: você
+
+2
+00:00:02.858 --> 00:00:05.175
+instala cada um uma vez e todos os seus
+
+3
+00:00:05.175 --> 00:00:07.567
+aplicativos e agentes passam a usar.
+
+4
+00:00:08.350 --> 00:00:11.226
+Hoje, cada ferramenta de inteligência artificial
+
+5
+00:00:11.226 --> 00:00:13.821
+costuma carregar o próprio modelo, o próprio
+
+6
+00:00:13.821 --> 00:00:16.589
+servidor e o próprio processo, e várias sessões
+
+7
+00:00:16.589 --> 00:00:19.300
+repetem o mesmo trabalho. Aqui, um motor faz o
+
+8
+00:00:19.300 --> 00:00:22.203
+trabalho pesado uma única vez, nesta máquina.
+
+9
+00:00:23.350 --> 00:00:26.285
+Aqui vivem dez motores locais que atendem o Claude
+
+10
+00:00:26.285 --> 00:00:29.589
+Code, o Codex, o Copilot, o Cursor e os seus scripts.
+
+11
+00:00:30.550 --> 00:00:33.726
+O Vox Engine dita, transcreve, traduz e fala. O Cerne
+
+12
+00:00:33.726 --> 00:00:36.737
+lê um vídeo e guarda o que importa numa memória que
+
+13
+00:00:36.737 --> 00:00:39.574
+dá para pesquisar. O VXK transforma o roteiro do
+
+14
+00:00:39.574 --> 00:00:42.932
+agente numa explicação animada e narrada. E o mcp-gateway
+
+15
+00:00:42.932 --> 00:00:45.903
+reúne todos os servidores MCP num endereço só.
+
+16
+00:00:46.750 --> 00:00:48.982
+O embed-house serve os vetores de busca sem
+
+17
+00:00:48.982 --> 00:00:51.312
+repetir o modelo em cada sessão. O neural-link
+
+18
+00:00:51.312 --> 00:00:53.593
+devolve uma decisão única para cada evento de
+
+19
+00:00:53.593 --> 00:00:55.725
+hook. O skill-engine só ativa as skills de
+
+20
+00:00:55.725 --> 00:00:58.005
+terceiros que saem limpas. E o client-harness
+
+21
+00:00:58.005 --> 00:01:00.536
+faz o agente respeitar os padrões do cliente.
+
+22
+00:01:01.750 --> 00:01:04.433
+O motor-de-grafo indexa uma pasta e responde o
+
+23
+00:01:04.433 --> 00:01:07.290
+grafo de código e, no mesmo banco, o de documentos
+
+24
+00:01:07.290 --> 00:01:10.147
+e de qualquer tipo de nó que um produto registrar.
+
+25
+00:01:10.147 --> 00:01:12.780
+E a casa-de-embeddings é a dona do modelo e da
+
+26
+00:01:12.780 --> 00:01:15.469
+identidade do espaço vetorial, e serve vetores,
+
+27
+00:01:15.469 --> 00:01:18.408
+similaridade e reordenação a todos os produtos.
+
+28
+00:01:19.750 --> 00:01:23.427
+São dez motores. Antes de instalar, cada um passa por
+
+29
+00:01:23.427 --> 00:01:26.986
+duas conferências, o SHA-256 e a assinatura Ed25519,
+
+30
+00:01:26.986 --> 00:01:30.411
+e se alguma falhar, nada é instalado. O instalador
+
+31
+00:01:30.411 --> 00:01:34.221
+tem menos de cinquenta e cinco quilobytes de código.
+
+32
+00:01:35.350 --> 00:01:38.257
+Para começar, escolha o motor e instale pelo kit.
+
+33
+00:01:38.257 --> 00:01:41.765
+Engine-registry: instale uma vez, use em qualquer lugar.
