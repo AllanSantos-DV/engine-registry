@@ -62,7 +62,7 @@
   "engines": [
     {
       "name": "embed-house",
-      "version": "1.0.5",
+      "version": "1.0.6",
       "kind": "daemon",
       "summary": "Casa de embeddings compartilhada (MiniLM-L6-v2, 384-dim): carrega o modelo UMA vez e serve vetores a N consumidores via 127.0.0.1, em vez de cada sessão carregar ~147 MB.",
       "pagesPendente": "sem página de produto com vídeo; ela nasce do repositório do próprio motor e este registro só aponta para ela",
@@ -96,7 +96,7 @@
     },
     {
       "name": "vox-engine",
-      "version": "0.33.8",
+      "version": "0.34.0",
       "kind": "daemon",
       "status": "self-managed",
       "summary": "Motor de voz (STT/TTS) compartilhado: transcreve e sintetiza para N consumidores a partir de uma única instância, com auto-unload quando ocioso.",
@@ -131,7 +131,7 @@
     },
     {
       "name": "mcp-gateway",
-      "version": "0.17.23",
+      "version": "0.18.0",
       "kind": "daemon",
       "summary": "Agregador MCP: conecta UMA vez em cada servidor MCP e reexpõe todas as tools num endpoint Streamable HTTP único, com auth bearer, namespacing condicional, resiliência e auditoria. Mata a multiplicação de processos por sessão.",
       "pagesPendente": "sem página de produto com vídeo; ela nasce do repositório do próprio motor e este registro só aponta para ela",
@@ -307,7 +307,7 @@
     },
     {
       "name": "casa-de-embeddings",
-      "version": "0.3.16",
+      "version": "0.3.18",
       "kind": "cli",
       "summary": "Casa local de embeddings: um daemon por máquina que serve /embed, /similarity e /rerank, dono do modelo e da identidade do espaço vetorial (space_id). Nenhum produto carrega o próprio modelo.",
       "pagesPendente": "a casa ainda não tem página de produto própria; a página nasce do repositório da casa, e a release assinada já está publicada",
@@ -327,7 +327,7 @@
       "platforms": [
         "win32-x64"
       ],
-      "notes": "kind=cli: o kit entrega o executável e desliga a casa antes de trocar a instalação; quem a sobe é o cliente compartilhado (kit/client.mjs, ensureCasa), que espera o anúncio run/daemon.json. O anúncio traz url, port, pid, version e shutdownToken.",
+      "notes": "kind=cli: o kit entrega o executável e desliga a casa antes de trocar a instalação; quem a sobe é o cliente compartilhado (kit/client.mjs, ensureCasa), que espera o anúncio run/daemon.json. O anúncio traz url, port, pid, version e shutdownToken. Linux: a mesma release leva o wheel e o sdist assinados (docs/LINUX.md da casa); o kit não os instala.",
       "runtime": {
         "transport": "http",
         "runtimeFile": "run/daemon.json",
